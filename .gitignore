@@ -1,0 +1,13 @@
+# Godot 4
+.godot/
+*.translation
+export_presets.cfg
+/build/
+/export/
+
+# Blender backups
+*.blend1
+*.blend2
+
+# macOS
+.DS_Store
