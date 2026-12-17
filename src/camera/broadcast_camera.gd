@@ -1,0 +1,130 @@
+class_name BroadcastCamera
+extends Camera3D
+## Sideline TV camera. It never rotates around the rink, so "up" on the stick
+## always means "away from the camera", whichever way play is going.
+## It follows the puck, leaning toward the skater the player is driving.
+
+@export var height := 10.5
+## How far back from centre ice the camera sits, in metres.
+@export var distance := 23.0
+## Seconds of the play's motion to lead the shot by.
+@export var look_ahead := 0.3
+@export var follow_speed := 3.5
+## How far toward either end the camera will pan.
+@export var pan_limit := 15.0
+
+var puck: Puck
+## The player's skater, if there is one.
+var subject: Skater
+## Dev option (--closeup): sit right next to the subject to inspect the model.
+var closeup := false
+
+## Locker room: stand in front of this skater, leaving the right of the frame
+## for the menu, and ignore the puck.
+var showcase: Skater
+
+var _pullback := 0.0
+var _zoom := 33.0
+var _focus := Vector3.ZERO
+
+
+func _ready() -> void:
+	fov = 33.0
+	near = 0.5
+	far = 900.0
+	_place()
+
+
+func follow(new_puck: Puck, new_subject: Skater) -> void:
+	puck = new_puck
+	subject = new_subject
+	if subject != null:
+		_focus = subject.global_position
+	_place()
+
+
+func _process(dt: float) -> void:
+	if is_instance_valid(showcase):
+		_place()
+		return
+	if puck == null:
+		return
+	var want := puck.render_position()
+	var lead := Vector3.ZERO
+	if puck.state == Puck.State.BURIED and is_instance_valid(subject):
+		want = subject.render_position()
+	elif puck.carrier != null:
+		lead = puck.carrier.velocity * look_ahead
+	else:
+		# A hard shot shouldn't whip the camera around.
+		lead = (puck.velocity * 0.12).limit_length(3.0)
+	if _shared():
+		var low := want
+		var high := want
+		for skater in Skater.all:
+			if skater.is_human:
+				low = low.min(skater.render_position())
+				high = high.max(skater.render_position())
+		want = ((low + high) * 0.5).lerp(want, 0.18)
+		lead *= 0.55
+	elif is_instance_valid(subject):
+		want = want.lerp(subject.render_position(), 0.44)
+	want += lead
+	want.y = 0.0
+	_focus = _focus.lerp(want, 1.0 - exp(-follow_speed * dt))
+	_place()
+
+
+func _place() -> void:
+	if is_instance_valid(showcase):
+		var stand := showcase.render_position()
+		fov = 27.0
+		position = stand + Vector3(0.95, 1.3, 5.4)
+		look_at(stand + Vector3(0.95, 1.08, 0.0), Vector3.UP)
+		return
+	if closeup and is_instance_valid(subject):
+		var at := subject.render_position()
+		position = at + Vector3(2.6, 1.9, 4.6)
+		look_at(at + Vector3(0.0, 0.95, 0.0), Vector3.UP)
+		return
+	var x := clampf(_focus.x, -pan_limit, pan_limit)
+	var z := clampf(_focus.z, -11.0, 11.0)
+	position = Vector3(x * 0.9, height, distance + z * 0.6)
+	look_at(Vector3(x, 0.0, z * 0.75 - 0.5), Vector3.UP)
+
+	if puck == null:
+		return
+	# Fit the puck and controlled skater inside the safe frame, including the
+	# near boards. Expand immediately on a turnover and ease back into play.
+	var aspect := get_viewport().get_visible_rect().size.aspect()
+	var required := lerpf(35.0, 31.0, smoothstep(8.0, 15.0, absf(x)))
+	var points := [puck.render_position()]
+	if _shared():
+		for skater in Skater.all:
+			if skater.is_human:
+				points.append(skater.render_position())
+				points.append(skater.render_position() + Vector3.UP * 2.7)
+		# Move backwards along the optical axis until all players and the puck
+		# fit, even at opposite corners. Keep perspective natural on wide plays.
+		fov = 36.0
+		var extra := 0.0
+		for point in points:
+			var v := to_local(point)
+			var span := maxf(absf(v.x) / aspect, absf(v.y))
+			extra = maxf(extra, span / (0.82 * tan(deg_to_rad(fov * 0.5))) + v.z)
+		_pullback = maxf(extra, lerpf(_pullback, extra, 1.0 - exp(-2.6 * get_process_delta_time())))
+		position += basis.z * _pullback
+		return
+	_pullback = 0.0
+	if is_instance_valid(subject):
+		points.append(subject.render_position())
+		points.append(subject.render_position() + Vector3.UP * 2.1)
+	for point in points:
+		var v := to_local(point)
+		var span := maxf(absf(v.x) / aspect, absf(v.y)) + 1.2
+		required = maxf(required, rad_to_deg(2.0 * atan2(span, -v.z)))
+	_zoom = maxf(required, lerpf(_zoom, required, 1.0 - exp(-3.0 * get_process_delta_time())))
+	fov = minf(_zoom, 100.0)
+
+func _shared() -> bool:
+	return is_instance_valid(subject) and subject.player != null and subject.player.device != LocalPlayer.SOLO

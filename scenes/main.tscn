@@ -1,0 +1,29 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://src/game/match.gd" id="1_match"]
+[ext_resource type="Script" path="res://src/rink/scenery.gd" id="2_scenery"]
+[ext_resource type="Script" path="res://src/rink/rink.gd" id="3_rink"]
+[ext_resource type="PackedScene" path="res://scenes/puck.tscn" id="5_puck"]
+[ext_resource type="Script" path="res://src/camera/broadcast_camera.gd" id="6_camera"]
+[ext_resource type="Script" path="res://src/ui/hud.gd" id="7_hud"]
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_match")
+
+[node name="Scenery" type="Node3D" parent="."]
+script = ExtResource("2_scenery")
+
+[node name="Rink" type="Node3D" parent="."]
+script = ExtResource("3_rink")
+
+[node name="Brains" type="Node" parent="."]
+
+[node name="Skaters" type="Node3D" parent="."]
+
+[node name="Puck" parent="." instance=ExtResource("5_puck")]
+
+[node name="Camera" type="Camera3D" parent="."]
+script = ExtResource("6_camera")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("7_hud")

@@ -1,0 +1,1042 @@
+extends Node3D
+## Runs the session: the start menu, a 4-on-4 game, and Free Skate practice.
+##
+## Pond rules: no goalies, no offsides, no icing. A puck that leaves the rink
+## goes to the other team. Tied at the end means next goal wins.
+
+enum Mode {
+	ATTRACT,     ## Computer plays computer behind the start menu.
+	GAME,        ## 4-on-4 exhibition or cup, solo or shared screen.
+	TRAINING,
+	FREE_SKATE,  ## One skater, no clock: for practising and tuning the feel.
+	LOCKER,      ## One skater standing still while a player picks their gear.
+}
+enum Phase { DROP, PLAY, GOAL, FINAL, REPLAY }
+
+const SKATER_SCENE := preload("res://scenes/skater.tscn")
+const FEET_PER_METRE := 3.28084
+const MENU := ["4-ON-4 GAME", "NOKOMIS CUP", "FREE SKATE", "SKILLS & CONTROLS", "LOCKER ROOM", "LOCAL PLAY", "QUIT"]
+## Numbers the computer's skaters wear, in order, skipping any a person has taken.
+const NUMBERS := [7, 12, 23, 9, 14, 19, 4, 27, 16, 88]
+const LEVELS := ["ROOKIE", "PRO", "ALL-STAR"]
+const LEVEL_NOTES := [
+	"Slow to read a pass, loose in their own end, and they rarely block a shot",
+	"Sound positions, safer passes, and they play the scoreboard late",
+	"Active sticks, shot blocks, saucer passes and one-timers",
+]
+var _club := 0
+var _rival := 1
+var _difficulty := 1
+var _cup: Championship
+var _cup_setup := false
+var station := SkillsRink.Drill.EDGES
+var training: SkillsRink
+var _guide_page := 0
+## Saved looks for the four local players.
+var locker := Locker.new()
+var _locker_slot := 0
+var _locker_row := 0
+var _model: Skater         ## the skater on show in the locker room
+var _model_turn := 0.0     ## where the turntable is
+var _model_hold := 0.0     ## seconds it stays put after a change
+var sound := PondAudio.new()
+var _replay := GoalReplay.new()
+var _goal_at := Vector3.ZERO
+var _is_demo := false
+var _default_skill := 0.6
+var _exiting := false
+@onready var menu: Clubhouse = $HUD.menu
+
+## Length of a game in seconds. The clock only runs while the puck is live.
+@export var match_seconds := 180.0
+@export_range(2, 6) var team_size := 4
+## How good the computer skaters are, 0..1.
+@export_range(0.0, 1.0) var ai_skill := 0.6
+
+@onready var rink: Rink = $Rink
+@onready var puck: Puck = $Puck
+@onready var camera: BroadcastCamera = $Camera
+@onready var hud: Hud = $HUD
+@onready var _skater_root: Node3D = $Skaters
+@onready var _brain_root: Node = $Brains
+
+var mode := Mode.ATTRACT
+var phase := Phase.DROP
+var home: Team
+var away: Team
+var roster := LocalRoster.new()
+# The primary skater remains the subject for practice and demo tools.
+var human: Skater:
+	get: return null if roster.players.is_empty() else roster.players[0].skater
+var clock := 0.0
+var overtime := false
+
+var _phase_time := 0.0
+var _menu_index := 0
+var _brains: Array[TeamBrain] = []
+var _shot_speed := 0.0
+var _shot_from := Vector3.ZERO
+# A new puck on its way in after one was lost in the snow.
+var _new_puck_in := -1.0
+var _new_puck_at := Vector3.ZERO
+var _new_puck_for: Team
+# --sim: play computer against computer, print what happened, quit.
+var _sim_left := -1.0
+# --home-skill= and --away-skill= for the sim. Below zero means use ai_skill.
+var _sim_skill := [-1.0, -1.0]
+var _all_computer := false
+var _stats := {"shots": 0, "passes": 0, "catches": 0, "steals": 0, "lost": 0}
+
+
+func _ready() -> void:
+	# Puck moves at priority 10, goals resolve at 20, then the clock ticks.
+	process_physics_priority = 30
+	print("Pond Hockey ready")
+	_default_skill = ai_skill
+	add_child(sound)
+	puck.banked.connect(sound.bank)
+	get_tree().auto_accept_quit = false
+	menu.roster = roster
+	roster.capacity = team_size
+	menu.moved.connect(sound.tick)
+	menu.moved.connect(_refresh_tip)
+	menu.reconnected.connect(_on_reconnect)
+	Input.joy_connection_changed.connect(_connection_changed)
+	add_child(_replay)
+	menu.chosen.connect(_choose)
+	menu.adjust.connect(_adjust)
+	menu.back.connect(_back)
+	puck.passed.connect(_pass_attempt)
+	rink.goal_scored.connect(_on_goal)
+	puck.rink_half = rink.half_extents()
+	puck.lost_in_snow.connect(_on_puck_lost)
+	puck.shot.connect(_on_shot)
+	puck.gained.connect(_on_puck_gained)
+
+	var args := OS.get_cmdline_user_args()
+	camera.closeup = "--closeup" in args
+	for arg in args:
+		if arg.begins_with("--sim="):
+			_sim_left = float(arg.trim_prefix("--sim="))
+		elif arg.begins_with("--home="):
+			_club = posmod(int(arg.trim_prefix("--home=")), Team.CLUBS.size())
+		elif arg.begins_with("--away="):
+			_rival = posmod(int(arg.trim_prefix("--away=")), Team.CLUBS.size())
+		elif arg.begins_with("--skill="):
+			ai_skill = clampf(float(arg.trim_prefix("--skill=")), 0.0, 1.0)
+		elif arg.begins_with("--home-skill="):
+			_sim_skill[0] = clampf(float(arg.trim_prefix("--home-skill=")), 0.0, 1.0)
+		elif arg.begins_with("--away-skill="):
+			_sim_skill[1] = clampf(float(arg.trim_prefix("--away-skill=")), 0.0, 1.0)
+		elif arg.begins_with("--seed="):
+			seed(int(arg.trim_prefix("--seed=")))
+		elif arg.begins_with("--shots="):
+			var recorder := ShotRecorder.new()
+			recorder.folder = arg.trim_prefix("--shots=")
+			add_child(recorder)
+	# Tests, the demo and the simulator always use the stock looks.
+	if "--script" in OS.get_cmdline_args() or "--demo" in args or _sim_left > 0.0:
+		locker.path = ""
+	locker.load_file()
+	if _sim_left > 0.0:
+		_start(Mode.GAME, false)
+		match_seconds = _sim_left
+		clock = _sim_left
+	elif "--demo" in args:
+		_is_demo = true
+		_start(Mode.FREE_SKATE)
+		var pilot := DemoPilot.new()
+		pilot.setup(human, puck, rink)
+		add_child(pilot)
+	elif "--game" in args:
+		_start(Mode.GAME)
+	else:
+		_start(Mode.ATTRACT)
+
+
+# -------------------------------------------------------------- starting a session --
+
+func _start(new_mode: Mode, with_player: bool = true) -> void:
+	mode = new_mode
+	_all_computer = not with_player or mode == Mode.ATTRACT
+	sound.on_ice = mode not in [Mode.ATTRACT, Mode.LOCKER] and _sim_left < 0
+	_clear()
+	menu.close()
+	_stats = {"shots": 0, "passes": 0, "catches": 0, "steals": 0, "lost": 0}
+	_shot_speed = 0.0
+	home = Team.club(_club)
+	away = Team.club(_cup.opponent() if _cup != null and mode == Mode.GAME else _rival)
+	home.attack_dir = 1.0
+	home.target_goal = rink.goals[1]
+	home.own_goal = rink.goals[0]
+	away.attack_dir = -1.0
+	away.target_goal = rink.goals[0]
+	away.own_goal = rink.goals[1]
+	overtime = false
+	clock = match_seconds
+	rink.marks.clear()
+
+	if mode == Mode.TRAINING:
+		_spawn(home, 2 if station == SkillsRink.Drill.PASSING else 1)
+		var helper: Skater
+		if station == SkillsRink.Drill.DEFENSE:
+			_spawn(away, 1)
+			helper = away.skaters[0]
+		elif station == SkillsRink.Drill.PASSING:
+			helper = home.skaters[1]
+		roster.start_game()
+		roster.line_up(home, away)
+		training = SkillsRink.new()
+		add_child(training)
+		training.setup(station, human, helper, puck, hud)
+		rink.set_goals_armed(true)
+		phase = Phase.PLAY
+	elif mode == Mode.FREE_SKATE:
+		_spawn(home, 1)
+		roster.start_game()
+		roster.line_up(home, away)
+		human.teleport(Vector3(-6.0, 0.0, 2.5), PI * 0.5)
+		puck.place(Vector3.ZERO)
+		rink.set_goals_armed(true)
+		phase = Phase.PLAY
+	elif mode == Mode.LOCKER:
+		_spawn(home, 1)
+		_model = home.skaters[0]
+		_model.teleport(Vector3(0.0, 0.0, 1.5), 0.0)
+		_model.frozen = true
+		puck.hold(Vector3(0.0, 0.0, -9.0))
+		rink.set_goals_armed(false)
+		phase = Phase.FINAL
+	else:
+		_spawn(home, team_size)
+		_spawn(away, team_size)
+		if mode == Mode.GAME and with_player:
+			roster.start_game()
+		_add_brain(home, away)
+		_add_brain(away, home)
+		_face_off()
+
+	_sync_focus()
+	_replay.setup(camera, puck)
+	camera.showcase = _model
+	camera.follow(puck, human)
+	_refresh_hud()
+	if mode == Mode.GAME and roster.missing_player() != null:
+		_pause()
+
+
+func _clear() -> void:
+	if training != null:
+		remove_child(training)
+		training.queue_free()
+		training = null
+	_replay.stop()
+	for brain in _brains:
+		brain.set_physics_process(false)
+		_brain_root.remove_child(brain)
+		brain.queue_free()
+	_brains.clear()
+	puck.release()
+	if roster.local:
+		roster.release_skaters()
+	else:
+		roster.clear()
+	_sync_focus()
+	_model = null
+	camera.showcase = null
+	for child in _skater_root.get_children():
+		_skater_root.remove_child(child)
+		child.queue_free()
+	_new_puck_for = null
+	_new_puck_in = -1.0
+
+
+func _spawn(team: Team, count: int) -> void:
+	# People bring their own look from the locker room; the computer's skaters
+	# are made up from the club and the seat, so a club always looks the same.
+	var people := {}
+	var spare := NUMBERS.duplicate()
+	for i in count:
+		var slot := _locker_slot if mode == Mode.LOCKER else roster.slot_for(team == away, i)
+		if slot >= 0 and not _all_computer:
+			people[i] = locker.look(slot).copy()
+			spare.erase(people[i].number)
+	for i in count:
+		var skater := SKATER_SCENE.instantiate() as Skater
+		skater.name = "%s%d" % [team.name.capitalize(), i + 1]
+		skater.team = team
+		var role := roster.role_for(team == away, i)
+		# Skaters the computer starts on come from the club's own lineup.
+		if team.style != null and (_all_computer or not roster.seat_taken(team == away, i)):
+			role = team.style.roles[i % team.style.roles.size()]
+		skater.set_role(role)
+		skater.practice = mode == Mode.FREE_SKATE
+		skater.jersey_color = team.jersey
+		skater.trim_color = team.trim
+		skater.sock_color = team.sock
+		skater.toque_color = team.toques[i % team.toques.size()]
+		skater.kit = team.kit
+		if people.has(i):
+			skater.look = people[i]
+			skater.number = skater.look.number
+			skater.stick_side = skater.look.stick_side()
+		else:
+			skater.stick_side = -1.0 if i % 3 == 1 else 1.0
+			skater.look = SkaterLook.random(team.club_index * 16 + i)
+			skater.look.shoots = int(skater.stick_side < 0.0)
+			skater.number = spare.pop_front()
+		_skater_root.add_child(skater)
+		team.skaters.append(skater)
+		skater.pass_made.connect(_on_pass.bind(skater))
+		skater.stripped.connect(_on_steal)
+		(skater.get_node("Controller") as PlayerController).switch_requested.connect(_switch_skater.bind(skater))
+
+
+func _add_brain(team: Team, foes: Team) -> void:
+	var brain := TeamBrain.new()
+	brain.name = team.name.capitalize() + "Brain"
+	var teammates := roster.count_side(team == away)
+	brain.skill = _default_skill if teammates > 0 and teammates == roster.players.size() else ai_skill
+	var forced: float = _sim_skill[1 if team == away else 0]
+	if _sim_left > 0.0 and forced >= 0.0:
+		brain.skill = forced
+	brain.setup(team, foes, puck, rink)
+	_brain_root.add_child(brain)
+	_brains.append(brain)
+
+
+# ------------------------------------------------------------------- the game loop --
+
+func _physics_process(dt: float) -> void:
+	if training != null:
+		training.advance(dt)
+		return
+	match phase:
+		Phase.DROP:
+			_phase_time -= dt
+			if _phase_time <= 0.0:
+				_drop_puck()
+		Phase.PLAY:
+			if _new_puck_in >= 0.0:
+				_new_puck_in -= dt
+				if _new_puck_in < 0.0:
+					puck.place(_new_puck_at)
+					_replay.recording = mode == Mode.GAME and human != null
+					if _new_puck_for != null:
+						puck.reserve_for(_new_puck_for, 2.5)
+				return
+			if puck.carrier != null:
+				puck.carrier.team.possession += dt
+			if mode != Mode.FREE_SKATE and not overtime:
+				clock -= dt
+				if clock <= 0.0:
+					clock = 0.0
+					_time_up()
+			for brain in _brains:
+				brain.seconds_left = clock
+				brain.sudden_death = overtime
+		Phase.GOAL, Phase.REPLAY:
+			_phase_time -= dt
+			if _phase_time <= 0.0:
+				if phase == Phase.GOAL and _replay.start(_goal_at):
+					phase = Phase.REPLAY
+					_phase_time = _replay.duration()
+					hud.replay_hint()
+				else:
+					_after_goal()
+		Phase.FINAL:
+			pass
+
+	if _sim_left > 0.0 and phase == Phase.FINAL and not _exiting:
+		_print_sim_report()
+		_quit_game()
+
+
+func _process(dt: float) -> void:
+	if is_instance_valid(_model):
+		# A slow turntable. It waits a moment after each change so the player
+		# can see what they just picked.
+		_model_hold = maxf(0.0, _model_hold - dt)
+		if _model_hold <= 0.0:
+			_model_turn = wrapf(_model_turn + dt * 0.55, -PI, PI)
+		var visual := _model.get_node("Visual") as SkaterVisual
+		visual.spin = lerp_angle(visual.spin, _model_turn, 1.0 - exp(-7.0 * dt))
+	if human != null and not roster.local:
+		hud.set_speed(human.velocity.length())
+	if mode in [Mode.ATTRACT, Mode.GAME]:
+		hud.set_clock(clock, overtime)
+
+
+## Line both teams up around centre ice with the puck dead on the dot.
+func _face_off() -> void:
+	_replay.reset()
+	_shot_speed = 0.0
+	phase = Phase.DROP
+	_phase_time = 1.3
+	_new_puck_in = -1.0
+	rink.set_goals_armed(false)
+	puck.hold(Vector3.ZERO)
+	for team: Team in [home, away]:
+		var d := team.attack_dir
+		# Centre, two wings, and one back by the goal.
+		var spots: Array[Vector3] = [
+			Vector3(-d * 2.6, 0, 0), Vector3(-d * 4.5, 0, -5.5), Vector3(-d * 4.5, 0, 5.5),
+			Vector3(-d * 11.0, 0, 0), Vector3(-d * 8.0, 0, -3.0), Vector3(-d * 8.0, 0, 3.0)]
+		for i in team.skaters.size():
+			var skater := team.skaters[i]
+			skater.teleport(spots[i % spots.size()], PI * 0.5 * d)
+			skater.frozen = true
+	if mode == Mode.GAME:
+		roster.line_up(home, away)
+		_sync_focus()
+
+
+func _drop_puck() -> void:
+	phase = Phase.PLAY
+	_replay.recording = mode == Mode.GAME and human != null
+	puck.place(Vector3.ZERO)
+	# A dropped puck never lands dead: it skips off a little way, so neither
+	# centre is handed the draw.
+	puck.velocity = Vector3(randf_range(-1.6, 1.6), 0.0, randf_range(-2.2, 2.2))
+	rink.set_goals_armed(true)
+	for brain in _brains:
+		brain.active = true
+	for skater in Skater.all:
+		skater.frozen = false
+
+
+func _time_up() -> void:
+	if home.score == away.score:
+		overtime = true
+		if mode != Mode.ATTRACT:
+			hud.show_banner("OVERTIME", "Next goal wins", 1.6, Hud.ICE)
+	else:
+		_finish()
+
+
+func _finish() -> void:
+	phase = Phase.FINAL
+	_replay.reset()
+	rink.set_goals_armed(false)
+	puck.hold(puck.global_position)
+	for skater in Skater.all:
+		skater.frozen = true
+	for brain in _brains:
+		brain.stand_down()
+	roster.release_skaters()
+	_sync_focus()
+	var winner := home if home.score > away.score else away
+	hud.clear_messages()
+	if _sim_left > 0.0:
+		return
+	if mode == Mode.ATTRACT:
+		_face_off()
+		home.score = 0
+		away.score = 0
+		overtime = false
+		clock = match_seconds
+		return
+	var label := "OVERTIME" if overtime else "FINAL SCORE"
+	if _cup != null:
+		label = Championship.ROUNDS[_cup.stage] + "    /    " + label
+		_cup.record(home, away, overtime)
+	hud.show_play(false)
+	menu.home = home
+	menu.away = away
+	var options := ["VIEW BRACKET"] if _cup != null else ["REMATCH", "MAIN MENU"]
+	menu.show_page(Clubhouse.Page.RESULTS, winner.name + " WIN", options, 0, label)
+
+
+# ------------------------------------------------------------------- things happen --
+
+func _on_shot(speed: float) -> void:
+	sound.hit("shot", clampf(speed / 48.0, 0.3, 0.8))
+	_shot_speed = speed
+	_shot_from = puck.global_position
+	_stats["shots"] += 1
+	puck.last_touch.team.shots += 1
+	if training != null:
+		training.shot(puck.last_touch)
+	if puck.last_touch.is_human and not _is_demo:
+		if roster.local:
+			hud.local_shot(puck.last_touch.player, speed)
+		else:
+			hud.set_last_shot(speed, puck.last_touch.skills)
+		puck.last_touch.player.rumble(0.15, 0.36, 0.1)
+
+
+func _on_goal(goal: Goal) -> void:
+	if training != null:
+		training.goal(goal)
+		return
+	if phase != Phase.PLAY:
+		return
+	rink.set_goals_armed(false)
+	# In Free Skate either goal counts. In a game, a goal belongs to the team attacking it.
+	var scorers := home
+	if mode != Mode.FREE_SKATE and goal == away.target_goal:
+		scorers = away
+	scorers.score += 1
+	sound.goal()
+	for player in roster.players:
+		if not _is_demo and player.skater != null and player.skater.team == scorers:
+			player.rumble(0.4, 0.55, 0.24)
+	var feet := _shot_from.distance_to(goal.global_position) * FEET_PER_METRE
+	var detail := "%d MPH from %d feet" % [roundi(_shot_speed * Hud.MPH_PER_MPS), roundi(feet)]
+	if puck.state == Puck.State.CARRIED:
+		detail = "Walked it right in"
+	if mode != Mode.FREE_SKATE:
+		detail = "%s    %s" % [scorers.name, detail]
+	if _shot_speed == 0.0 and puck.state != Puck.State.CARRIED:
+		detail = scorers.name + "    •    LOOSE PUCK"
+	if mode != Mode.ATTRACT:
+		hud.show_banner("GOAL!", detail, 1.55, scorers.color if mode != Mode.FREE_SKATE else Hud.GOLD)
+	_goal_at = goal.global_position
+	if _replay.recording:
+		_replay.capture()
+		_replay.recording = false
+	puck.hold(puck.global_position)
+	for brain in _brains:
+		brain.stand_down()
+	if mode == Mode.GAME:
+		for s in Skater.all:
+			s.frozen = true
+			s.celebrating = s.team == scorers
+	phase = Phase.GOAL
+	_phase_time = 2.4 if mode == Mode.FREE_SKATE else 1.95
+	_show_score()
+	if _sim_left > 0.0:
+		print("GOAL %s (%d-%d) clock=%.0f %s" % [scorers.name, home.score, away.score, clock, detail])
+
+
+func _after_goal() -> void:
+	_replay.stop()
+	if mode == Mode.GAME:
+		_refresh_hud()
+	if mode == Mode.FREE_SKATE:
+		puck.place(Vector3.ZERO)
+		rink.set_goals_armed(true)
+		phase = Phase.PLAY
+	elif overtime:
+		_finish()
+	else:
+		_face_off()
+
+
+func _on_puck_lost() -> void:
+	if training != null:
+		return
+	if phase != Phase.PLAY:
+		return
+	_replay.reset()
+	sound.hit("bank", 0.6, 0.8)
+	_stats["lost"] += 1
+	var half := rink.half_extents()
+	var where := puck.global_position
+	_new_puck_in = 1.2
+	_new_puck_for = null
+	if mode == Mode.FREE_SKATE:
+		_new_puck_at = Vector3.ZERO
+		hud.show_banner("LOST IN THE SNOW", "Somebody grab another puck", 1.0, Hud.ICE)
+		return
+	# The team that put it out loses it: a new puck comes in near where it left.
+	_new_puck_at = Vector3(
+		clampf(where.x, -half.x + 3.0, half.x - 3.0), 0.0,
+		clampf(where.z, -half.y + 3.0, half.y - 3.0))
+	var culprit := puck.last_touch
+	if culprit != null and culprit.team != null:
+		_new_puck_for = away if culprit.team == home else home
+		hud.show_toast("IN THE SNOW    %s PUCK" % _new_puck_for.name)
+	else:
+		hud.show_toast("IN THE SNOW")
+
+
+func _on_puck_gained(carrier: Skater) -> void:
+	if training != null:
+		training.gained(carrier)
+	_shot_speed = 0.0
+	sound.hit("stick", 0.27)
+	if puck.pass_target == carrier:
+		_stats["catches"] += 1
+		carrier.team.completed += 1
+	puck.last_shooter = null
+	if mode == Mode.GAME:
+		if not is_instance_valid(carrier.skills.return_to):
+			roster.pickup(carrier)
+		_sync_focus()
+
+
+func _pass_attempt(by: Skater) -> void:
+	_shot_speed = 0.0
+	_stats["passes"] += 1
+	by.team.passes += 1
+	sound.hit("stick", 0.44, 0.81)
+
+
+func _on_pass(to: Skater, from: Skater) -> void:
+	# Hand control to the receiver straight away so the player can skate onto it.
+	if mode == Mode.GAME and from.is_human and not to.is_human and to.skills.return_to != from:
+		from.player.control(to)
+		_sync_focus()
+
+
+func _on_steal(by: Skater) -> void:
+	sound.hit("stick", 0.51, 1.14)
+	if by.is_human:
+		by.player.rumble(0.3, 0.1, 0.09)
+	by.team.steals += 1
+	_stats["steals"] += 1
+
+
+func _switch_skater(current: Skater) -> void:
+	if mode == Mode.GAME and phase == Phase.PLAY:
+		roster.switch_from(current, puck)
+		_sync_focus()
+
+
+func _sync_focus() -> void:
+	camera.subject = human
+	sound.observer = human
+	if roster.local and puck.carrier != null and puck.carrier.is_human:
+		sound.observer = puck.carrier
+
+
+# ------------------------------------------------------------------------ the menu --
+
+func _unhandled_input(event: InputEvent) -> void:
+	var mute_key := KEY_V if roster.find_device(LocalPlayer.ARROWS) != null else KEY_M
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == mute_key:
+		sound.toggle_mute()
+		hud.show_toast("SOUND OFF" if sound.muted else "SOUND ON")
+		return
+	if event.is_action_pressed(&"toggle_fullscreen"):
+		var window := get_window()
+		var full := window.mode == Window.MODE_FULLSCREEN
+		window.mode = Window.MODE_WINDOWED if full else Window.MODE_FULLSCREEN
+		return
+	if event.is_action_pressed(&"toggle_help"):
+		hud.toggle_help()
+		return
+
+	if menu.visible or _is_demo or _sim_left > 0:
+		return
+	if roster.local and event is InputEventJoypadButton and roster.find_device(event.device) == null:
+		return
+	if event.is_action_pressed("quit") or event.is_action_pressed("pause_game") or Clubhouse.button(event, JOY_BUTTON_START):
+		_pause()
+	elif phase == Phase.REPLAY and Clubhouse.accept(event):
+		_after_goal()
+	elif training != null and event.is_action_pressed(&"reset_puck"):
+		hud.clear_messages()
+		training.reset_rep()
+	elif mode == Mode.FREE_SKATE and event.is_action_pressed(&"reset_puck"):
+		_new_puck_in = -1.0
+		hud.clear_messages()
+		puck.place(Vector3.ZERO)
+		rink.set_goals_armed(true)
+		phase = Phase.PLAY
+
+
+func _title() -> void:
+	_cup = null
+	roster.clear()
+	if mode != Mode.ATTRACT:
+		_start(Mode.ATTRACT)
+		return
+	menu.show_page(Clubhouse.Page.TITLE, "", MENU, _menu_index)
+
+
+func _lobby() -> void:
+	roster.local = true
+	roster.notice = ""
+	_cup_setup = false
+	menu.show_page(Clubhouse.Page.LOBBY, "LOCAL PLAY", [])
+
+
+func _setup(row := 0) -> void:
+	if roster.local:
+		var choices := ["HOME|" + Team.CLUBS[_club][0], "AWAY|" + Team.CLUBS[_rival][0],
+			"DIFFICULTY|" + LEVELS[_difficulty], "DROP THE PUCK"]
+		if roster.count_side(true) == 0:
+			choices.append("PLAY NOKOMIS CUP")
+		var line := "%d home    /    %d away    •    Computer fills open spots" % [roster.count_side(false), roster.count_side(true)]
+		menu.show_page(Clubhouse.Page.SETUP, "LOCAL PLAY", choices, row, line)
+		menu.scout = _scout(row)
+		return
+	var options := ["YOUR TEAM|" + Team.CLUBS[_club][0]]
+	if not _cup_setup:
+		options.append("OPPONENT|" + Team.CLUBS[_rival][0])
+	options.append("DIFFICULTY|" + LEVELS[_difficulty])
+	options.append("DRAW BRACKET" if _cup_setup else "DROP THE PUCK")
+	var title := "NOKOMIS CUP" if _cup_setup else "4-ON-4 GAME"
+	var town: String = Team.CLUBS[_club][3]
+	menu.show_page(Clubhouse.Page.SETUP, title, options, row, town + "    /    " + ("Win three games to lift the cup" if _cup_setup else "Three minutes  •  Sudden death OT"))
+	menu.scout = _scout(row)
+
+
+## Two lines for the team picker about whatever the highlighted row sets: how
+## that club plays, or what the difficulty changes.
+func _scout(row: int) -> String:
+	var level_row := 1 if _cup_setup else 2
+	if row == level_row:
+		return "%s|%s" % [LEVELS[_difficulty], LEVEL_NOTES[_difficulty]]
+	var club := _club if row == 0 or _cup_setup else _rival
+	var style := TeamStyle.for_club(club)
+	return "%s  •  %s|%s" % [Team.CLUBS[club][0], style.name, style.blurb]
+
+
+func _adjust(row: int, step: int) -> void:
+	if menu.page == Clubhouse.Page.GUIDE:
+		_guide(_guide_page + step)
+		return
+	if menu.page == Clubhouse.Page.SKILLS:
+		match row:
+			0: station = posmod(station + step, SkillsRink.NAMES.size()) as SkillsRink.Drill
+			1: roster.solo_role = posmod(roster.solo_role + step, SkateSkills.ROLES.size()) as SkateSkills.Role
+			2: roster.pro = not roster.pro
+		_skills_menu(row)
+		return
+	if menu.page == Clubhouse.Page.LOCKER:
+		if row == 0:
+			_locker_slot = posmod(_locker_slot + step, Locker.SLOTS)
+			_dress_model("hat")
+		elif row == 1:
+			# Try the gear on with another club's jersey.
+			_club = posmod(_club + step, Team.CLUBS.size())
+			if _club == _rival:
+				_rival = posmod(_rival + step, Team.CLUBS.size())
+			_locker_row = row
+			_start(Mode.LOCKER)
+		elif row - 2 < SkaterLook.FIELDS.size():
+			var field: String = SkaterLook.FIELDS[row - 2]
+			locker.look(_locker_slot).step(field, step)
+			_dress_model(field)
+		return
+	if menu.page != Clubhouse.Page.SETUP or row >= (2 if _cup_setup else 3):
+		return
+	if row == 0:
+		_club = posmod(_club + step, Team.CLUBS.size())
+		if _club == _rival:
+			_rival = posmod(_rival + step, Team.CLUBS.size())
+	elif row == 1 and not _cup_setup:
+		_rival = posmod(_rival + step, Team.CLUBS.size())
+		if _rival == _club:
+			_rival = posmod(_rival + step, Team.CLUBS.size())
+	else:
+		_difficulty = posmod(_difficulty + step, LEVELS.size())
+	_setup(row)
+
+
+func _connection_changed(device: int, connected: bool) -> void:
+	if connected or not roster.local:
+		return
+	var player := roster.find_device(device)
+	if player == null:
+		return
+	if mode == Mode.ATTRACT and menu.page != Clubhouse.Page.DRAW:
+		roster.leave(device)
+		_lobby()
+		return
+	player.missing = true
+	player.unbind_input()
+	if mode == Mode.GAME and phase != Phase.FINAL:
+		_pause()
+
+
+func _pause() -> void:
+	for player in roster.players:
+		if player.skater != null:
+			player.skater.cancel_charge()
+			player.skater.skills.reset_input()
+			(player.skater.get_node("Controller") as PlayerController).reset_buttons()
+	get_tree().paused = true
+	_show_pause()
+
+
+func _on_reconnect() -> void:
+	if phase != Phase.REPLAY:
+		hud.set_help(roster.help_text())
+	_show_pause()
+
+
+func _show_pause() -> void:
+	hud.show_play(false)
+	var missing := roster.missing_player()
+	if missing != null:
+		menu.show_page(Clubhouse.Page.PAUSE, "PAD DISCONNECTED", ["MAIN MENU"], 0,
+			missing.badge() + "    •    Press A on a free pad to reconnect")
+		return
+	var line := "Free Skate" if mode == Mode.FREE_SKATE else "%s  %d    /    %d  %s" % [home.name, home.score, away.score, away.name]
+	if training != null:
+		line = SkillsRink.NAMES[station]
+	menu.show_page(Clubhouse.Page.PAUSE, "PAUSED", ["RESUME", "CHANGE DRILL" if training != null else "RESTART GAME", "FIELD GUIDE", "MAIN MENU"], 0, line)
+
+
+func _resume() -> void:
+	menu.close()
+	get_tree().paused = false
+	hud.show_play(true)
+	for player in roster.players:
+		if player.skater != null:
+			player.skater.control_frame = Engine.get_physics_frames() + 1
+
+
+func _bracket() -> void:
+	hud.show_play(false)
+	menu.cup = _cup
+	var title := "ROUND %d    /    %s" % [_cup.stage + 1, Championship.ROUNDS[_cup.stage]]
+	var action: String = "PLAY " + Championship.ROUNDS[_cup.stage]
+	if _cup.champion >= 0:
+		title = ("CHAMPIONS    /    " if not _cup.eliminated else "CUP WINNER    /    ") + Team.CLUBS[_cup.champion][0]
+		action = "MAIN MENU"
+	menu.show_page(Clubhouse.Page.DRAW, title, [action])
+	if _cup.champion < 0:
+		var next := _cup.opponent()
+		var style := TeamStyle.for_club(next)
+		menu.scout = "NEXT  •  %s  •  %s|%s" % [Team.CLUBS[next][0], style.name, style.blurb]
+
+
+func _choose(row: int) -> void:
+	sound.tick()
+	match menu.page:
+		Clubhouse.Page.TITLE:
+			_menu_index = row
+			if row < 2:
+				_cup_setup = row == 1
+				_setup()
+			elif row == 2:
+				_start(Mode.FREE_SKATE)
+			elif row == 3:
+				_skills_menu()
+			elif row == 4:
+				_locker_row = 0
+				_start(Mode.LOCKER)
+			elif row == 5:
+				_lobby()
+			else:
+				_quit_game()
+		Clubhouse.Page.LOCKER:
+			if row == menu.rows.size() - 1:
+				_title()
+			elif row == menu.rows.size() - 2:
+				var fresh := SkaterLook.random(randi())
+				fresh.number = locker.look(_locker_slot).number
+				fresh.shoots = locker.look(_locker_slot).shoots
+				locker.looks[_locker_slot] = fresh
+				_dress_model("hat")
+			else:
+				_adjust(row, 1)
+		Clubhouse.Page.SKILLS:
+			if row == 3:
+				_guide(0)
+			elif row == 4:
+				_start(Mode.TRAINING)
+			else:
+				_adjust(row, 1)
+		Clubhouse.Page.GUIDE:
+			_guide(_guide_page + 1)
+		Clubhouse.Page.LOBBY:
+			_setup()
+		Clubhouse.Page.SETUP:
+			if row < (2 if _cup_setup else 3):
+				_adjust(row, 1)
+			else:
+				ai_skill = [0.18, _default_skill, 0.94][_difficulty]
+				if _cup_setup or (roster.local and row == 4):
+					_cup = Championship.new(_club)
+					_bracket()
+				else:
+					_start(Mode.GAME)
+		Clubhouse.Page.PAUSE:
+			if row == 2:
+				_guide(0)
+				return
+			_resume()
+			if roster.missing_player() != null:
+				_title()
+			elif row == 1:
+				if training != null:
+					_title()
+					_skills_menu()
+				else:
+					_start(mode)
+			elif row == 3:
+				_title()
+		Clubhouse.Page.RESULTS:
+			if _cup != null:
+				_bracket()
+			elif row == 0:
+				_start(Mode.GAME)
+			else:
+				_title()
+		Clubhouse.Page.DRAW:
+			if _cup.champion >= 0:
+				_title()
+			else:
+				_start(Mode.GAME)
+
+
+func _back() -> void:
+	match menu.page:
+		Clubhouse.Page.GUIDE:
+			if get_tree().paused:
+				_show_pause()
+			else:
+				_skills_menu(3)
+		Clubhouse.Page.SETUP:
+			if roster.local:
+				_lobby()
+			else:
+				_title()
+		Clubhouse.Page.PAUSE:
+			if roster.missing_player() == null:
+				_resume()
+		Clubhouse.Page.TITLE:
+			_quit_game()
+		Clubhouse.Page.RESULTS:
+			if _cup != null:
+				_bracket()
+			else:
+				_title()
+		_:
+			_title()
+
+
+func _show_score() -> void:
+	if training != null:
+		return
+	if mode == Mode.FREE_SKATE:
+		hud.set_free_skate(home.score)
+	else:
+		hud.set_scoreboard(home, away)
+
+
+## Set the HUD up for the mode that just started.
+func _refresh_hud() -> void:
+	hud.clear_messages()
+	hud.show_play(mode not in [Mode.ATTRACT, Mode.LOCKER])
+	_show_score()
+	match mode:
+		Mode.ATTRACT:
+			if not menu.visible:
+				_title()
+			hud.set_help("")
+			hud.show_readout(false)
+		Mode.LOCKER:
+			hud.show_play(false)
+			hud.set_help("")
+			hud.show_readout(false)
+			_model_turn = 0.42
+			_model_hold = 1.5
+			(_model.get_node("Visual") as SkaterVisual).spin = _model_turn
+			_locker_menu(clampi(_locker_row, 0, SkaterLook.FIELDS.size() + 3))
+		Mode.GAME, Mode.FREE_SKATE, Mode.TRAINING:
+			if roster.local:
+				hud.set_help(roster.help_text())
+				hud.show_readout(false)
+				return
+			var hint := "SHOOT  X / Space    PASS  A / E    HUSTLE  RT / Shift    VISION  L3 / Q"
+			if roster.pro:
+				hint = "SHOOT  X / Space    PASS  RT / E    HUSTLE  L3 / Shift    VISION  LT / Q"
+			hint += "\nSKILLS  LB / Z + RS / J I K L     PAUSE & GUIDE  Start / Esc     HIDE  H"
+			if training != null:
+				hint = SkillsRink.TASKS[station] + "     •     RESET  Back / R\n" + hint
+			elif mode == Mode.FREE_SKATE:
+				hint = "NEW PUCK  Back / R\n" + hint
+			hud.set_help(hint)
+			hud.show_readout(human != null)
+
+
+## The locker room page: who is changing, the jersey to try things on with,
+## then one row for each part of the look.
+func _locker_menu(row := 0) -> void:
+	var look := locker.look(_locker_slot)
+	var options := ["PLAYER|P%d%s" % [_locker_slot + 1, "  •  SOLO" if _locker_slot == 0 else ""],
+		"JERSEY|" + Team.CLUBS[_club][0]]
+	for field: String in SkaterLook.FIELDS:
+		options.append("%s|%s" % [SkaterLook.TITLES[field], look.label(field)])
+	options.append("SURPRISE ME")
+	options.append("DONE")
+	menu.show_page(Clubhouse.Page.LOCKER, "LOCKER ROOM", options, row, "%s  •  %s jersey" % [Team.CLUBS[_club][3], Team.KITS[Team.CLUB_KITS[_club]].capitalize()])
+
+
+## Put the current look on the skater in the locker room, keep it, and turn
+## the skater to show what changed.
+func _dress_model(changed: String) -> void:
+	var look := locker.look(_locker_slot)
+	locker.save()
+	if is_instance_valid(_model):
+		_model.look = look.copy()
+		_model.number = look.number
+		_model.stick_side = look.stick_side()
+		_model.restyle()
+		_model_turn = PI - 0.35 if changed == "number" else 0.42
+		_model_hold = 2.6
+	_locker_menu(menu.index)
+
+
+func _skills_menu(row := 0) -> void:
+	var options := ["DRILL|" + SkillsRink.NAMES[station], "STARTING ROLE|" + SkateSkills.ROLES[roster.solo_role],
+		"GAMEPAD|" + ("SKILL STICK" if roster.pro else "ARCADE"), "FIELD GUIDE", "START DRILL"]
+	menu.show_page(Clubhouse.Page.SKILLS, "SKILLS & CONTROLS", options, row)
+	_refresh_tip()
+
+
+func _refresh_tip() -> void:
+	if menu.page == Clubhouse.Page.SETUP:
+		menu.scout = _scout(menu.index)
+		menu.queue_redraw()
+	if menu.page != Clubhouse.Page.SKILLS:
+		return
+	menu.subtitle = SkillsRink.TASKS[station]
+	if menu.index == 1:
+		menu.subtitle = SkateSkills.FOCUS[roster.solo_role]
+	elif menu.index == 2:
+		menu.subtitle = "One layout for all pads this session"
+	elif menu.index == 3:
+		menu.subtitle = "Learn the moves for both keyboard layouts and pads"
+
+
+func _guide(page: int) -> void:
+	_guide_page = posmod(page, 4)
+	var content := FieldGuide.pages(roster.pro)
+	var data: Array = content[_guide_page]
+	var layout := "SKILL STICK" if roster.pro else "ARCADE"
+	menu.show_page(Clubhouse.Page.GUIDE, data[0], data.slice(1), 0, "%s     /     %d OF 4" % [layout, _guide_page + 1])
+
+
+func _print_sim_report() -> void:
+	print("FINAL %s %d - %d %s%s" % [home.name, home.score, away.score, away.name, " (OT)" if overtime else ""])
+	print("shots=%d passes=%d completed=%d steals=%d lost_in_snow=%d" % [
+		_stats["shots"], _stats["passes"], _stats["catches"], _stats["steals"], _stats["lost"]])
+	for i in 2:
+		var team: Team = [home, away][i]
+		var extras := ""
+		var keys := team.tally.keys()
+		keys.sort()
+		for key: String in keys:
+			extras += " %s=%d" % [key, team.tally[key]]
+		print("%s style=%s skill=%.2f goals=%d shots=%d passes=%d completed=%d steals=%d possession=%.0f%s" % [
+			team.name, team.style.name if team.style != null else "-", _brains[i].skill if i < _brains.size() else 0.0,
+			team.score, team.shots, team.passes, team.completed, team.steals, team.possession, extras])
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
+		_quit_game()
+
+
+func _quit_game() -> void:
+	if _exiting:
+		return
+	_exiting = true
+	sound.shutdown()
+	get_tree().paused = true
+	# Let the mixer retire any active streams before releasing their samples.
+	for i in 5:
+		await get_tree().process_frame
+	get_tree().quit()
+
+
+func _exit_tree() -> void:
+	roster.clear()

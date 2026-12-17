@@ -1,0 +1,208 @@
+class_name LocalRoster
+extends RefCounted
+## The lobby keeps seats through rematches and cup rounds. Skater bindings
+## last only for the current game. Solo uses a single unfiltered seat.
+var players: Array[LocalPlayer] = []
+var local := false
+var pro := false
+var solo_role := SkateSkills.Role.TWO_WAY
+var capacity := 4
+var notice := ""
+
+
+func find_device(device: int) -> LocalPlayer:
+	for player in players:
+		if player.device == device:
+			return player
+	return null
+
+
+func missing_player() -> LocalPlayer:
+	for player in players:
+		if player.missing:
+			return player
+	return null
+
+
+func count_side(away: bool) -> int:
+	var count := 0
+	for player in players:
+		if player.away == away:
+			count += 1
+	return count
+
+
+func join(device: int) -> void:
+	notice = ""
+	if find_device(device) != null:
+		return
+	if players.size() >= LocalPlayer.COLORS.size():
+		notice = "All four players have joined"
+		return
+	var used := []
+	for player in players:
+		used.append(player.slot)
+	var slot := 0
+	while slot in used:
+		slot += 1
+	var player := LocalPlayer.new(slot, device, count_side(true) < count_side(false))
+	player.role = solo_role
+	players.append(player)
+
+
+func leave(device: int) -> void:
+	var player := find_device(device)
+	if player != null:
+		player.unbind_input()
+		players.erase(player)
+	notice = ""
+
+
+func side(device: int, away: bool) -> void:
+	var player := find_device(device)
+	if player == null or player.away == away:
+		return
+	if count_side(away) >= capacity:
+		notice = "That side is full"
+		return
+	notice = ""
+	player.away = away
+
+
+## True if a person starts the game on this skater.
+func seat_taken(away: bool, index: int) -> bool:
+	if not local:
+		return not away and index == 0
+	return index < count_side(away)
+
+
+## Which player starts the game on this skater, or -1 for the computer.
+func slot_for(away: bool, index: int) -> int:
+	if not local:
+		return 0 if not away and index == 0 else -1
+	var seat := 0
+	for player in players:
+		if player.away == away:
+			if seat == index:
+				return player.slot
+			seat += 1
+	return -1
+
+
+func role_for(away: bool, index: int) -> SkateSkills.Role:
+	if not local and not away and index == 0:
+		return solo_role
+	var seat := 0
+	for player in players:
+		if player.away == away:
+			if seat == index:
+				return player.role
+			seat += 1
+	var roles := [SkateSkills.Role.TWO_WAY, SkateSkills.Role.SNIPER, SkateSkills.Role.PLAYMAKER,
+		SkateSkills.Role.GRINDER, SkateSkills.Role.SPEEDSTER, SkateSkills.Role.DANGLER]
+	return roles[index]
+
+
+func cycle_role(device: int, step: int) -> void:
+	var player := find_device(device)
+	if player != null:
+		player.role = posmod(player.role + step, SkateSkills.ROLES.size()) as SkateSkills.Role
+
+
+func start_game() -> void:
+	if not local:
+		var solo := LocalPlayer.new()
+		solo.role = solo_role
+		players.append(solo)
+	for player in players:
+		player.pro = pro
+		player.bind_input()
+
+
+func release_skaters() -> void:
+	for player in players:
+		player.control(null)
+
+
+func clear() -> void:
+	release_skaters()
+	for player in players:
+		player.unbind_input()
+	players.clear()
+	local = false
+	notice = ""
+
+
+func line_up(home: Team, away: Team) -> void:
+	release_skaters()
+	var assigned := [0, 0]
+	for player in players:
+		var team := away if player.away else home
+		var i := int(player.away)
+		player.control(team.skaters[assigned[i]])
+		assigned[i] += 1
+
+
+func pickup(carrier: Skater) -> void:
+	# With multiple people on a team, leave the others in position and
+	# transfer the closest teammate's controls only for an unclaimed pickup.
+	if carrier.is_human:
+		return
+	var nearest: LocalPlayer
+	var distance := INF
+	for player in players:
+		var s := player.skater
+		if s == null or s.team != carrier.team:
+			continue
+		var d := s.global_position.distance_squared_to(carrier.global_position)
+		if d < distance:
+			nearest = player
+			distance = d
+	if nearest != null:
+		nearest.control(carrier)
+
+
+func switch_from(current: Skater, puck: Puck) -> void:
+	if not current.is_human or current.puck != null:
+		return
+	var nearest: Skater
+	var distance := INF
+	for mate in current.team.skaters:
+		if mate.is_human:
+			continue
+		var d := mate.global_position.distance_squared_to(puck.global_position)
+		if d < distance:
+			nearest = mate
+			distance = d
+	if nearest != null:
+		current.player.control(nearest)
+
+
+func rejoin(device: int) -> bool:
+	var player := find_device(device)
+	if player == null:
+		player = missing_player()
+	if player == null or not player.missing:
+		return false
+	player.device = device
+	player.missing = false
+	player.bind_input()
+	return true
+
+
+func help_text() -> String:
+	var lines := PackedStringArray()
+	if find_device(LocalPlayer.WASD) != null:
+		lines.append("WASD    SHOOT  Space     PASS  E     FLIP  F     HUSTLE  Shift     STOP  C")
+	if find_device(LocalPlayer.ARROWS) != null:
+		lines.append("ARROWS    SHOOT  N     PASS  M     FLIP  ,     HUSTLE  .     STOP  /")
+	for player in players:
+		if player.device >= 0:
+			if pro:
+				lines.append("PAD    SHOOT  X     PASS  RT     VISION  LT     HUSTLE  L3     STOP  B")
+			else:
+				lines.append("PAD    SHOOT  X     PASS  A     VISION  L3     HUSTLE  RT     STOP  LT")
+			break
+	var mute := "V" if find_device(LocalPlayer.ARROWS) != null else "M"
+	lines.append("PAUSE  Esc / Start     MUTE  %s     HIDE  H" % mute)
+	return "\n".join(lines)
