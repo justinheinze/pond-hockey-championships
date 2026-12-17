@@ -1,0 +1,309 @@
+# Pond Hockey Championships
+
+Arcade 4-on-4 on a frozen Minneapolis lake. Play solo or share the screen with up to three friends. Home attacks right and Away attacks left.
+
+## Play on Mac
+
+Double-click **Play.command** in Finder with Godot 4.8 installed. The launcher imports a fresh checkout, tries normal sound, then retries silently if startup stalls for about ten seconds. This Mac has occasionally stalled in CoreAudio before the scene loads. Use `./Play.command --silent` to skip the wait.
+
+You can also import `project.godot` in Godot and press Play, or run `godot --path .` from this folder. Use `godot --path . --audio-driver Dummy` for silent play.
+
+## Pick a game
+
+Use the arrow keys or D-pad to navigate. Change a setting with left or right. Press Enter or A on **Drop the Puck** or **Draw Bracket**. Escape or B goes back. Escape on the title screen exits the game.
+
+- **4-on-4 Game** lets you pick two of eight teams and choose Rookie, Pro or All-Star. Each game lasts three minutes of live play. Ties go to sudden death. Your computer teammates stay at the default skill level. The bottom of the setup screen describes the highlighted club's style, or what the highlighted difficulty changes.
+- **Nokomis Cup** draws an eight-team knockout bracket. Win a quarterfinal, semifinal and final to claim the trophy. The bracket screen names your next opponent's style. You play your own games. Other ponds use randomized scorelines, including overtime tiebreakers. After a loss, the remaining games resolve and you can see who won. The run stays in memory until you return to the title or exit.
+- **Free Skate** gives you one skater, a puck, two goals and unlimited time. Either goal counts.
+- **Skills & Controls** opens five practice drills, six starting roles, two controller layouts and a four-page field guide. Left and right change a setting immediately. Back returns to the title with your choices active for this session.
+- **Locker Room** is where you pick your skater's number, hat, hair, gloves, stick and the rest. See [Locker Room](#locker-room).
+- **Local Play** lets two to four people play together or against each other. Computer skaters fill the open spots.
+
+## Locker Room
+
+Your skater stands at centre ice and turns slowly while you change things. Up and down choose a row, left and right change it (hold the key to run through the numbers), and the skater turns to show what you just changed. Every change is saved as you make it. **Esc** or **B** goes back to the main menu.
+
+| Row | Choices |
+|---|---|
+| Player | P1 to P4. P1 is also your skater in solo games. In Local Play each person gets the look of their player number. |
+| Jersey | Try your gear on with any club's jersey. This also sets your team for the next game. |
+| Number | 0 to 99. A computer teammate with the same number takes another. |
+| Shoots | Right or left. This is the side you carry the puck on, so it changes how the game plays, not only how it looks. |
+| Headwear | Toque, beanie, helmet, ball cap, trapper, ear band or no hat |
+| Hat colour | The club's colours or one of eleven of your own |
+| Hair, hair colour | Short, flow or shaved, in six colours |
+| Face | Clean, mustache or beard |
+| Skin | Six tones |
+| Eyewear | None or shades |
+| Under the jersey | Nothing, or a hoodie in grey, black, navy or cream |
+| Gloves | Brown leather, black, navy, white, red or the club's colours |
+| Stick | Wood, carbon, white, gold, retro blue or the club's colours |
+| Tape | Black, white, pink or the club's colour |
+| Skates | Black, white, vintage brown or blackout |
+
+**Surprise Me** deals a random look and keeps your number and shooting side. Apart from **Shoots**, nothing here changes how your skater plays; that is what roles are for.
+
+Each club wears one of four jersey designs (classic, yoke, hoops, clean) in its own colours, with its initial on the chest. Computer skaters get a look of their own that stays the same from game to game, so you can learn who is who.
+
+Looks are kept in a small text file, `locker.cfg`, in the game's user folder (on a Mac: `~/Library/Application Support/Godot/app_userdata/Pond Hockey Championships/`). Delete it to start over.
+
+## Local Play
+
+1. Choose **Local Play**. Press **A** on each gamepad to join. For two players on one keyboard, press **1** for WASD and **2** for arrows. Mix any of these controls up to four players. Press **B** on a pad or repeat its keyboard join key to leave.
+2. Choose **Home** or **Away** with the D-pad, A/D or left/right arrows. Each person moves their own player number. Use D-pad up/down, W/S or the up/down arrows to change your starting role.
+3. Press **Start** or **Enter**. Pick teams and difficulty, then select **Drop the Puck**. For a co-op tournament, put everyone on **Home** and select **Play Nokomis Cup**. The bracket determines your opponents.
+
+Follow your coloured ring and P1–P4 label. Passing to a friend keeps both of you on your skaters. An ordinary pass to a computer teammate gives the passer control of the receiver. Use a give-and-go to stay with the original skater and get the puck back. If a computer teammate picks up a loose puck, the nearest player on that side takes control. Switching skips skaters controlled by friends.
+
+If a gamepad disconnects during play, the game pauses. Press **A** on a free pad or **1** or **2** for an unused keyboard layout, then select **Resume**. Players keep their controls through restarts, rematches and Cup rounds. Returning to the main menu clears the lineup.
+
+### Shared keyboard
+
+| Action | Join with 1 | Join with 2 |
+|---|---|---|
+| Skate and aim | WASD | Arrow keys |
+| Hustle | Shift | Period |
+| Stop | Ctrl or C | Slash |
+| Charge and shoot, or poke check | Space | N |
+| Pass or switch | E | M |
+| Flip | F | Comma |
+| Deke left or right | J or L | 7 or 9 |
+| Quick shot | I | 8 |
+| Power shot | Hold K, release and tap I | Hold 0, release and tap 8 |
+
+Press **H** for help. **V** toggles sound when the arrow layout is in use. Otherwise use **M**. Some keyboards miss simultaneous key presses. If movement cuts out when both players shoot or turn, try a gamepad for one player.
+
+## Arcade gamepad and solo keyboard controls
+
+| Action | Gamepad | Keyboard |
+|---|---|---|
+| Skate and aim | Left stick or D-pad | WASD or arrows |
+| Hustle | RT or RB | Shift |
+| Stop | LT or B | Ctrl or C |
+| Shoot | Hold X, then release | Hold Space, then release |
+| Stickhandle or deke | Right stick left or right | J or L |
+| Quick shot | Flick right stick up | I |
+| Power shot | Pull right stick down, then flick up | Hold K, release and quickly tap I |
+| Pass with puck or switch without it | A | E |
+| Flip the puck | Y | F |
+| Poke check without puck | X or flick right stick up | Space or I |
+| New puck in Free Skate | Back | R |
+| Pause or resume | Start | Esc or P |
+| Skip goal replay | A | Enter |
+| Toggle sound, fullscreen or help | — | M, Tab or H |
+
+In solo play the white ring marks your skater. It turns mint when you have the puck. Hold the stick to the side opposite your natural shooting side for a softer backhand. Charge reaches full power in 0.6 seconds. Let the right stick settle in neutral to cancel a windup.
+
+Aim a pass with your movement direction or release the stick for an automatic target. In solo play, control transfers to the intended receiver, then follows whichever teammate gains possession. A pass counts as completed when its intended target collects it. Shots include flips and misses. Possession measures time carrying the puck. A fast shot leaves a short gold trail.
+
+## Skills & Controls
+
+Select **Start Drill** to practice on Lake Nokomis. **R** or **Back** resets the current attempt. Pause with **Esc** or **Start** for **Change Drill** or **Field Guide**. The guide is also in the regular pause menu. Use left and right to turn pages.
+
+| Drill | Goal |
+|---|---|
+| Edge Course | Skate through six numbered gates in order. Gold marks the next gate. Beat your best lap in the current session. |
+| Stickhandling | Carry the puck through the gates while holding it out to either side or performing a move. |
+| Give & Go | Pass to the winger and shoot the return. Try a bank pass, then tap shoot as the puck comes back. |
+| Pick a Pocket | Shoot into the marked opening on the right. Each hit switches the target. On a keyboard, try holding J for the far pocket and releasing it for the near one. |
+| Defend the Rush | Win the puck or block the incoming shot. The attacker alternates sides. |
+
+### Roles and movement
+
+Your **starting role** applies to the first skater you control at a faceoff or in a drill. In Local Play each person can change it in the lobby. When you switch skaters you inherit the new skater's abilities.
+
+| Role | Strength |
+|---|---|
+| Two-Way | Balanced skating, shooting, passing and defending |
+| Sniper | Faster windup, harder shots and better aim |
+| Playmaker | Longer leads on passes and a wider catch radius |
+| Speedster | Acceleration, top speed and turning |
+| Dangler | Faster hands, quicker move recovery and better control under pressure |
+| Grinder | Stronger contact, longer poke reach and quicker stops |
+
+Push from a standstill for a fast start. Turn at speed to cross over. The outer arc around your skater shows remaining burst energy. Ease off hustle to recover. In **Vision**, skate sideways or backward while facing the puck. With possession, face the attacking end and shoot while retreating. Skate alongside the carrier in Vision to steer them toward a bank. Shield with your body between a defender and the puck. Lean into a nearby opponent as you stop for light shoulder contact.
+
+### Advanced controls
+
+**Arcade** is the default. Choose **Skill Stick** in Skills & Controls to change every pad for this session. Both layouts use the left stick for skating and aiming and the right stick (RS) for stickhandling and shots. L3 and R3 mean clicking the left and right sticks. The keyboard bindings stay the same.
+
+| Action | Arcade | Skill Stick | WASD | Arrows |
+|---|---|---|---|---|
+| Vision | L3 | LT | Q | U |
+| Hustle | RT or RB | L3 | Shift | Period |
+| Brake or bump | LT or B | B | C | Slash |
+| Protect / block | R3 | A / Y | G | O |
+| Poke | X | RB | Space | N |
+| Lift stick | LB + X | X | Z + Space | B + N |
+| Pass | A | RT | E | M |
+| Switch without puck | A | A | E | M |
+| Saucer | LB + RB | RB | T | Y |
+| Bank | LB + RT | LB + RB | Z + T | B + Y |
+| Give-and-go | LB + A | LB + A | Z + E | B + M |
+| Flip | Y | LB + RT | F | Comma |
+| Shoot | X | X | Space | N |
+| Move modifier | LB | LB | Z | B |
+
+Tap the modifier alone for a shoulder fake. For the following moves, hold the modifier and add the listed input. Return the stick to neutral between moves. Slow down before a difficult move. Hard cuts or contact can knock the puck loose.
+
+| With modifier held | Both gamepads | WASD | Arrows |
+|---|---|---|---|
+| Toe drag | RS down | K | 0 |
+| Through the legs | RS left | J | 7 |
+| Spin-o-rama | RS right | L | 9 |
+| Loose-puck deke | RS up | I | 8 |
+| One-hand tuck | Y | F | Comma |
+| Skate kick | B | C | Slash |
+| Fake shot | X | Space | N |
+
+**Passing.** Hold to load power and release to pass. Lead a moving teammate by aiming at them. A saucer clears sticks and a bank uses the nearer side wall. On a give-and-go, skate into space while a CPU teammate sends the puck back. A human teammate decides when to return it. Hard catches can bobble. Tap pass or shoot within 0.65 seconds before receiving an intended pass to make a one-touch pass or one-timer.
+
+**Shooting.** Tap shoot for a snap shot, hold briefly for a wrist shot, or wind up past three-quarter power for a slap shot. Hold the puck on the off side for a backhand. Speed, lateral drift, contact and body position affect accuracy. The readout shows release speed and projected clearance at the nearest opening before any bounce or deflection. In solo play the balance percentage shows how settled the skater was at release.
+
+## The eight clubs
+
+Each club plays its own way when the computer runs it. Its computer skaters also come from the club's own lineup, so the Frost really are faster and the Iron really do hit harder. If you pick a club, your computer teammates play its style.
+
+| Club | Style | What to expect |
+|---|---|---|
+| Loons (Minneapolis) | All-round | Balanced in everything. Nothing to pick on. |
+| Walleyes (Brainerd) | The cycle | Lots of passes, give-and-gos, and they wait for a good look. |
+| Frost (Duluth) | The rush | Two speedsters. Fast up the ice and quick to shoot. |
+| Pines (Bemidji) | The trap | They don't chase in your end. A second skater sits in front of their goal, then they counter. |
+| Ravens (Saint Paul) | Forecheck | Two skaters come at the puck in your end. Move it early. |
+| Foxes (Rochester) | Danglers | They carry it and try to beat you with their hands rather than pass. |
+| Drifters (Moorhead) | Tic-tac-toe | Pass first, shoot second. Saucers and one-timers. |
+| Iron (Hibbing) | Heavy | Shoulder checks, the most blocked shots, hard shots from distance. |
+
+### How the computer plays
+
+- **Shape.** One skater is always home in front of the goal. With the puck, two get open (net-front, wide or high slot, depending on where the puck is) and one trails as the safe pass back. Without it, the nearest skater goes at the carrier and the rest stay goal-side of an opponent each.
+- **The puck.** A carrier shoots when the look is good enough for their club, passes when a checker is closing or a teammate has a better look, and otherwise carries around defenders. Passes go along the ice when the lane is open, over a stick as a saucer, or off the snowbank. A teammate with a look at the goal is told to shoot first touch.
+- **Without the puck.** Checkers poke, lift a stick that is winding up, or lean in. Defenders need a moment to read a pass before they react. A skater in the shooting lane may drop to block, so a straight wind-up from distance often hits somebody. Pass across or shoot quickly.
+- **The scoreboard.** Trailing in the last 45 seconds (or by two in the last 80), nobody stays back and two go at the puck. Leading in the last 40, a second skater stays home and the carrier heads for a corner. Not in sudden death, and not on Rookie.
+
+| Difficulty | What changes |
+|---|---|
+| Rookie | Slow to read a pass, a stride or two out of position, flat passes only, wild shots, rarely block. |
+| Pro | Sound positions, saucer and bank passes, some one-timers and blocks, plays the scoreboard. |
+| All-Star | Reads passes quickly, points sticks into passing lanes, blocks often, dekes and one-times more. |
+
+## Pond rules
+
+- No goalies, offsides or icing. Aim low at the red strips above the two openings in each wooden box.
+- A puck flipped over a snowbank stops the clock. A replacement appears near the exit point and the other team has first pickup rights for 2.5 seconds.
+- A goal in a match triggers a celebration, slow-motion replay and a center-ice drop. An overtime goal ends the game after the replay.
+- The pause menu can restart the current game or return to the main menu. Returning to the main menu ends a cup run.
+
+## Tuning
+
+Everything that shapes the game is a number you can change in the Godot Inspector.
+
+**Skating and shooting**: open `scenes/skater.tscn` and select the **Skater** node. Settings are grouped under Skating, Edges and Puck, each with a tooltip. The ones that change the feel most:
+
+- `stride_accel`: how explosive the first few strides are.
+- `turn_rate_top_speed`: how tight a turn is at full speed.
+- `edge_hold`: how hard you can turn before the skates break loose and scrub speed.
+- `carve_retention`: how much speed a clean turn keeps.
+- `stop_decel`: how sharp a hockey stop is.
+
+**The game**: open `scenes/main.tscn` and select the **Main** node for `match_seconds`, `team_size` and `ai_skill` (0 to 1: how sharp the computer's skaters are. The Rookie, Pro and All-Star settings are 0.18, this value and 0.94). Rink size and goal placement are on the **Rink** node, camera height and distance on the **Camera** node, and puck friction and bounce on the Puck node in `scenes/puck.tscn`.
+
+Team names and colours are in `src/game/team.gd`.
+
+**Club styles**: `src/ai/team_style.gd` has one line of seven dials (0 to 1) and a four-skater lineup per club: forecheck, passing, shooting, tempo, physical, flair and caution. Each dial is described at the top of the file. After a change, play the clubs against each other with the `--sim` command under Testing tools to see what it did.
+
+## The skater model
+
+The skater is modelled in Blender and lives in `art/blender/skater.blend`. The game loads the exported copy, `art/models/skater.glb`.
+
+It is built the way N64-era characters were: separate rigid parts instead of one skinned mesh with a skeleton. There is no animation in the Blender file. The game poses the parts itself every frame, in `src/skater/skater_visual.gd`, from what the skater is doing: stride, lean, crouch, reach for the puck.
+
+There are 27 objects in the file:
+
+- **14 body parts** that the game moves: `torso`, `head`, `thigh_L/R`, `shin_L/R`, `skate_L/R`, `upper_arm_L/R`, `forearm_L/R` (glove included), `stick_shaft`, `stick_blade`.
+- **13 pieces of gear** that ride on the head or torso. The game shows the ones a skater has chosen and hides the rest: `hat_toque`, `hat_beanie`, `hat_helmet`, `hat_cap`, `hat_trapper`, `hat_band`, `hair_top`, `hair_short`, `hair_flow`, `beard`, `mustache`, `shades`, `hood`.
+
+**To change how the skater looks**, open `skater.blend` in Blender, edit, save, then export:
+
+```
+blender --background art/blender/skater.blend --python art/blender/export_skater.py
+```
+
+Three things must stay as they are for the game to pick the model up:
+
+- **Object names**, as listed above.
+- **Each part's origin**, which sits on the joint it pivots at, and its length. They are listed at the top of `art/blender/build_skater.py`. Gear shares the origin of the part it is worn on.
+- **Material names.** The game recolours a material by its name, and gives every skater their own copy. The club sets `jersey`, `yoke`, `band`, `hem`, `armband`, `cuff`, `collar` (the pieces of the jersey a stripe design can pick out), `sock`, `sock_stripe` and `pants_stripe`. The skater's look sets `skin`, `hair`, `toque`, `hat_trim`, `hood`, `glove`, `glove_trim`, `shaft`, `shaft_accent`, `blade`, `tape`, `grip`, `skate`, `holder` and `lace`. The rest (`pants`, `eye`, `dark`, `lens`, `steel`) are used as they appear in Blender.
+
+**To add a choice to the locker room**, edit `src/skater/skater_look.gd`. A new colour for something is one more entry in its list of names and its list of colours. A new piece of gear is a new object in the model, plus its name in `HEAD_GEAR` or `BODY_GEAR` and a line in `worn()` saying when it is on. Jersey designs are in `src/game/team.gd` (`KITS`, `KIT_TRIM` and which club wears which in `CLUB_KITS`).
+
+`build_skater.py` is the script that generated the model. Running it rebuilds `skater.blend` from scratch and **overwrites any hand edits**, so use it only to start over.
+
+## Project layout
+
+```
+scenes/          main.tscn (the game), skater.tscn, puck.tscn
+src/game/        match.gd, team.gd, championship.gd, goal_replay.gd
+                 skills_rink.gd (five practice stations)
+                 local_player.gd (controls), local_roster.gd (lobby and skater assignments)
+                 locker.gd (saved looks for the four players)
+src/skater/      skater.gd (movement, shooting, passing, poke checks)
+                 skate_skills.gd (skater roles, moves, stamina and contact)
+                 skater_visual.gd (poses and dresses the Blender model), player_controller.gd (input)
+                 skater_look.gd (hats, hair, gloves, sticks: every choice in the locker room)
+src/ai/          team_brain.gd (computer-controlled skaters), team_style.gd (how each club plays)
+src/puck/        puck.gd
+src/rink/        rink.gd, goal.gd, ice_marks.gd (skate cuts), scenery.gd (sky, trees, warming house, snowfall)
+src/camera/      broadcast_camera.gd
+src/ui/          hud.gd (scoreboard and banners), clubhouse.gd (menus and bracket), field_guide.gd
+src/audio/       pond_audio.gd (music, ambience and effects)
+src/dev/         demo_pilot.gd, shot_recorder.gd, regression.gd, local_regression.gd, skills_regression.gd,
+                 ai_regression.gd, locker_regression.gd
+shaders/         ice, skate marks, rings on the ice
+art/blender/     skater.blend and the scripts that build and export it
+art/models/      skater.glb (what the game loads)
+audio/           original WAVs and build_audio.py
+```
+
+The rink, goals, spectators, tents and fires are built in Godot. Rebuild the synthesized audio with `python3 audio/build_audio.py`. The loop settings live in the WAV import files.
+
+Large binary files (`.blend`, `.glb`, `.png`, audio and others listed in `.gitattributes`) are stored with Git LFS.
+
+## Testing tools
+
+Import once after a fresh checkout. The regression suites drive keyboard and simulated gamepad input, exercise the buzzer, replays and pause, and use controlled scores to test the bracket. The local suite also checks joining, switching, camera framing, controller replacement and co-op rounds. The skills suite covers the drills, puck physics, controls, roles, give-and-go and defense. The AI suite sets up situations and checks what the computer does: team shape, late-game plans, pass selection, shot blocks and skating around the goal. A nonzero exit or missing `REGRESSION failures=0` indicates failure.
+
+```
+godot --headless --path . --import
+godot --headless --fixed-fps 60 --path . --script src/dev/regression.gd --quit-after 2800
+godot --headless --fixed-fps 60 --path . --script src/dev/local_regression.gd --quit-after 1900
+godot --headless --fixed-fps 60 --path . --script src/dev/skills_regression.gd --quit-after 2800
+godot --headless --fixed-fps 60 --path . --script src/dev/ai_regression.gd --quit-after 9000
+godot --headless --fixed-fps 60 --path . --script src/dev/locker_regression.gd --quit-after 8000
+```
+
+The suites, the demo and the simulator always use the stock looks, so they never read or change your saved locker.
+
+Other useful commands follow.
+
+```
+# Computer plays computer for 180 seconds as fast as the machine allows, then prints
+# every goal, the final score, and counts of shots, passes and steals, with a line
+# per team that adds saucers, one-timers, dekes, blocks and checks.
+godot --headless --fixed-fps 60 --path . -- --sim=180
+
+# Pick the clubs by their order in the table above (0 Loons to 7 Iron) and the skill
+# of both sides or each side. --seed makes a game repeatable.
+godot --headless --fixed-fps 60 --path . -- --sim=180 --home=4 --away=3 --skill=0.94
+godot --headless --fixed-fps 60 --path . -- --sim=180 --home-skill=0.18 --away-skill=0.6 --seed=7
+
+# Free Skate routine: chase the puck, score, hockey stop, carve, brake. Prints speed
+# and state four times a second.
+godot --headless --fixed-fps 60 --path . -- --demo
+
+# Skip the menu and go straight into a 4-on-4 game.
+godot --path . -- --game
+```
+
+Add `--shots=/some/folder` to any windowed run to save a screenshot every second, and `--closeup` with `--demo` to put the camera beside the skater for a look at the model.

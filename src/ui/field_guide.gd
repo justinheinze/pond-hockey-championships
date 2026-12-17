@@ -1,0 +1,42 @@
+class_name FieldGuide
+extends RefCounted
+## Key order on every line: pad, WASD, arrows.
+static func pages(pro: bool) -> Array:
+	return [
+		["SKATING & DEFENSE",
+			"CONTROLS|Gamepad    /    WASD    /    Arrow keys",
+			"HUSTLE|%s   /   Shift   /   Period      •      Release to recover" % ("L3" if pro else "RT"),
+			"VISION|%s   /   Q   /   U      •      Face the puck or attack end" % ("LT" if pro else "L3"),
+			"STOP & BUMP|B   /   C   /   Slash      •      Close in for light contact",
+			"PROTECT   /   BLOCK|%s   /   G   /   O      •      Hold to shield or block" % ("A or Y" if pro else "R3"),
+			"POKE|%s   /   Space   /   N      •      Aim the blade with RS" % ("RB" if pro else "X"),
+			"STICK LIFT|%s   /   Z + Space   /   B + N" % ("X" if pro else "LB + X"),
+			"SWITCH|A   /   E   /   M      •      Without the puck"],
+		["HANDS & FAKES",
+			"MODIFIER|Hold LB   /   Z   /   B with the inputs below",
+			"SHOULDER FAKE|Tap the modifier on its own",
+			"TOE DRAG|RS down   /   K   /   0",
+			"THROUGH THE LEGS|RS left   /   J   /   7",
+			"SPIN-O-RAMA|RS right   /   L   /   9      •      Set your edges first",
+			"LOOSE PUCK|RS up   /   I   /   8      •      Chase the puck down",
+			"ONE-HAND TUCK|Y   /   F   /   Comma",
+			"SKATE KICK|B   /   C   /   Slash"],
+		["MOVE THE PUCK",
+			"CONTROLS|Gamepad    /    WASD    /    Arrow keys",
+			"PASS|%s   /   E   /   M      •      Hold for power, release to pass" % ("RT" if pro else "A"),
+			"LEAD PASS|Aim at a moving teammate or let go for an open lane",
+			"SAUCER|%s   /   T   /   Y      •      Lift over a stick" % ("RB" if pro else "LB + RB"),
+			"BANK|%s   /   Z + T   /   B + Y      •      Off the side bank" % ("LB + RB" if pro else "LB + RT"),
+			"GIVE & GO|LB + A   /   Z + E   /   B + M      •      Skate for the return",
+			"ONE TOUCH|Press pass just before receiving a pass",
+			"FLIP|%s   /   F   /   Comma      •      Watch the snowbanks" % ("LB + RT" if pro else "Y")],
+		["FINISHING",
+			"SHOOT|X   /   Space   /   N      •      Aim with movement",
+			"SNAP   /   WRIST|Tap for a snap, hold briefly for a wrist shot",
+			"SLAP|Hold to full power, then release",
+			"SKILL STICK|Pull RS down and flick up   /   K then I   /   0 then 8",
+			"DEKE|RS left or right   /   J or L   /   7 or 9",
+			"BACKHAND|Hold the puck on the off side while shooting",
+			"FAKE SHOT|LB + X   /   Z + Space   /   B + N",
+			"ONE-TIMER|Tap shoot just before the pass arrives"]
+	]

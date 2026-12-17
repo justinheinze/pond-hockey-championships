@@ -1,0 +1,252 @@
+extends "res://src/dev/local_regression.gd"
+## The skater model, looks and the locker room.
+## godot --headless --fixed-fps 60 --path . --script src/dev/locker_regression.gd --quit-after 6000
+
+const SAVE := "user://locker_test.cfg"
+const BASE_PARTS := ["torso", "head", "thigh_L", "thigh_R", "shin_L", "shin_R", "skate_L", "skate_R",
+	"upper_arm_L", "upper_arm_R", "forearm_L", "forearm_R", "stick_shaft", "stick_blade"]
+
+
+func visual(skater: Skater) -> SkaterVisual:
+	return skater.get_node("Visual") as SkaterVisual
+
+
+func same(a: SkaterLook, b: SkaterLook) -> bool:
+	return a.to_dict() == b.to_dict()
+
+
+func run() -> void:
+	while current_scene == null:
+		await process_frame
+	game = current_scene
+	seed(8)
+	await frames(12)
+
+	# ------------------------------------------------------------ the model --
+	var model: Node = load("res://art/models/skater.glb").instantiate()
+	var names := {}
+	var materials := {}
+	for node: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		names[String(node.name)] = true
+		for surface in node.mesh.get_surface_count():
+			materials[String(node.mesh.surface_get_material(surface).resource_name)] = true
+	model.free()
+	var missing := []
+	for part: String in BASE_PARTS + SkaterLook.HEAD_GEAR + SkaterLook.BODY_GEAR:
+		if not names.has(part):
+			missing.append(part)
+	check(missing.is_empty(), "model has every body part and piece of gear " + str(missing))
+	missing.clear()
+	for material: String in SkaterVisual.PAINTED:
+		if not materials.has(material):
+			missing.append(material)
+	check(missing.is_empty(), "model has every material the game recolours " + str(missing))
+
+	# ------------------------------------------------------------- the look --
+	var tables := {"hat_colour": SkaterLook.HAT_COLOURS, "hair_colour": SkaterLook.HAIR_COLOURS, "skin": SkaterLook.SKIN_TONES,
+		"layer": SkaterLook.HOODS, "gloves": SkaterLook.GLOVES, "stick": SkaterLook.STICKS, "tape": SkaterLook.TAPES,
+		"skates": SkaterLook.SKATES, "hat": SkaterLook.HAT_PARTS}
+	var sized := true
+	for field: String in SkaterLook.FIELDS:
+		sized = sized and SkaterLook.TITLES.has(field) and (field == "number" or SkaterLook.CHOICES.has(field))
+	for field: String in tables:
+		sized = sized and tables[field].size() == SkaterLook.count(field)
+	check(sized, "every setting has a title, choices and a colour for each choice")
+
+	var look := SkaterLook.new()
+	check(look.worn() == ["hat_toque", "hair_short"] and look.number == 7 and look.stick_side() == 1.0, "stock look: toque, short hair, number 7, shoots right")
+	look.hat = SkaterLook.Hat.HELMET
+	look.hair = SkaterLook.Hair.FLOW
+	check(look.worn() == ["hat_helmet", "hair_flow"], "a helmet covers the sides but the flow comes out the back")
+	look.hat = SkaterLook.Hat.NONE
+	check("hair_top" in look.worn() and "hair_short" in look.worn() and "hat_helmet" not in look.worn(), "bare head shows the hair on top")
+	look.hair = SkaterLook.Hair.SHAVED
+	look.face = SkaterLook.Face.BEARD
+	look.eyewear = 1
+	look.layer = 2
+	check(look.worn() == ["beard", "shades", "hood"], "shaved head with a beard, shades and a hoodie")
+
+	var red := Color("b5192a")
+	var cream := Color("fff0d9")
+	var navy := Color("14285c")
+	look = SkaterLook.new()
+	var paint := look.colours(red, cream, navy)
+	check(paint.toque == navy and paint.hat_trim == cream, "team hat takes the club's hat and stripe colours")
+	look.hat_colour = 4
+	look.gloves = 4
+	look.stick = 2
+	look.tape = 2
+	paint = look.colours(red, cream, navy)
+	check(paint.toque == Color(SkaterLook.HAT_COLOURS[4]) and paint.glove == red and paint.glove_trim == cream
+		and paint.shaft_accent == red and paint.tape == cream, "own hat colour, and team gloves, stick and tape")
+	var covered := true
+	for material: String in paint:
+		covered = covered and material in SkaterVisual.PAINTED
+	check(covered, "a look only paints materials the model has")
+
+	look.number = 42
+	look.shoots = 1
+	check(same(SkaterLook.from_dict(look.to_dict()), look) and look.copy() != look, "a look survives being saved and copied")
+	var odd := SkaterLook.from_dict({"hat": 99, "number": -4, "stick": "wood", "gloves": 3.0, "extra": 1})
+	check(odd.hat == 0 and odd.number == 7 and odd.stick == 0 and odd.gloves == 3, "bad saved values fall back to the stock look")
+	var hats := {}
+	for i in 40:
+		hats[SkaterLook.random(i).hat] = true
+	check(same(SkaterLook.random(31), SkaterLook.random(31)) and hats.size() >= 5, "computer looks repeat by seed and vary between seeds")
+	look.step("number", -43)
+	look.step("hat", -1)
+	check(look.number == 99 and look.hat == SkaterLook.Hat.NONE and look.label("hat") == "NO HAT", "settings wrap around")
+
+	# ------------------------------------------------------------ the clubs --
+	var kits := Team.CLUB_KITS.size() == Team.CLUBS.size() and Team.KITS.size() == Team.KIT_TRIM.size()
+	for i in Team.CLUBS.size():
+		kits = kits and Team.club(i).kit < Team.KITS.size() and Team.club(i).club_index == i
+	var yoke := Team.kit_colours(1, red, cream)
+	check(kits and yoke.yoke == cream and yoke.jersey == red and yoke.band == red and yoke.size() == 7, "each club has a jersey design")
+
+	# ------------------------------------------------------------ the saves --
+	var locker: Locker = game.locker
+	check(locker.path == "" and same(locker.look(0), SkaterLook.new()), "tests never read the player's saved looks")
+	check(not locker.save() and not locker.load_file(), "no path, no file")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	locker.path = SAVE
+	check(not locker.load_file() and same(locker.look(0), SkaterLook.new()), "no save yet leaves the stock looks")
+	check(locker.look(1).number == 12 and locker.look(3).number == 9 and not same(locker.look(1), locker.look(2)), "four lockers start out different")
+
+	# ------------------------------------------------------ the locker room --
+	for i in 4:
+		await tap(KEY_DOWN)
+	check(game.menu.rows[game.menu.index] == "LOCKER ROOM", "locker room is on the main menu")
+	await tap(KEY_ENTER)
+	await frames(6)
+	var doll: Skater = game._model
+	check(game.mode == game.Mode.LOCKER and game.menu.page == Clubhouse.Page.LOCKER and doll != null, "main menu opens the locker room")
+	check(doll.frozen and game.camera.showcase == doll and Skater.all.size() == 1 and game._brains.is_empty(), "one skater stands for the camera")
+	check(game.menu.rows.size() == SkaterLook.FIELDS.size() + 4 and game.menu.rows[2] == "NUMBER|7", "a row for every setting")
+	var spin_before := visual(doll).spin
+	await frames(150)
+	check(absf(angle_difference(visual(doll).spin, spin_before)) > 0.3, "skater turns to show all sides")
+	await snap("locker")
+
+	for i in 4:
+		await tap(KEY_DOWN)
+	await tap(KEY_RIGHT)
+	check(game.menu.rows[4] == "HEADWEAR|BEANIE" and locker.look(0).hat == 1, "right changes the highlighted setting")
+	check("hat_beanie" in visual(doll).gear_showing() and "hat_toque" not in visual(doll).gear_showing(), "the skater puts on what was picked")
+	spin_before = visual(doll).spin
+	await frames(40)
+	check(absf(angle_difference(visual(doll).spin, 0.42)) < 0.1, "skater turns to face the camera after a change")
+	await tap(KEY_DOWN)
+	await tap(KEY_RIGHT)
+	await tap(KEY_RIGHT)
+	check(visual(doll).paint_colour("toque") == Color(SkaterLook.HAT_COLOURS[2]), "hat colour repaints the hat")
+	await tap(KEY_UP)
+	await tap(KEY_UP)
+	await tap(KEY_LEFT)
+	check(doll.stick_side == -1.0 and doll.look.shoots == 1, "shoots left moves the stick across")
+	await tap(KEY_UP)
+	await tap(KEY_LEFT)
+	await frames(30)
+	check(doll.number == 6 and visual(doll)._numeral.text == "6" and absf(angle_difference(visual(doll).spin, PI - 0.35)) < 0.2,
+		"number changes on the back, and the skater turns to show it")
+	await snap("locker_number")
+
+	await tap(KEY_UP)
+	await tap(KEY_RIGHT)
+	await frames(6)
+	doll = game._model
+	check(game._club == 1 and game.menu.index == 1 and game.menu.rows[1] == "JERSEY|WALLEYES" and doll.jersey_color == game.home.jersey,
+		"jersey row tries the gear on with another club")
+	check(visual(doll).paint_colour("yoke") == game.home.trim and visual(doll).paint_colour("band") == game.home.jersey
+		and visual(doll)._crest.text == "W", "club's jersey design and crest")
+	check(doll.number == 6 and "hat_beanie" in visual(doll).gear_showing(), "look carries over to the new jersey")
+
+	await tap(KEY_UP)
+	await tap(KEY_RIGHT)
+	check(game._locker_slot == 1 and game.menu.rows[0].begins_with("PLAYER|P2") and same(doll.look, locker.look(1)) and doll.number == 12,
+		"player row switches to the next player's locker")
+	await tap(KEY_UP)
+	await tap(KEY_UP)
+	check(game.menu.rows[game.menu.index] == "SURPRISE ME", "surprise me is second from the bottom")
+	var before := locker.look(1).to_dict()
+	await tap(KEY_ENTER)
+	check(locker.look(1).to_dict() != before and locker.look(1).number == 12 and same(doll.look, locker.look(1)), "surprise me deals a new look and keeps the number")
+	await snap("locker_surprise")
+
+	var saved := Locker.new()
+	saved.path = SAVE
+	check(saved.load_file() and same(saved.look(0), locker.look(0)) and same(saved.look(1), locker.look(1)) and saved.look(0).hat_colour == 2,
+		"every change is saved")
+	await tap(KEY_ESCAPE)
+	await frames(6)
+	check(game.mode == game.Mode.ATTRACT and game.menu.page == Clubhouse.Page.TITLE and game.menu.rows[game.menu.index] == "LOCKER ROOM"
+		and game.camera.showcase == null and Skater.all.size() == 8, "back returns to the main menu")
+
+	# ------------------------------------------------------------ in a game --
+	game._club = 0
+	game._rival = 1
+	game._start(game.Mode.GAME)
+	await frames(6)
+	var me: Skater = game.human
+	check(me == game.home.skaters[0] and same(me.look, locker.look(0)) and me.number == 6 and me.stick_side == -1.0, "solo player skates in their own look")
+	var numbers := {}
+	var stock := true
+	for team: Team in [game.home, game.away]:
+		numbers.clear()
+		for i in team.skaters.size():
+			var s: Skater = team.skaters[i]
+			numbers[s.number] = true
+			if s != me:
+				var expected := SkaterLook.random(team.club_index * 16 + i)
+				expected.shoots = s.look.shoots
+				stock = stock and same(s.look, expected) and s.look.stick_side() == s.stick_side
+		stock = stock and numbers.size() == team.skaters.size()
+	check(stock, "computer skaters get their club's looks and nobody shares a number")
+	var mate: Skater = game.home.skaters[1]
+	check(visual(me).paint_colour("toque") == Color(SkaterLook.HAT_COLOURS[2]) and visual(mate)._paint["toque"] != visual(me)._paint["toque"]
+		and visual(game.away.skaters[0]).paint_colour("jersey") == game.away.jersey, "each skater has their own paint")
+	var matched := true
+	for s: Skater in Skater.all:
+		var showing := visual(s).gear_showing()
+		var wearing := s.look.worn()
+		showing.sort()
+		wearing.sort()
+		matched = matched and showing == wearing
+	check(matched, "gear on the ice matches every skater's look")
+	await snap("locker_game")
+
+	game._title()
+	await frames(6)
+	game.roster.local = true
+	game.roster.join(LocalPlayer.WASD)
+	game.roster.join(LocalPlayer.ARROWS)
+	game._start(game.Mode.GAME)
+	await frames(6)
+	var first: Skater = game.roster.players[0].skater
+	var second: Skater = game.roster.players[1].skater
+	check(first == game.home.skaters[0] and second == game.away.skaters[0] and same(first.look, locker.look(0))
+		and same(second.look, locker.look(1)) and second.number == 12, "local players each bring their own locker")
+	game._title()
+	await frames(6)
+
+	game._start(game.Mode.FREE_SKATE)
+	await frames(6)
+	check(same(game.human.look, locker.look(0)) and game.human.number == 6, "free skate uses the look too")
+	game._title()
+	await frames(6)
+
+	# A save someone has edited by hand.
+	var file := ConfigFile.new()
+	file.set_value("player1", "hat", 3)
+	file.set_value("player1", "stick", 400)
+	file.set_value("player3", "number", 88)
+	file.save(SAVE)
+	var reread := Locker.new()
+	reread.path = SAVE
+	check(reread.load_file() and reread.look(0).hat == 3 and reread.look(0).stick == 0 and reread.look(2).number == 88
+		and same(reread.look(1), Locker.default_look(1)), "a partial or damaged save still loads")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	locker.path = ""
+
+	print("LOCKER REGRESSION failures=", failed)
+	quit(int(failed > 0))
