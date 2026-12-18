@@ -127,6 +127,8 @@ var observer: Skater
 var puck: Puck
 ## Set by the match during slow-mo instant replays (1.0 in live play).
 var replay_speed := 1.0
+## True while the broadcast booth announcers are speaking (ducks music & ice loops).
+var voice_ducking := false
 ## Set for each pond: how loud the wind and the crowd are, and a sound that
 ## carries across the lake now and then ("ice", "ship" or nothing).
 var wind_gain := 0.095
@@ -139,6 +141,7 @@ var music_volume := 1.0
 
 var _distant_in := 9.0
 var _sting_in := -1.0
+var _duck := 1.0
 var _ice_bus := -1
 var _ice_filter: AudioEffectLowPassFilter
 var _ice_filter_idx := -1
@@ -267,9 +270,13 @@ func _process(dt: float) -> void:
 		return
 
 	var mix := 1.0 - exp(-6.0 * dt)
-	var menu_target := 0.0 if muted or (on_ice and not preview_music) else 0.34 * music_volume
+	var duck_target := 0.0 if not voice_ducking else 1.0
+	_duck = lerpf(_duck, 1.0 - duck_target, 1.0 - exp(-9.0 * minf(dt, 0.05)))
+	var menu_duck := lerpf(0.48, 1.0, _duck)
+	var ice_duck := lerpf(0.72, 1.0, _duck)
+	var menu_target := 0.0 if muted or (on_ice and not preview_music) else 0.34 * music_volume * menu_duck
 	_menu.volume_linear = lerpf(_menu.volume_linear, menu_target, mix)
-	var wind_duck := 0.58 if (paused and on_ice) else 1.0
+	var wind_duck := (0.58 if (paused and on_ice) else 1.0) * lerpf(0.64, 1.0, _duck)
 	var wind_target := 0.0 if muted else wind_gain * 1.15 * ambience_volume * wind_duck
 	_wind.volume_linear = lerpf(_wind.volume_linear, wind_target, mix * 0.35)
 	var wind_pitch := lerpf(0.76, 1.0, clampf(replay_speed, 0.25, 1.0)) if (replay_speed < 0.99 and on_ice) else 1.0
@@ -313,7 +320,7 @@ func _process(dt: float) -> void:
 					var g := (sp * 0.04 + s.scrape * 0.10) * clampf(1.0 - d / 16.0, 0.2, 1.0)
 					if g > best_other:
 						best_other = g
-		edge_gain = maxf(edge_gain, best_other) * sfx_volume
+		edge_gain = maxf(edge_gain, best_other) * sfx_volume * ice_duck
 	_edges.pitch_scale = lerpf(_edges.pitch_scale, edge_pitch, mix)
 	_edges.volume_linear = lerpf(_edges.volume_linear, edge_gain, mix)
 
@@ -324,7 +331,7 @@ func _process(dt: float) -> void:
 			var speed := Vector2(puck.velocity.x, puck.velocity.z).length()
 			if speed > 1.2:
 				var frac := clampf((speed - 1.2) / 22.0, 0.0, 1.0)
-				slide_gain = frac * 0.13 * sfx_volume
+				slide_gain = frac * 0.13 * sfx_volume * ice_duck
 				_slide.pitch_scale = lerpf(_slide.pitch_scale, 0.85 + frac * 0.32, mix)
 	_slide.volume_linear = lerpf(_slide.volume_linear, slide_gain, mix * 1.4)
 

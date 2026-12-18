@@ -90,6 +90,7 @@ var _model: Skater         ## the skater on show in the locker room
 var _model_turn := 0.0     ## where the turntable is
 var _model_hold := 0.0     ## seconds it stays put after a change
 var sound := PondAudio.new()
+var announcer := BroadcastAnnouncer.new()
 var impact_fx := ImpactFx.new()
 var _replay := GoalReplay.new()
 var _goal_at := Vector3.ZERO
@@ -98,6 +99,9 @@ var _in_script := false
 var _hitstop_until_usec := 0
 var _scrape_rumble_cd := {}
 var _last_countdown := 11
+var _called_halfway := false
+var _called_one_min := false
+var _last_net_banner := ""
 var _default_skill := 0.6
 ## Online play: the connection, and where the Online Play pages are.
 var net := NetSession.new()
@@ -158,6 +162,9 @@ func _ready() -> void:
 	_default_skill = ai_skill
 	add_child(sound)
 	sound.puck = puck
+	add_child(announcer)
+	announcer.line_started.connect(hud.show_chyron)
+	announcer.line_finished.connect(hud.hide_chyron)
 	add_child(impact_fx)
 	impact_fx.relay = func(kind: String, args: Array) -> void:
 		if net.hosting():
@@ -266,6 +273,7 @@ func _ready() -> void:
 	# saved one alone.
 	var loaded := locker.load_file()
 	sound.apply_volumes(locker.sfx_volume, locker.ambience_volume, locker.music_volume)
+	announcer.apply_volume(locker.announcer_volume)
 	Team.customs = locker.clubs
 	_refresh_unlocks()
 	if loaded and "--arcade" not in args:
@@ -403,8 +411,55 @@ func _start(new_mode: Mode, with_player: bool = true) -> void:
 	elif mode == Mode.FREE_SKATE and not _is_demo:
 		hud.show_toast("%s    •    %s" % [scenery.pond.name, scenery.pond.town.to_upper()])
 	_open_wide = false
+	if _broadcast_live():
+		_announce_pregame()
 	if mode == Mode.GAME and roster.missing_player() != null:
 		_pause()
+
+
+func _broadcast_live() -> bool:
+	return mode == Mode.GAME and not _all_computer and _sim_left < 0.0 and not _is_demo
+
+
+func _announce_pregame() -> void:
+	var online := roster.online
+	var local_coop := roster.local and roster.count_side(true) == 0 and roster.players.size() >= 2
+	var local_vs := roster.local and roster.count_side(true) > 0 and roster.count_side(false) > 0
+	announcer.call_pregame({
+		"cup_stage": _cup.stage if _cup != null else -1,
+		"career_league": _career.league if _career != null else -1,
+		"career_stage": _career.stage if _career != null else 0,
+		"online": online,
+		"online_players": roster.players.size(),
+		"local_coop": local_coop,
+		"local_vs": local_vs,
+		"arcade": arcade != null,
+		"pond_id": int(scenery.pond.id),
+		"home_club": home.club_index if home != null else _club,
+		"away_club": away.club_index if away != null else _rival,
+	})
+
+
+func _announce_recap(cup_champ := false, ot_flag := false) -> void:
+	if home == null or away == null or _sim_left > 0.0 or _is_demo:
+		return
+	announcer.call_recap({
+		"home_score": home.score,
+		"away_score": away.score,
+		"overtime": overtime or ot_flag,
+		"cup_champ": cup_champ,
+		"online": roster.online,
+		"arcade": arcade != null,
+		"hits": _hits,
+		"home_shots": home.shots,
+		"away_shots": away.shots,
+		"home_passes": home.passes,
+		"home_completed": home.completed,
+		"away_passes": away.passes,
+		"away_completed": away.completed,
+		"home_steals": home.steals,
+		"away_steals": away.steals,
+	})
 
 
 ## Arcade or pond rules for the game being played. A career keeps to the
@@ -447,9 +502,13 @@ func _add_arcade() -> void:
 
 func _clear() -> void:
 	_clear_hitstop()
+	announcer.stop()
 	impact_fx.clear()
 	_scrape_rumble_cd.clear()
 	_last_countdown = 11
+	_called_halfway = false
+	_called_one_min = false
+	_last_net_banner = ""
 	sound.replay_speed = 1.0
 	hud.reset_scores()
 	hud.set_replay_chrome(false)
@@ -587,6 +646,13 @@ func _game_tick(dt: float) -> void:
 				puck.carrier.team.possession += dt
 			if mode != Mode.FREE_SKATE and not overtime:
 				clock -= dt
+				if _broadcast_live():
+					if not _called_halfway and match_seconds >= 120.0 and clock <= match_seconds * 0.5 and clock > 65.0:
+						_called_halfway = true
+						announcer.call_midgame(home.score, away.score)
+					if not _called_one_min and match_seconds >= 90.0 and clock <= 60.0 and clock > 15.0:
+						_called_one_min = true
+						announcer.call_final_minute(home.score, away.score)
 				if mode == Mode.GAME and _sim_left < 0.0 and clock > 0.0 and clock <= 10.0:
 					var sec := ceili(clock)
 					if sec < _last_countdown:
@@ -627,6 +693,7 @@ func _game_tick(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	_tick_hitstop()
+	sound.voice_ducking = announcer.is_speaking()
 	sound.replay_speed = _replay.current_speed() if phase == Phase.REPLAY and _replay.playing else 1.0
 	if is_instance_valid(_model):
 		# A slow turntable. It waits a moment after each change so the player
@@ -692,6 +759,8 @@ func _time_up() -> void:
 		overtime = true
 		if mode != Mode.ATTRACT:
 			_banner("OVERTIME", "Next goal wins", 1.6, Hud.ICE)
+		if _broadcast_live():
+			announcer.call_overtime()
 	else:
 		_finish()
 
@@ -723,11 +792,14 @@ func _finish() -> void:
 		_net_results(winner.name + " WIN", label)
 		return
 	var had := Trophies.won(locker.records)
+	var cup_won := false
 	if _cup != null:
 		label = Championship.ROUNDS[_cup.stage] + "    /    " + label
 		_cup.record(home, away, overtime)
-		if _cup.champion == _club and not _cup.eliminated and _counts():
-			locker.add("cups")
+		if _cup.champion == _club and not _cup.eliminated:
+			cup_won = true
+			if _counts():
+				locker.add("cups")
 	elif _career != null:
 		label = "%s    /    %s    /    %s" % [Career.LEAGUES[_career.league], _career.stage_title(), label]
 		var decider := _career.stage == Career.Stage.FINAL
@@ -747,6 +819,8 @@ func _finish() -> void:
 	if not prizes.is_empty():
 		menu.scout = "UNLOCKED    •    " + "    •    ".join(prizes)
 		sound.hit("power", 0.3, 1.3)
+	if not _all_computer:
+		_announce_recap(cup_won)
 
 
 ## True for games that go towards the trophies: a person or a team of people
@@ -797,6 +871,8 @@ func _on_puck_banked(speed: float, wood: bool) -> void:
 		impact_fx.wood_clang(puck.global_position, n, clampf(speed / 22.0, 0.25, 1.35))
 		if speed >= 11.5 and mode != Mode.ATTRACT:
 			sound.near_miss(speed, puck.global_position)
+		if speed >= 13.5 and _broadcast_live():
+			announcer.call_post_clang()
 		if speed >= 13.0:
 			scenery.cheer_goal(0.75, 0.45)
 		if speed >= 10.0 and mode != Mode.ATTRACT:
@@ -979,6 +1055,17 @@ func _on_goal(goal: Goal) -> void:
 			var shot_label := card_scorer.skills.shot if card_scorer != null else "SHOT"
 			card_line = "%s%s   •   %d MPH   •   %d FT" % [num_prefix, shot_label, roundi(_shot_speed * Hud.MPH_PER_MPS), roundi(feet)]
 		hud.show_goal_card(kicker, card_line, goal_color)
+		if _broadcast_live():
+			announcer.call_goal({
+				"long_double": long,
+				"cannon": cannon,
+				"one_timer": card_scorer != null and card_scorer.skills.shot == "ONE-TIMER",
+				"walkin": puck.state == Puck.State.CARRIED,
+				"home_score": home.score,
+				"away_score": away.score,
+				"points": 2 if long else 1,
+				"scorer_home": scorers == home,
+			})
 	_goal_at = goal.global_position
 	net.event(NetSession.Fx.GOAL, [_goal_at])
 	if _replay.recording:
@@ -1107,6 +1194,8 @@ func _on_big_hit(_victim: Skater, by: Skater) -> void:
 		_last_boom = now
 		sound.hit("boom", 0.54, 1.0, _victim.global_position if is_instance_valid(_victim) else Vector3.INF)
 		_hitstop(0.045)
+		if _broadcast_live():
+			announcer.call_arcade_event("bighit")
 
 
 func _on_heat_full(team: Team) -> void:
@@ -1128,6 +1217,8 @@ func _on_special(skater: Skater, title: String) -> void:
 	if skater.skills.role == SkateSkills.Role.TWO_WAY:
 		sound.hit("ice", 0.5, 1.7)
 	_toast("%s    •    %s" % [skater.team.name, title])
+	if _broadcast_live():
+		announcer.call_arcade_event("special")
 
 
 func _people_on(team: Team) -> int:
@@ -1177,6 +1268,7 @@ func _mute_key() -> Key:
 
 func _toggle_mute() -> void:
 	sound.toggle_mute()
+	announcer.set_muted(sound.muted)
 	hud.show_toast("SOUND OFF" if sound.muted else "SOUND ON")
 	if menu.page == Clubhouse.Page.SETTINGS:
 		_settings_menu(menu.index)
@@ -1227,6 +1319,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _title() -> void:
 	_clear_hitstop()
+	announcer.stop()
 	sound.preview_music = false
 	if net.active():
 		net.leave()
@@ -1244,6 +1337,7 @@ func _title() -> void:
 
 
 func _play_menu(row := _play_index) -> void:
+	announcer.stop()
 	sound.preview_music = false
 	_cup = null
 	_career = null
@@ -1263,6 +1357,7 @@ func _play_menu(row := _play_index) -> void:
 
 
 func _practice_menu(row := _practice_index) -> void:
+	announcer.stop()
 	sound.preview_music = false
 	_builder = false
 	roster.clear()
@@ -1276,6 +1371,7 @@ func _practice_menu(row := _practice_index) -> void:
 
 
 func _clubhouse_menu(row := _clubhouse_index) -> void:
+	announcer.stop()
 	sound.preview_music = false
 	_builder = false
 	_erase_armed = false
@@ -1302,6 +1398,7 @@ func _settings_menu(row := 0) -> void:
 	options.append("ON-ICE SFX|%d%%" % roundi(locker.sfx_volume * 100.0))
 	options.append("LAKE AMBIENCE|%d%%" % roundi(locker.ambience_volume * 100.0))
 	options.append("CLUBHOUSE MUSIC|%d%%" % roundi(locker.music_volume * 100.0))
+	options.append("ANNOUNCERS|%d%%" % roundi(locker.announcer_volume * 100.0))
 	options.append("GAMEPAD|" + ("SKILL STICK" if roster.pro else "CLASSIC"))
 	options.append("BACK")
 	row = clampi(row, 0, options.size() - 1)
@@ -1402,6 +1499,12 @@ func _adjust(row: int, step: int) -> void:
 			"CLUBHOUSE MUSIC":
 				locker.music_volume = clampf(snappedf(locker.music_volume + step * 0.1, 0.1), 0.0, 1.0)
 				sound.apply_volumes(locker.sfx_volume, locker.ambience_volume, locker.music_volume)
+				locker.save()
+			"ANNOUNCERS":
+				locker.announcer_volume = clampf(snappedf(locker.announcer_volume + step * 0.1, 0.1), 0.0, 1.0)
+				announcer.apply_volume(locker.announcer_volume)
+				if locker.announcer_volume > 0.01:
+					announcer.audition()
 				locker.save()
 			"GAMEPAD":
 				roster.pro = not roster.pro
@@ -1572,6 +1675,8 @@ func _bracket() -> void:
 		var next := _cup.opponent()
 		var style := TeamStyle.for_club(next)
 		menu.scout = "NEXT  •  %s  •  %s|%s" % [Team.title(next), style.name, style.blurb]
+	if _sim_left < 0.0 and not _is_demo:
+		announcer.call_between_cup(_cup)
 
 
 # --------------------------------------------------------------------- the career --
@@ -1625,6 +1730,7 @@ func _career_scout(row: int) -> String:
 
 ## Back to the career menu from a game, the builder or the standings.
 func _career_hub(at := "") -> void:
+	announcer.stop()
 	_career = null
 	_builder = false
 	_erase_armed = false
@@ -1652,6 +1758,8 @@ func _standings() -> void:
 	menu.show_page(Clubhouse.Page.TABLE, Career.LEAGUES[career.league], [action], 0, line)
 	menu.career = career
 	menu.scout = note
+	if _sim_left < 0.0 and not _is_demo:
+		announcer.call_between_career(career)
 
 
 func _play_career() -> void:
@@ -2137,6 +2245,7 @@ func _back() -> void:
 			_title()
 		Clubhouse.Page.SETTINGS:
 			sound.preview_music = false
+			announcer.stop()
 			if get_tree().paused:
 				_show_pause()
 			else:
@@ -2314,6 +2423,8 @@ func _refresh_tip() -> void:
 				menu.scout = "LAKE AMBIENCE|Winter wind, singing lake ice and distant harbor horns"
 			"CLUBHOUSE MUSIC":
 				menu.scout = "CLUBHOUSE ORGAN|Plays on menus; preview live while highlighted"
+			"ANNOUNCERS":
+				menu.scout = "BROADCAST BOOTH|Dave & Gordy call intros, goals, brackets and recaps (0% hides captions)"
 			"GAMEPAD":
 				menu.scout = "GAMEPAD LAYOUT|Classic uses RT hustle & A pass; Skill Stick uses RT pass & LT vision"
 			_:
@@ -2432,6 +2543,7 @@ func _quit_game() -> void:
 	_exiting = true
 	_clear_hitstop()
 	net.leave()
+	announcer.shutdown()
 	sound.shutdown()
 	get_tree().paused = true
 	# Let the mixer retire any active streams before releasing their samples.
@@ -2793,6 +2905,7 @@ func _net_started(def: Dictionary) -> void:
 		camera.establish(open)
 	if not _in_script:
 		hud.transition_dissolve(0.30, 0.82)
+	_announce_pregame()
 
 
 func _net_team(data: Variant) -> Team:
@@ -2896,7 +3009,11 @@ func net_event(kind: int, a: Array) -> void:
 				sound.hit_far(_net_text(a[0], 32), clampf(a[1], 0.0, 2.0), clampf(a[2], 0.25, 3.0), a[3])
 		NetSession.Fx.BANNER:
 			if a.size() == 4 and a[2] is float and a[3] is Color:
-				hud.show_banner(_net_text(a[0], 40), _net_text(a[1], 110), clampf(a[2], -1.0, 12.0), a[3])
+				var title_txt := _net_text(a[0], 40)
+				_last_net_banner = title_txt
+				hud.show_banner(title_txt, _net_text(a[1], 110), clampf(a[2], -1.0, 12.0), a[3])
+				if title_txt == "OVERTIME":
+					announcer.call_overtime()
 		NetSession.Fx.TOAST:
 			if a.size() == 1:
 				hud.show_toast(_net_text(a[0], 110))
@@ -2949,6 +3066,16 @@ func net_event(kind: int, a: Array) -> void:
 				if _replay.recording:
 					_replay.capture()
 					_replay.recording = false
+				announcer.call_goal({
+					"long_double": "LONG SHOT" in _last_net_banner,
+					"cannon": "CANNON" in _last_net_banner,
+					"one_timer": false,
+					"walkin": false,
+					"home_score": home.score,
+					"away_score": away.score,
+					"points": 2 if "LONG SHOT" in _last_net_banner else 1,
+					"scorer_home": true,
+				})
 		NetSession.Fx.SHOT:
 			if a.size() == 2 and a[0] is int and a[0] == net.my_slot:
 				hud.set_shot_text(_net_text(a[1], 90, true))
@@ -2982,6 +3109,7 @@ func _net_results(title: String, label: String) -> void:
 	menu.home = home
 	menu.away = away
 	menu.show_page(Clubhouse.Page.RESULTS, title, ["REMATCH", "BACK TO LOBBY"], 0, label)
+	_announce_recap(false)
 
 
 ## Not the host: the final horn, with the host's numbers.
@@ -3006,8 +3134,10 @@ func _net_ended(result: Dictionary) -> void:
 	menu.home = home
 	menu.away = away
 	var title := _net_text(result.get("title"), 30)
+	var label_txt := _net_text(result.get("label"), 40)
 	menu.show_page(Clubhouse.Page.RESULTS, title if title != "" else "FINAL", ["LEAVE GAME"], 0,
-		_net_text(result.get("label"), 40) + "    •    Waiting for the host")
+		label_txt + "    •    Waiting for the host")
+	_announce_recap(false, "OVERTIME" in label_txt)
 
 
 ## Host: everybody back to the lobby.

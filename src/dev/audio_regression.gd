@@ -58,7 +58,7 @@ func run() -> void:
 	for i in 3:
 		await tap(KEY_DOWN)
 	await tap(KEY_ENTER)
-	check(game.menu.page == Clubhouse.Page.SETTINGS and game.menu.rows.size() == 5 and game.menu.rows[0] == "ON-ICE SFX|100%"
+	check(game.menu.page == Clubhouse.Page.SETTINGS and game.menu.rows.size() == 6 and game.menu.rows[0] == "ON-ICE SFX|100%"
 		and not sound.preview_music, "settings page opens on on-ice sfx at 100%")
 
 	await tap(KEY_LEFT)
@@ -79,12 +79,19 @@ func run() -> void:
 	check(is_equal_approx(locker.music_volume, 0.9) and is_equal_approx(sound.music_volume, 0.9)
 		and game.menu.rows[2] == "CLUBHOUSE MUSIC|90%", "music volume adjusts live")
 
+	await tap(KEY_DOWN)
+	await tap(KEY_LEFT)
+	await tap(KEY_LEFT)
+	check(is_equal_approx(locker.announcer_volume, 0.8) and is_equal_approx(game.announcer.volume, 0.8)
+		and game.menu.rows[3] == "ANNOUNCERS|80%", "announcer volume adjusts live and auditions")
+
 	# Save/load persistence & clamping.
 	var kept := Locker.new()
 	kept.path = SAVE
 	check(kept.load_file() and is_equal_approx(kept.sfx_volume, 0.8)
-		and is_equal_approx(kept.ambience_volume, 0.7) and is_equal_approx(kept.music_volume, 0.9),
-		"volume settings persist in locker.cfg")
+		and is_equal_approx(kept.ambience_volume, 0.7) and is_equal_approx(kept.music_volume, 0.9)
+		and is_equal_approx(kept.announcer_volume, 0.8),
+		"volume settings including announcers persist in locker.cfg")
 
 	var cfg := ConfigFile.new()
 	cfg.load(SAVE)
@@ -97,7 +104,8 @@ func run() -> void:
 	cfg.erase_section("audio")
 	cfg.save(SAVE)
 	check(kept.load_file() and is_equal_approx(kept.sfx_volume, 1.0) and is_equal_approx(kept.ambience_volume, 1.0)
-		and is_equal_approx(kept.music_volume, 1.0), "older save without audio section defaults to 100%")
+		and is_equal_approx(kept.music_volume, 1.0) and is_equal_approx(kept.announcer_volume, 1.0),
+		"older save without audio section defaults to 100%")
 
 	await tap(KEY_M)
 	check(sound.muted and "MUTED" in game.menu.subtitle, "pressing M while paused mutes sound and updates subtitle")
@@ -121,7 +129,9 @@ func run() -> void:
 	locker.sfx_volume = 1.0
 	locker.ambience_volume = 1.0
 	locker.music_volume = 1.0
+	locker.announcer_volume = 1.0
 	sound.apply_volumes(1.0, 1.0, 1.0)
+	game.announcer.apply_volume(1.0)
 
 	# ------------------------------------ gameplay signals & shot profiles --
 	var h: Skater = game.human

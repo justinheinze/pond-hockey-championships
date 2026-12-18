@@ -543,9 +543,10 @@ func _draw_standard_menu() -> void:
 			_text(subtitle, x + 52, y + 216, 25, BLUE)
 		content_top = y + 252.0
 
+	var tight := rows.size() >= 7
 	var compact := rows.size() >= 6
-	var row_h := 66.0 if is_title else (56.0 if compact else 66.0)
-	var row_gap := 12.0 if is_title else (10.0 if compact else 12.0)
+	var row_h := 66.0 if is_title else (50.0 if tight else (56.0 if compact else 66.0))
+	var row_gap := 12.0 if is_title else (8.0 if tight else (10.0 if compact else 12.0))
 	var cursor_y := content_top
 	var prev_kind := ""
 

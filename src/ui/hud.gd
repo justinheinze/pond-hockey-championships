@@ -64,6 +64,15 @@ var _replay_skip: PanelContainer
 var _curtain: ColorRect
 var _curtain_tween: Tween
 
+# Broadcast booth subtitle chyron (visible on ice, replay letterbox, and Clubhouse screens).
+var _chyron: PanelContainer
+var _chyron_badge: PanelContainer
+var _chyron_speaker: Label
+var _chyron_dot: Panel
+var _chyron_text: Label
+var _chyron_tween: Tween
+var _chyron_active := false
+
 # Arcade rules: a heat meter under each side of the scoreboard.
 var _heat_row: HBoxContainer
 var _heat_bars: Array[ProgressBar] = []
@@ -95,6 +104,7 @@ func _ready() -> void:
 	_build_goal_card()
 	_build_banner()
 	add_child(menu)
+	_build_chyron()
 
 	_curtain = ColorRect.new()
 	_curtain.color = INK
@@ -110,6 +120,9 @@ func _process(_dt: float) -> void:
 	if _replay_active and _replay_dot != null:
 		var pulse := 0.58 + 0.42 * sin(Time.get_ticks_msec() * 0.010)
 		_replay_dot.modulate.a = pulse
+	if _chyron_active and _chyron_dot != null:
+		var mic_pulse := 0.62 + 0.38 * sin(Time.get_ticks_msec() * 0.009)
+		_chyron_dot.modulate.a = mic_pulse
 
 
 # ------------------------------------------------------------------ scoreboard --
@@ -327,6 +340,63 @@ func show_toast(text: String) -> void:
 	_toast_tween.tween_interval(1.8)
 	_toast_tween.tween_property(_toast_box, "modulate:a", 0.0, 0.36)
 	_toast_tween.tween_callback(func() -> void: _toast_box.visible = false)
+
+
+## Broadcast booth lower-third subtitle ticker for Dave & Gordy commentary.
+func show_chyron(speaker: String, text: String, color: Color = GOLD) -> void:
+	if _chyron == null or text == "":
+		return
+	_chyron_active = true
+	_chyron_speaker.text = speaker
+	_chyron_speaker.label_settings.font_color = INK
+	var badge_style := _chyron_badge.get_theme_stylebox(&"panel") as StyleBoxFlat
+	badge_style.bg_color = color
+	var dot_style := _chyron_dot.get_theme_stylebox(&"panel") as StyleBoxFlat
+	dot_style.bg_color = color
+	var plate_style := _chyron.get_theme_stylebox(&"panel") as StyleBoxFlat
+	plate_style.border_color = color.lerp(BORDER, 0.48)
+	_chyron_text.text = text
+	# Keep live on-ice captions compact enough to never crowd corner telemetry pills.
+	var max_w := 1240.0 if menu.visible else 860.0
+	var approx_w := float(text.length()) * 9.2
+	if approx_w > max_w:
+		_chyron_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_chyron_text.custom_minimum_size.x = max_w
+	else:
+		_chyron_text.autowrap_mode = TextServer.AUTOWRAP_OFF
+		_chyron_text.custom_minimum_size.x = 0.0
+	if _chyron_tween != null:
+		_chyron_tween.kill()
+	_chyron.visible = true
+	_chyron.modulate.a = 0.0
+	_chyron_tween = create_tween()
+	_chyron_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_chyron_tween.tween_property(_chyron, "modulate:a", 1.0, 0.18).set_ease(Tween.EASE_OUT)
+
+
+func hide_chyron() -> void:
+	_chyron_active = false
+	if _chyron == null:
+		return
+	if _chyron_tween != null:
+		_chyron_tween.kill()
+	if not _chyron.visible:
+		return
+	_chyron_tween = create_tween()
+	_chyron_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_chyron_tween.tween_property(_chyron, "modulate:a", 0.0, 0.22)
+	_chyron_tween.tween_callback(func() -> void:
+		if not _chyron_active:
+			_chyron.visible = false
+	)
+
+
+func chyron_visible() -> bool:
+	return _chyron_active and _chyron != null and _chyron.visible
+
+
+func chyron_text() -> String:
+	return _chyron_text.text if _chyron_text != null else ""
 
 
 # ------------------------------------------------------------------------- menu --
@@ -663,6 +733,51 @@ func _build_banner() -> void:
 	_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner_stack.add_child(_banner)
 	_banner_stack.add_child(_banner_sub)
+
+
+func _build_chyron() -> void:
+	_chyron = _pill_panel(Color(INK, 0.92), BORDER, 10, Vector2(14.0, 7.0))
+	_chyron.process_mode = Node.PROCESS_MODE_ALWAYS
+	_chyron.anchor_left = 0.5
+	_chyron.anchor_right = 0.5
+	_chyron.anchor_top = 1.0
+	_chyron.anchor_bottom = 1.0
+	_chyron.offset_bottom = -12.0
+	_chyron.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_chyron.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var style := _chyron.get_theme_stylebox(&"panel") as StyleBoxFlat
+	style.set_border_width_all(2)
+	style.shadow_size = 8
+	style.shadow_color = Color(0.0, 0.0, 0.0, 0.42)
+	style.shadow_offset = Vector2(0.0, 2.0)
+	_chyron.visible = false
+	_chyron.modulate.a = 0.0
+	add_child(_chyron)
+
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override(&"separation", 10)
+	_chyron.add_child(row)
+
+	_chyron_dot = Panel.new()
+	_chyron_dot.custom_minimum_size = Vector2(9.0, 9.0)
+	_chyron_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var dot_style := StyleBoxFlat.new()
+	dot_style.bg_color = GOLD
+	dot_style.set_corner_radius_all(5)
+	_chyron_dot.add_theme_stylebox_override(&"panel", dot_style)
+	row.add_child(_chyron_dot)
+
+	_chyron_badge = _pill_panel(GOLD, Color(0, 0, 0, 0), 6, Vector2(9.0, 2.0))
+	_chyron_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_chyron_speaker = _label("DAVE", 16, INK, false)
+	_chyron_badge.add_child(_chyron_speaker)
+	row.add_child(_chyron_badge)
+
+	_chyron_text = _ui_label("", 17, ICE)
+	_chyron_text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_chyron_text)
 
 
 func _centred_stack(parent: Control) -> VBoxContainer:

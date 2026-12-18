@@ -23,6 +23,7 @@ var pro := false
 var sfx_volume := 1.0
 var ambience_volume := 1.0
 var music_volume := 1.0
+var announcer_volume := 1.0
 ## Clubs made in the Team Builder, oldest first. Team.customs points here.
 var clubs: Array = []
 ## The career in progress, if there is one.
@@ -97,6 +98,7 @@ func load_file() -> bool:
 	sfx_volume = clampf(float(file.get_value("audio", "sfx", 1.0)), 0.0, 1.0)
 	ambience_volume = clampf(float(file.get_value("audio", "ambience", 1.0)), 0.0, 1.0)
 	music_volume = clampf(float(file.get_value("audio", "music", 1.0)), 0.0, 1.0)
+	announcer_volume = clampf(float(file.get_value("audio", "announcer", 1.0)), 0.0, 1.0)
 	for slot in SLOTS:
 		var section := "player%d" % (slot + 1)
 		if not file.has_section(section):
@@ -144,6 +146,7 @@ func save() -> bool:
 	file.set_value("audio", "sfx", snappedf(sfx_volume, 0.05))
 	file.set_value("audio", "ambience", snappedf(ambience_volume, 0.05))
 	file.set_value("audio", "music", snappedf(music_volume, 0.05))
+	file.set_value("audio", "announcer", snappedf(announcer_volume, 0.05))
 	for slot in SLOTS:
 		var data := looks[slot].to_dict()
 		for key: String in data:

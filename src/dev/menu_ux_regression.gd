@@ -122,8 +122,9 @@ func run() -> void:
 	check(menu.index == 3 and menu.rows[3] == "SETTINGS", "mouse hover highlights row under cursor")
 	await mouse_click(row_center(3))
 	await frames(3)
-	check(menu.page == Clubhouse.Page.SETTINGS and menu.rows.size() == 6 and menu.rows[0].begins_with("POND|"),
-		"clicking Settings opens off-ice Settings with Pond, Audio, and Gamepad")
+	check(menu.page == Clubhouse.Page.SETTINGS and menu.rows.size() == 7 and menu.rows[0].begins_with("POND|")
+		and menu.rows[4].begins_with("ANNOUNCERS|"),
+		"clicking Settings opens off-ice Settings with Pond, Audio, Announcers, and Gamepad")
 
 	# Direct Save test for Settings (Pond, Volumes, Gamepad Pro persistence).
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
@@ -147,9 +148,9 @@ func run() -> void:
 	check(is_equal_approx(locker.sfx_volume, 0.4) and menu.rows[1] == "ON-ICE SFX|40%",
 		"clicking directly along volume bar jumps to clicked level")
 
-	# Toggle GAMEPAD layout (row 4) via arrow click and confirm persistence.
+	# Toggle GAMEPAD layout (row 5) via arrow click and confirm persistence.
 	var pro_before: bool = game.roster.pro
-	await mouse_click(menu._hit_right[4].get_center())
+	await mouse_click(menu._hit_right[5].get_center())
 	await frames(2)
 	check(game.roster.pro != pro_before and locker.pro == game.roster.pro,
 		"clicking Gamepad arrow toggles Classic / Skill Stick")
@@ -303,9 +304,9 @@ func run() -> void:
 	check(paused and menu.page == Clubhouse.Page.PAUSE, "Esc pauses Free Skate")
 	await mouse_click(row_center(3)) # SETTINGS
 	await frames(3)
-	check(menu.page == Clubhouse.Page.SETTINGS and menu.rows.size() == 5 and not menu.rows[0].begins_with("POND|")
-		and menu.rows[3].begins_with("GAMEPAD|"),
-		"Pause Settings omits Pond while exposing Audio sliders and Gamepad layout")
+	check(menu.page == Clubhouse.Page.SETTINGS and menu.rows.size() == 6 and not menu.rows[0].begins_with("POND|")
+		and menu.rows[3].begins_with("ANNOUNCERS|") and menu.rows[4].begins_with("GAMEPAD|"),
+		"Pause Settings omits Pond while exposing Audio, Announcers, and Gamepad layout")
 	await mouse_click(menu._hit_back.get_center())
 	await frames(2)
 	check(menu.page == Clubhouse.Page.PAUSE, "‹ BACK pill from Pause Settings returns to Pause")
