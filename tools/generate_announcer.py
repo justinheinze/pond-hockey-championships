@@ -38,6 +38,18 @@ DEFAULT_VOICES = {
     "gordy": "pqHfZKP75CvOlQylNhV4",  # Bill (warm, seasoned color analyst)
 }
 
+# TTS-only phonetic overrides (keeps authentic spelling in manifest.json / HUD chyron).
+PRONUNCIATIONS = {
+    "Nokomis": "Nakohmiss",  # Minneapolis pronunciation: nah-COH-miss
+}
+
+
+def tts_text(display_text: str) -> str:
+    spoken = display_text
+    for word, phonetic in PRONUNCIATIONS.items():
+        spoken = spoken.replace(word, phonetic)
+    return spoken
+
 
 def load_api_key(args: argparse.Namespace) -> str:
     if args.api_key_file:
@@ -156,7 +168,7 @@ def main() -> int:
         voice_id = voice_map[sp_key]
         dest = OUT_DIR / f"{ln['id']}.mp3"
         payload = {
-            "text": ln["text"],
+            "text": tts_text(ln.get("tts_text") or ln["text"]),
             "model_id": args.model,
             "voice_settings": {
                 "stability": sp.get("stability", 0.45),
