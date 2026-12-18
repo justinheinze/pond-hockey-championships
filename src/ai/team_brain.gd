@@ -92,8 +92,10 @@ func _physics_process(dt: float) -> void:
 		_think_at = _time + 0.12
 		_read_game()
 		_assign_jobs()
+	if Arcade.live != null:
+		_use_special()
 	for skater in team.skaters:
-		if skater.is_human or skater.frozen:
+		if skater.is_human or skater.frozen or skater.helpless():
 			continue
 		_release_controls(skater)
 		if skater.skills.cut_time > 0 and skater.puck == null and puck.last_touch != null and puck.last_touch.team == team:
@@ -107,6 +109,25 @@ func _physics_process(dt: float) -> void:
 				skater.pass_to(runner, 0.44)
 			continue
 		_drive(skater, _order(skater))
+
+
+## Arcade: with a full meter, the skater nearest the play whose special would
+## help right now uses it. A team with people on it leaves that to them.
+func _use_special() -> void:
+	var rules := Arcade.live
+	if not rules.ready(team):
+		return
+	var order: Array[Skater] = []
+	for skater in team.skaters:
+		if skater.is_human:
+			return
+		order.append(skater)
+	var at := puck.global_position
+	order.sort_custom(func(a: Skater, b: Skater) -> bool:
+		return a.global_position.distance_squared_to(at) < b.global_position.distance_squared_to(at))
+	for skater in order:
+		if rules.wants(skater) and rules.use(skater):
+			return
 
 
 ## Stop steering and let everyone coast (end of the game).
@@ -514,6 +535,20 @@ func _carry(skater: Skater, order: Order) -> void:
 		var behind := (threat.global_position - pos).dot(skater.facing()) < 0.0
 		skater.skills.protect = behind and heat < 1.7 and skater.velocity.length() < 5.0
 
+	# Arcade: a loaded cannon is for shooting, from anywhere with a look at the
+	# goal, and before it runs out.
+	if skater.cannon > 0.0 and order.release_at < 0.0:
+		var shot := _best_shot(from)
+		if float(shot.quality) > 0.0 or skater.cannon < 3.0:
+			var at: Vector3 = shot.mouth
+			if float(shot.quality) <= 0.0:
+				at = goal.mouth_targets()[0 if pos.z > 0.0 else 1]
+			order.aim = (at - from).normalized()
+			order.aim.y = 0.0
+			order.release_at = _time + 0.22
+			skater.begin_charge()
+			return
+
 	# Mid wind-up: hold the aim, then let it go.
 	if order.release_at >= 0.0:
 		skater.intent_move = Vector2(order.aim.x, order.aim.z)
@@ -677,6 +712,13 @@ func _check(skater: Skater, order: Order, carrier: Skater) -> void:
 		if skater.skills.lift > 0.0:
 			team.count("lifts")
 			order.poke_at = _time + wait
+			return
+	# Arcade: everybody finishes their checks, and with a run at them.
+	if Arcade.live != null and gap < Arcade.CHECK_REACH and skater.velocity.length() > 3.5 and randf() < 0.3 + _style.physical * 0.5:
+		skater.skills.contact(skater, false)
+		if skater.skills.bump > 0.0:
+			team.count("bumps")
+			order.poke_at = _time + wait * 0.6
 			return
 	# Physical teams finish the check with a shoulder.
 	if gap < 1.15 and randf() < _style.physical * 0.6:

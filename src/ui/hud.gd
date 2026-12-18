@@ -31,6 +31,10 @@ var menu := Clubhouse.new()
 var _banner_tween: Tween
 var _toast_tween: Tween
 var _help_wanted := true
+# Arcade rules: a heat meter under each side of the scoreboard.
+var _heat_row: HBoxContainer
+var _heat_bars: Array[ProgressBar] = []
+var _heat_notes: Array[Label] = []
 
 
 func _ready() -> void:
@@ -78,6 +82,28 @@ func set_scoreboard(home: Team, away: Team) -> void:
 	_away_name.text = away.name
 	_away_score.text = str(away.score)
 	_away_chip.color = away.color
+
+
+## Arcade rules: show or hide the two heat meters.
+func show_heat(shown: bool) -> void:
+	_heat_row.visible = shown
+
+
+## One side's meter (0 home, 1 away), 0..1, and a line under it when it is full.
+func set_heat(side: int, amount: float, color: Color, note := "") -> void:
+	var bar := _heat_bars[side]
+	bar.value = amount
+	var fill := bar.get_theme_stylebox(&"fill") as StyleBoxFlat
+	var shade := color.lightened(0.25)
+	if amount >= 1.0:
+		# Full: it throbs until somebody uses it.
+		shade = shade.lerp(Color.WHITE, 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.012))
+	fill.bg_color = shade
+	_heat_notes[side].text = note
+
+
+func heat_shown() -> bool:
+	return _heat_row.visible
 
 
 ## Free Skate has no opponent or clock: just a count of goals.
@@ -244,10 +270,51 @@ func _build_scoreboard() -> void:
 	away_side.add_child(_away_chip)
 	row.add_child(away_side)
 
+	_build_heat(top)
+
 	_toast = _label("", 24, ICE)
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.modulate.a = 0.0
 	top.add_child(_toast)
+
+
+func _build_heat(top: VBoxContainer) -> void:
+	_heat_row = HBoxContainer.new()
+	_heat_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_heat_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_heat_row.add_theme_constant_override(&"separation", 36)
+	_heat_row.visible = false
+	top.add_child(_heat_row)
+	for side in 2:
+		var column := VBoxContainer.new()
+		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		column.add_theme_constant_override(&"separation", 0)
+		var bar := ProgressBar.new()
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.custom_minimum_size = Vector2(240.0, 20.0)
+		bar.max_value = 1.0
+		bar.step = 0.001
+		bar.show_percentage = false
+		bar.fill_mode = ProgressBar.FILL_END_TO_BEGIN if side == 1 else ProgressBar.FILL_BEGIN_TO_END
+		var back := StyleBoxFlat.new()
+		back.bg_color = Color(INK, 0.82)
+		back.set_corner_radius_all(8)
+		back.set_border_width_all(2)
+		back.border_color = Color(ICE, 0.45)
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = GOLD
+		fill.set_corner_radius_all(8)
+		fill.set_border_width_all(2)
+		fill.border_color = Color(ICE, 0.0)
+		bar.add_theme_stylebox_override(&"background", back)
+		bar.add_theme_stylebox_override(&"fill", fill)
+		var note := _label("", 18, GOLD)
+		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if side == 1 else HORIZONTAL_ALIGNMENT_LEFT
+		column.add_child(bar)
+		column.add_child(note)
+		_heat_row.add_child(column)
+		_heat_bars.append(bar)
+		_heat_notes.append(note)
 
 
 func _build_banner() -> void:

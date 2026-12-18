@@ -12,10 +12,10 @@ You can also import `project.godot` in Godot and press Play, or run `godot --pat
 
 Use the arrow keys or D-pad to navigate. Change a setting with left or right. Press Enter or A on **Drop the Puck** or **Draw Bracket**. Escape or B goes back. Escape on the title screen exits the game.
 
-- **4-on-4 Game** lets you pick two of eight teams and choose Rookie, Pro or All-Star. Each game lasts three minutes of live play. Ties go to sudden death. Your computer teammates stay at the default skill level. The bottom of the setup screen describes the highlighted club's style, or what the highlighted difficulty changes.
+- **4-on-4 Game** lets you pick two of eight teams, choose Rookie, Pro or All-Star, and play by Pond Rules or [Arcade](#arcade) rules. Each game lasts three minutes of live play. Ties go to sudden death. Your computer teammates stay at the default skill level. The bottom of the setup screen describes the highlighted club's style, or what the highlighted difficulty or rules change.
 - **Nokomis Cup** draws an eight-team knockout bracket. Win a quarterfinal, semifinal and final to claim the trophy. The cup travels: the quarterfinal and semifinal are on two of the other lakes and the final is always on Lake Nokomis. The bracket screen names each round's pond and your next opponent's style. You play your own games. The other games in the bracket use randomized scorelines, including overtime tiebreakers. After a loss, the remaining games resolve and you can see who won. The run stays in memory until you return to the title or exit.
 - **Free Skate** gives you one skater, a puck, two goals and unlimited time. Either goal counts.
-- **Skills & Controls** opens five practice drills, six starting roles, two controller layouts and a four-page field guide. Left and right change a setting immediately. Back returns to the title with your choices active for this session.
+- **Skills & Controls** opens five practice drills, six starting roles, two controller layouts and a five-page field guide. Left and right change a setting immediately. Back returns to the title with your choices active for this session.
 - **Locker Room** is where you pick your skater's number, hat, hair, gloves, stick and the rest. See [Locker Room](#locker-room).
 - **Local Play** lets two to four people play together or against each other. Computer skaters fill the open spots.
 - **Pond** picks the lake. Left, right, Enter or A steps through the six, and the scenery changes behind the menu as you go. See [The six ponds](#the-six-ponds).
@@ -91,7 +91,7 @@ If a gamepad disconnects during play, the game pauses. Press **A** on a free pad
 
 Press **H** for help. **V** toggles sound when the arrow layout is in use. Otherwise use **M**. Some keyboards miss simultaneous key presses. If movement cuts out when both players shoot or turn, try a gamepad for one player.
 
-## Arcade gamepad and solo keyboard controls
+## Classic gamepad and solo keyboard controls
 
 | Action | Gamepad | Keyboard |
 |---|---|---|
@@ -143,9 +143,9 @@ Push from a standstill for a fast start. Turn at speed to cross over. The outer 
 
 ### Advanced controls
 
-**Arcade** is the default. Choose **Skill Stick** in Skills & Controls to change every pad for this session. Both layouts use the left stick for skating and aiming and the right stick (RS) for stickhandling and shots. L3 and R3 mean clicking the left and right sticks. The keyboard bindings stay the same.
+**Classic** is the default. Choose **Skill Stick** in Skills & Controls to change every pad for this session. Both layouts use the left stick for skating and aiming and the right stick (RS) for stickhandling and shots. L3 and R3 mean clicking the left and right sticks. The keyboard bindings stay the same.
 
-| Action | Arcade | Skill Stick | WASD | Arrows |
+| Action | Classic | Skill Stick | WASD | Arrows |
 |---|---|---|---|---|
 | Vision | L3 | LT | Q | U |
 | Hustle | RT or RB | L3 | Shift | Period |
@@ -213,6 +213,28 @@ Each club plays its own way when the computer runs it. Its computer skaters also
 - A goal in a match triggers a celebration, slow-motion replay and a center-ice drop. An overtime goal ends the game after the replay.
 - The pause menu can restart the current game or return to the main menu. Returning to the main menu ends a cup run.
 
+## Arcade
+
+Set **Rules** to **Arcade** when setting up a 4-on-4 game, a Nokomis Cup or a Local Play game. The choice is remembered. Pond Rules games are not changed by any of this, and Free Skate, the drills and the game behind the menu are always played by Pond Rules.
+
+- **Faster.** Everyone skates a little quicker, shoots about a tenth harder and barely tires. A shot that leaves the stick at 67 mph or more trails fire.
+- **Big hits.** Stop & Bump reaches further, and with a run at them it puts the other skater flat on the ice and frees the puck. They slide, get up after a second or so, and can't be flattened again for a moment after that. The computer's skaters finish their checks too.
+- **Heat.** Each team has a meter under its side of the scoreboard. Shots, completed passes, steals, big hits and goals fill it, it creeps up while the puck is live, and being scored on fills a third of it at once.
+- **Specials.** With a full meter, press **LT + RT** together on a pad, **X** on the keyboard or **6** for the arrow-keys player. What happens depends on the role of the skater you are controlling, and the scoreboard names it when it is ready. On a team with no people the computer picks its moment. On a team with people, only people use it.
+- **Long shots.** A goal shot from your own half counts double.
+- A goal sets off fireworks over the net.
+
+| Role | Special | What it does |
+| --- | --- | --- |
+| Two-Way | Cold Snap | Freezes every opponent within about 25 feet in a block of ice for a couple of seconds |
+| Sniper | Cannon | The next shot within seven seconds leaves at half again full power, dead straight, and flattens anyone on the other team in its way |
+| Playmaker | Rally | The whole team skates quicker and picks pucks up from further away for six seconds |
+| Speedster | Jets | Four seconds flat out, bowling over anyone in the way |
+| Dangler | Ghost | Five seconds when they can't be checked, stripped or knocked down |
+| Grinder | Avalanche | A shockwave that throws everyone close on the other team onto the ice |
+
+The numbers are constants at the top of `src/game/arcade.gd`: how fast the meter fills (`HEAT`, `TRICKLE`), how hard a check has to be (`FLATTEN`, `RUN_UP`), and the reach and length of each special.
+
 ## Tuning
 
 Everything that shapes the game is a number you can change in the Godot Inspector.
@@ -267,6 +289,7 @@ Three things must stay as they are for the game to pick the model up:
 ```
 scenes/          main.tscn (the game), skater.tscn, puck.tscn
 src/game/        match.gd, team.gd, championship.gd, goal_replay.gd
+                 arcade.gd (arcade rules: heat, big hits, the six specials and their effects)
                  skills_rink.gd (five practice stations)
                  local_player.gd (controls), local_roster.gd (lobby and skater assignments)
                  locker.gd (saved looks for the four players)
@@ -285,8 +308,8 @@ src/camera/      broadcast_camera.gd
 src/ui/          hud.gd (scoreboard and banners), clubhouse.gd (menus and bracket), field_guide.gd
 src/audio/       pond_audio.gd (music, ambience and effects)
 src/dev/         demo_pilot.gd, shot_recorder.gd, regression.gd, local_regression.gd, skills_regression.gd,
-                 ai_regression.gd, locker_regression.gd, pond_regression.gd
-shaders/         ice, skate marks, shadows under the blades, rings on the ice,
+                 ai_regression.gd, locker_regression.gd, pond_regression.gd, arcade_regression.gd
+shaders/         ice, skate marks, shadows under the blades, rings on the ice, arcade rings,
                  lit windows on the skyline, the northern lights
 art/blender/     skater.blend and the scripts that build and export it
 art/models/      skater.glb (what the game loads)
@@ -299,7 +322,7 @@ Large binary files (`.blend`, `.glb`, `.png`, audio and others listed in `.gitat
 
 ## Testing tools
 
-Import once after a fresh checkout. The regression suites drive keyboard and simulated gamepad input, exercise the buzzer, replays and pause, and use controlled scores to test the bracket. The local suite also checks joining, switching, camera framing, controller replacement and co-op rounds. The skills suite covers the drills, puck physics, controls, roles, give-and-go and defense. The AI suite sets up situations and checks what the computer does: team shape, late-game plans, pass selection, shot blocks and skating around the goal. The pond suite builds all six ponds and checks the menu row, the saved choice, the opening shot and where each cup round is played. A nonzero exit or missing `REGRESSION failures=0` indicates failure.
+Import once after a fresh checkout. The regression suites drive keyboard and simulated gamepad input, exercise the buzzer, replays and pause, and use controlled scores to test the bracket. The local suite also checks joining, switching, camera framing, controller replacement and co-op rounds. The skills suite covers the drills, puck physics, controls, roles, give-and-go and defense. The AI suite sets up situations and checks what the computer does: team shape, late-game plans, pass selection, shot blocks and skating around the goal. The pond suite builds all six ponds and checks the menu row, the saved choice, the opening shot and where each cup round is played. The arcade suite checks the rules row, the heat meter, big hits, each special and the double for a long shot, and that a Pond Rules game has none of it. A nonzero exit or missing `REGRESSION failures=0` indicates failure.
 
 ```
 godot --headless --path . --import
@@ -309,6 +332,7 @@ godot --headless --fixed-fps 60 --path . --script src/dev/skills_regression.gd -
 godot --headless --fixed-fps 60 --path . --script src/dev/ai_regression.gd --quit-after 9000
 godot --headless --fixed-fps 60 --path . --script src/dev/locker_regression.gd --quit-after 8000
 godot --headless --fixed-fps 60 --path . --script src/dev/pond_regression.gd --quit-after 9000
+godot --headless --fixed-fps 60 --path . --script src/dev/arcade_regression.gd --quit-after 12000
 ```
 
 The suites, the demo and the simulator always use the stock looks and start on Lake Nokomis, so they never read or change your saved locker.
@@ -325,6 +349,10 @@ godot --headless --fixed-fps 60 --path . -- --sim=180
 # of both sides or each side. --seed makes a game repeatable.
 godot --headless --fixed-fps 60 --path . -- --sim=180 --home=4 --away=3 --skill=0.94
 godot --headless --fixed-fps 60 --path . -- --sim=180 --home-skill=0.18 --away-skill=0.6 --seed=7
+
+# The same by arcade rules. The team lines add big hits, knockdowns and specials.
+# Works with --game too.
+godot --headless --fixed-fps 60 --path . -- --sim=180 --arcade
 
 # Free Skate routine: chase the puck, score, hockey stop, carve, brake. Prints speed
 # and state four times a second.

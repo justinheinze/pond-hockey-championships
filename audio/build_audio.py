@@ -115,3 +115,32 @@ for start, gain in [(0.0, 1.0), (1.15, 0.2)]:
         if j < len(ship):
             ship[j] += gain * tanh(tone * 0.6) * swell
 render("ship", ship)
+
+# Arcade rules. A body check that puts someone on the ice: a low thud with a crunch of snow.
+boom = []
+for i, n in enumerate(noise(0.7, 0.5)):
+    t = i / RATE
+    thud = sin(tau * (46 * t + 9 * (1 - exp(-t * 26)))) * exp(-t * 7.5)
+    boom.append((thud * 1.3 + n * 1.1 * exp(-t * 30) + n * 0.25 * exp(-t * 6)) * min(t * 2500, 1))
+render("boom", boom)
+
+# A special going off: a quick rising sweep under a bright chord.
+power = []
+phase = 0.0
+for i, n in enumerate(noise(0.9, 0.3)):
+    t = i / RATE
+    phase += tau * (150 + 1250 * min(1, t / 0.28) ** 2) / RATE
+    sweep = sin(phase) * min(1, t * 60) * exp(-max(0, t - 0.26) * 16)
+    chord = sum(sin(tau * f * t) for f in (523.25, 659.25, 783.99, 1046.5)) * 0.2 * min(1, max(0, t - 0.2) * 40) * exp(-max(0, t - 0.24) * 5.5)
+    power.append(sweep * 0.7 + chord + n * 0.25 * exp(-t * 9))
+render("power", power)
+
+# The cannon: a crack, a falling roar and a rumble underneath.
+cannon = []
+phase = 0.0
+for i, n in enumerate(noise(1.1, 0.34)):
+    t = i / RATE
+    phase += tau * (60 + 320 * exp(-t * 11)) / RATE
+    crack = rng.uniform(-1, 1) * exp(-t * 85)
+    cannon.append((crack * 1.2 + tanh(sin(phase) * 2.2) * exp(-t * 5.5) + n * 1.5 * exp(-t * 6.5)) * min(t * 4000, 1))
+render("cannon", cannon)

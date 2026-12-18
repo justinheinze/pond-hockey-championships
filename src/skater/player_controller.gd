@@ -11,6 +11,9 @@ var _combo := false
 var _wait_neutral := false
 var _mod_time := 0.0
 var _prefix := ""
+# Seconds since each trigger was squeezed (arcade special).
+var _lt_age := 9.0
+var _rt_age := 9.0
 @onready var skater: Skater = get_parent() as Skater
 
 
@@ -25,6 +28,8 @@ func reset_buttons() -> void:
 	_combo = false
 	_wait_neutral = false
 	_mod_time = 0.0
+	_lt_age = 9.0
+	_rt_age = 9.0
 
 
 func held(action: String) -> bool:
@@ -67,6 +72,13 @@ func _physics_process(dt: float) -> void:
 		_stick_charge = false
 	if absf(stick.y) < 0.35:
 		_flick_ready = true
+
+	# Arcade: the special, when the team's meter is full.
+	if Arcade.live != null and _special_pressed(dt) and Arcade.live.use(skater):
+		skater.cancel_charge()
+		skill.pass_held = false
+		skill.pass_load = 0.0
+		return
 
 	if hit("modifier"):
 		skater.cancel_charge()
@@ -144,6 +156,14 @@ func _physics_process(dt: float) -> void:
 		skater.begin_charge()
 	if released("shoot"):
 		skater.release_shot()
+
+
+## X on the keyboard (6 for the arrow keys), or both triggers squeezed together.
+func _special_pressed(dt: float) -> bool:
+	_lt_age = 0.0 if hit("pad_lt") else _lt_age + dt
+	_rt_age = 0.0 if hit("pad_rt") else _rt_age + dt
+	var both := held("pad_lt") and held("pad_rt") and minf(_lt_age, _rt_age) == 0.0 and maxf(_lt_age, _rt_age) < 0.22
+	return hit("special") or both
 
 
 func _trick(stick: Vector2, pro: bool) -> bool:

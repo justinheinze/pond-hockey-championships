@@ -38,5 +38,14 @@ static func pages(pro: bool) -> Array:
 			"DEKE|RS left or right   /   J or L   /   7 or 9",
 			"BACKHAND|Hold the puck on the off side while shooting",
 			"FAKE SHOT|LB + X   /   Z + Space   /   B + N",
-			"ONE-TIMER|Tap shoot just before the pass arrives"]
+			"ONE-TIMER|Tap shoot just before the pass arrives"],
+		["ARCADE RULES",
+			"HOW|Game setup      •      RULES      •      ARCADE",
+			"HEAT|Passes, shots, steals and hits fill your team's meter",
+			"SPECIAL|LT + RT   /   X   /   6      •      When the meter is full",
+			"BIG HIT|Stop & Bump with a run at them knocks them flat",
+			"COLD SNAP   /   CANNON|Two-Way freezes them     •     Sniper's shot can't be stopped",
+			"RALLY   /   JETS|Playmaker lifts the team     •     Speedster bowls them over",
+			"GHOST   /   AVALANCHE|Dangler can't be touched     •     Grinder flattens them",
+			"LONG SHOT|A goal from your own half counts double"]
 	]

@@ -124,7 +124,7 @@ func tick(s: Skater, dt: float) -> void:
 	if queue_time <= 0:
 		queued = ""
 	if s.intent_hustle and not tired and s.intent_move.length_squared() > 0.1 and not s.intent_brake and not vision:
-		energy = maxf(0, energy - dt * 0.32)
+		energy = maxf(0, energy - dt * 0.32 * (Arcade.DRAIN if Arcade.live != null else 1.0))
 		if energy == 0:
 			tired = true
 	else:
@@ -175,15 +175,17 @@ func shielded(s: Skater, opponent: Skater) -> bool:
 
 
 func contact(s: Skater, stick_lift: bool) -> void:
-	if s.frozen or s.puck != null or bump > 0 or lift > 0 or cooldown > 0:
+	if s.frozen or s.puck != null or bump > 0 or lift > 0 or cooldown > 0 or s.helpless():
 		return
 	var best: Skater
 	var distance := 1.65 if stick_lift else 1.22
+	if Arcade.live != null and not stick_lift:
+		distance = Arcade.CHECK_REACH
 	var aim := s.facing()
 	if s.intent_move.length() > 0.3:
 		aim = Vector3(s.intent_move.x, 0, s.intent_move.y).normalized()
 	for other in Skater.all:
-		if other.team == s.team or other.frozen:
+		if other.team == s.team or other.frozen or other.down > 0.0 or other.ghost > 0.0:
 			continue
 		var offset := other.global_position - s.global_position
 		if offset.length() < distance and aim.dot(offset.normalized()) > 0.12:
@@ -216,6 +218,9 @@ func contact(s: Skater, stick_lift: bool) -> void:
 		best.skills.bumped = 0.28
 		if best.is_human:
 			best.player.rumble(0.3, 0.25, 0.13)
+		# Arcade: with enough behind it, they go down and the puck comes free.
+		if Arcade.live != null and Arcade.live.body_check(s, best, normal, impact):
+			return
 		if impact < 2.55:
 			return
 	if best.puck != null and best._settle_time <= 0:

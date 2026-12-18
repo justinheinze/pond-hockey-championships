@@ -13,6 +13,8 @@ var path := DEFAULT_PATH
 var looks: Array[SkaterLook] = []
 ## The pond picked on the main menu, kept alongside the looks.
 var pond := 0
+## Pond rules (0) or arcade (1), as last picked when setting up a game.
+var rules := 0
 
 
 func _init() -> void:
@@ -47,6 +49,7 @@ func load_file() -> bool:
 	if file.load(path) != OK:
 		return false
 	pond = posmod(int(file.get_value("game", "pond", 0)), Pond.COUNT)
+	rules = clampi(int(file.get_value("game", "rules", 0)), 0, 1)
 	for slot in SLOTS:
 		var section := "player%d" % (slot + 1)
 		if not file.has_section(section):
@@ -63,6 +66,7 @@ func save() -> bool:
 		return false
 	var file := ConfigFile.new()
 	file.set_value("game", "pond", pond)
+	file.set_value("game", "rules", rules)
 	for slot in SLOTS:
 		var data := looks[slot].to_dict()
 		for key: String in data:

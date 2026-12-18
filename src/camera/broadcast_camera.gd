@@ -28,6 +28,7 @@ var _zoom := 33.0
 var _focus := Vector3.ZERO
 var _opening_left := 0.0
 var _opening_length := 1.0
+var _shake := 0.0
 
 
 func _ready() -> void:
@@ -66,8 +67,17 @@ func hurry(seconds: float) -> void:
 		_opening_left = _opening_length * (1.0 - maxf(done, 0.55))
 
 
+## Rattle the picture: 0..1. Used by arcade rules for big hits and specials.
+func shake(amount: float) -> void:
+	_shake = maxf(_shake, clampf(amount, 0.0, 1.0))
+
+
 func _process(dt: float) -> void:
 	_opening_left = maxf(0.0, _opening_left - dt)
+	_shake = maxf(0.0, _shake - dt * 2.6)
+	var rattle := _shake * _shake * 0.22
+	h_offset = sin(Time.get_ticks_msec() * 0.071) * rattle
+	v_offset = cos(Time.get_ticks_msec() * 0.093) * rattle
 	if is_instance_valid(showcase):
 		_place()
 		return

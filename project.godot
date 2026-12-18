@@ -553,6 +553,14 @@ pad_rt={
 "deadzone": 0.35,
 "events": [Object(InputEventJoypadMotion,"axis":5,"axis_value":1.0)]
 }
+pad_lt={
+"deadzone": 0.35,
+"events": [Object(InputEventJoypadMotion,"axis":4,"axis_value":1.0)]
+}
+special={
+"deadzone": 0.35,
+"events": [Object(InputEventKey,"physical_keycode":88)]
+}
 pad_rb={
 "deadzone": 0.35,
 "events": [Object(InputEventJoypadButton,"button_index":10)]

@@ -11,6 +11,9 @@ const FX := {
 	"tick": preload("res://audio/tick.wav"),
 	"ice": preload("res://audio/ice.wav"),
 	"ship": preload("res://audio/ship.wav"),
+	"boom": preload("res://audio/boom.wav"),
+	"power": preload("res://audio/power.wav"),
+	"cannon": preload("res://audio/cannon.wav"),
 }
 var on_ice := false
 var muted := false

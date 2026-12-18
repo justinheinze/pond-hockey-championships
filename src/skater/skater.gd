@@ -104,6 +104,24 @@ var frozen := false
 ## Scales top speed and acceleration. Used to make computer skaters weaker or stronger.
 var speed_scale := 1.0
 
+# Arcade rules only (src/game/arcade.gd). Every one of these stays at zero in a
+# game played by pond rules.
+## Seconds left flat on the ice after a big hit, and how long this fall lasts in all.
+var down := 0.0
+var down_length := 1.0
+## Which way they went over, across the ice (x, z).
+var fall := Vector2.ZERO
+## Seconds left frozen in a block of ice.
+var iced := 0.0
+## Just back on their skates: can't be flattened again for a moment.
+var steady := 0.0
+## Seconds left of a special: can't be touched, flat out, the team's burst of
+## speed, and a loaded cannon waiting for the next shot.
+var ghost := 0.0
+var jets := 0.0
+var rally := 0.0
+var cannon := 0.0
+
 # Intent: written by a controller every physics tick.
 var intent_move := Vector2.ZERO  ## x = toward screen right (+X), y = toward the camera (+Z)
 var intent_hustle := false
@@ -207,6 +225,8 @@ func _physics_process(dt: float) -> void:
 		scrape = 0.0
 		accel = Vector3.ZERO
 		return
+	if Arcade.live != null and _tick_arcade(dt):
+		return
 
 	skills.tick(self, dt)
 	var wish := Vector3(intent_move.x, 0.0, intent_move.y)
@@ -260,6 +280,11 @@ func _physics_process(dt: float) -> void:
 
 	# Stride: push along the skates, with less left to give near top speed.
 	var top := (hustle_speed if intent_hustle and not skills.tired else cruise_speed) * speed_scale
+	# Arcade skaters are quicker, and much quicker during a rally or on jets.
+	var surge := 1.0
+	if Arcade.live != null:
+		surge = Arcade.live.pace(self)
+		top *= surge
 	if skills.protect or skills.blocking:
 		top *= 0.74
 	var lateral := wish_dir.dot(right)
@@ -291,7 +316,7 @@ func _physics_process(dt: float) -> void:
 		var push := sqrt(wish_len) * align * headroom
 		if _charging:
 			push *= 0.5
-		v_f += stride_accel * speed_scale * push * burst * (1.0 + absf(skills.crossover) * 0.48) * dt
+		v_f += stride_accel * speed_scale * push * burst * (1.0 + absf(skills.crossover) * 0.48) * dt * surge * surge
 		effort = wish_len * align * (0.45 + 0.55 * headroom)
 	thrust = lerpf(thrust, effort, 1.0 - exp(-dt * (10.0 if effort > thrust else 7.0)))
 	# One full cycle contains a push from each skate. Advance on the fixed
@@ -360,6 +385,41 @@ func _physics_process(dt: float) -> void:
 	_try_pickup()
 
 
+## Flat on the ice or frozen solid: can't skate, shoot or pick the puck up.
+func helpless() -> bool:
+	return down > 0.0 or iced > 0.0
+
+
+## Arcade: count the timers down. True while the skater is out of the play, in
+## which case they only slide to a stop.
+func _tick_arcade(dt: float) -> bool:
+	ghost = maxf(0.0, ghost - dt)
+	jets = maxf(0.0, jets - dt)
+	rally = maxf(0.0, rally - dt)
+	cannon = maxf(0.0, cannon - dt)
+	steady = maxf(0.0, steady - dt)
+	if not helpless():
+		return false
+	down = maxf(0.0, down - dt)
+	iced = maxf(0.0, iced - dt)
+	if not helpless():
+		steady = Arcade.STEADY_SECONDS
+	cancel_charge()
+	skills.reset_input()
+	thrust = 0.0
+	scrape = 0.0
+	_turn_velocity = 0.0
+	_poke_time = 0.0
+	var before := velocity
+	velocity = Vector3.ZERO if iced > 0.0 else velocity * exp(-1.7 * dt)
+	move_and_slide()
+	velocity.y = 0.0
+	global_position.y = 0.0
+	rotation.y = yaw
+	accel = accel.lerp((velocity - before) / dt, 1.0 - exp(-12.0 * dt))
+	return true
+
+
 ## Unit vector the skater is facing.
 func facing() -> Vector3:
 	return Vector3(sin(yaw), 0.0, cos(yaw))
@@ -403,7 +463,7 @@ func is_charging() -> bool:
 
 
 func begin_charge() -> void:
-	if skills.stick_lock > 0 or frozen:
+	if skills.stick_lock > 0 or frozen or helpless():
 		return
 	_charging = true
 	charge = 0.0
@@ -441,12 +501,24 @@ func release_shot(one_timer := false) -> void:
 	if skills.role == SkateSkills.Role.SNIPER:
 		load *= 0.64
 	skills.accuracy = clampf(1.0 - load, 0.25, 1.0)
+	# Arcade: everything leaves the stick harder, and a loaded cannon goes
+	# dead straight at full power however it was struck.
+	var loaded := cannon > 0.0
+	if loaded:
+		cannon = 0.0
+		skills.shot = "CANNON"
+		skills.accuracy = 1.0
+		speed = maxf(speed, shot_speed_max) * Arcade.CANNON_POWER
+	elif Arcade.live != null:
+		speed *= Arcade.SHOT_POWER
 	# Repeatable drift toward the direction of travel rewards setting the edges.
 	if is_human:
 		var bias := -1.0 if velocity.dot(dir.cross(Vector3.UP)) > 0 else 1.0
 		dir = dir.rotated(Vector3.UP, bias * (1.0 - skills.accuracy) * 0.063)
 	skills.shot_follow = 1.0
 	_launch(dir * (speed + maxf(0.0, velocity.dot(dir)) * 0.4))
+	if loaded and Arcade.live != null:
+		Arcade.live.fire_cannon(self)
 
 
 enum Pass { FLAT, SAUCER, BANK, GIVE_GO }
@@ -542,7 +614,7 @@ func pick_pass_target() -> Skater:
 
 ## Jab the stick at the puck. Knocks it off an opponent's stick if it connects.
 func poke() -> void:
-	if puck != null or _poke_cooldown > 0.0 or frozen or skills.stick_lock > 0:
+	if puck != null or _poke_cooldown > 0.0 or frozen or skills.stick_lock > 0 or helpless():
 		return
 	_poke_time = 0.2
 	_poke_cooldown = 0.5
@@ -596,6 +668,13 @@ func teleport(to: Vector3, new_yaw: float) -> void:
 	_charging = false
 	charge = 0.0
 	intent_move = Vector2.ZERO
+	down = 0.0
+	iced = 0.0
+	steady = 0.0
+	ghost = 0.0
+	jets = 0.0
+	rally = 0.0
+	cannon = 0.0
 
 
 ## Flip the puck high. It clears the snowbanks, so aim it down the ice.
@@ -691,6 +770,9 @@ func _try_pickup() -> void:
 		return
 	if p.reserved_team != null and p.reserved_team != team:
 		return
+	# Nobody blocks or catches a cannon shot from the other side.
+	if p.blaze >= 1.0 and p.last_touch != null and p.last_touch.team != team:
+		return
 	var pp := Vector2(p.global_position.x, p.global_position.z)
 	var blade := get_blade_position()
 	var to_blade := pp.distance_to(Vector2(blade.x, blade.z))
@@ -708,7 +790,8 @@ func _try_pickup() -> void:
 			return
 	if p.global_position.y > 0.21:
 		return
-	if to_blade > pickup_radius and to_feet > 0.55:
+	# A rally gives the whole team softer hands.
+	if to_blade > pickup_radius * (Arcade.RALLY_HANDS if rally > 0.0 else 1.0) and to_feet > 0.55:
 		return
 	var closing := (p.velocity - velocity).length()
 	var intended := p.pass_target == self
@@ -751,7 +834,7 @@ func _try_strip() -> void:
 	var victim := p.carrier
 	if victim == null or victim == self or (team != null and victim.team == team):
 		return
-	if victim._settle_time > 0.0 or victim.skills.shielded(victim, self):
+	if victim._settle_time > 0.0 or victim.skills.shielded(victim, self) or victim.ghost > 0.0:
 		return
 	var blade := get_blade_position()
 	var flat := Vector2(p.global_position.x, p.global_position.z)

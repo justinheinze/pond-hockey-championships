@@ -159,8 +159,9 @@ func _draw() -> void:
 			_text(heading, x + 55, 328, 84, ICE, 0, true)
 			_text(subtitle, x + 60, 388, 28, BLUE)
 		var top := 462 if page == Page.TITLE else 426
+		var pitch := 54 if page == Page.TITLE else (64 if _compact() else 77)
 		for i in rows.size():
-			_option(rows[i], x + 56, top + i * (54 if page == Page.TITLE else 77), w - 112, i == index)
+			_option(rows[i], x + 56, top + i * pitch, w - 112, i == index)
 		if page == Page.SETUP and scout != "":
 			var lines := scout.split("|")
 			_text(lines[0], x + 60, 824, 22, TEAL)
@@ -181,8 +182,19 @@ func _draw() -> void:
 		_text(guide, x + 60, 916 if page == Page.TITLE else 895, 22 if page == Page.TITLE and subtitle != "" else 24, BLUE)
 
 
+## A setup page with six rows needs them a little shorter to fit.
+func _compact() -> bool:
+	return page == Page.SETUP and rows.size() > 5
+
+
 func _option(value: String, x: float, y: float, w: float, active: bool) -> void:
 	var pieces := value.split("|")
+	if _compact():
+		_box(x, y, w, 56, GOLD if active else Color("19384b"))
+		_text(pieces[0], x + 28, y + 40, 30, INK if active else ICE)
+		if pieces.size() > 1:
+			_text("‹   " + pieces[1] + "   ›", x + w - 390, y + 40, 28, INK if active else TEAL, 380)
+		return
 	_box(x, y, w, 48 if page == Page.TITLE else 68, GOLD if active else Color("19384b"))
 	_text(pieces[0], x + 28, y + (35 if page == Page.TITLE else 46), 30 if page == Page.TITLE else 32, INK if active else ICE)
 	if pieces.size() > 1:

@@ -39,6 +39,8 @@ var pass_bank := false
 var pass_age := 0.0
 ## While set, only this team may pick the puck up (after the other side loses it in the snow).
 var reserved_team: Team
+## Arcade rules: a shot on fire. 0.5 is a hard one, 1 is a cannon nobody can stop.
+var blaze := 0.0
 ## Half the rink's length and width, set by the match. Beyond it the puck is in the snow.
 var rink_half := Vector2(22.0, 11.0)
 
@@ -89,6 +91,7 @@ func render_position() -> Vector3:
 
 func attach(skater: Skater) -> void:
 	release()
+	blaze = 0.0
 	state = State.CARRIED
 	carrier = skater
 	skater.puck = self
@@ -112,6 +115,7 @@ func shoot(new_velocity: Vector3, by: Skater, is_pass := false) -> void:
 	state = State.FREE
 	pass_age = 0.0
 	pass_bank = false
+	blaze = 0.0
 	velocity = new_velocity
 	last_shooter = by
 	last_touch = by
@@ -125,6 +129,7 @@ func shoot(new_velocity: Vector3, by: Skater, is_pass := false) -> void:
 ## Knocked off a stick by a poke check.
 func knock_loose(new_velocity: Vector3, by: Skater) -> void:
 	release()
+	blaze = 0.0
 	state = State.FREE
 	velocity = new_velocity
 	last_touch = by
@@ -147,6 +152,7 @@ func hold(at: Vector3) -> void:
 func place(at: Vector3) -> void:
 	release()
 	state = State.FREE
+	blaze = 0.0
 	velocity = Vector3.ZERO
 	_sink = 0.0
 	last_touch = null
@@ -158,6 +164,8 @@ func place(at: Vector3) -> void:
 
 
 func _tick_free(dt: float) -> void:
+	if blaze > 0.0 and velocity.length() < 14.0:
+		blaze = 0.0
 	if pass_target != null:
 		pass_age += dt
 		if pass_age > 3.0 or velocity.length() < 4 or (not pass_bank and (pass_target.global_position - global_position).dot(velocity) < -12):
@@ -226,6 +234,7 @@ func _tick_carried(dt: float) -> void:
 func _bury() -> void:
 	release()
 	state = State.BURIED
+	blaze = 0.0
 	velocity = Vector3.ZERO
 	_sink = 0.0
 	lost_in_snow.emit()
@@ -264,6 +273,8 @@ func _build_visual() -> void:
 
 
 var _trail: Array[MeshInstance3D] = []
+var _trail_paint: Array[StandardMaterial3D] = []
+var _trail_blaze := -1.0
 var _history: Array[Vector3] = []
 
 
@@ -278,6 +289,7 @@ func _build_trail() -> void:
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.albedo_color = Color(1.0, 0.81, 0.28, 0.72 - i * 0.09)
+		_trail_paint.append(mat)
 		dot.material = mat
 		var node := MeshInstance3D.new()
 		node.mesh = dot
@@ -288,12 +300,29 @@ func _build_trail() -> void:
 
 
 func _update_trail(p: Vector3) -> void:
+	if blaze != _trail_blaze:
+		# On fire: a fatter trail that runs from yellow at the puck to red.
+		_trail_blaze = blaze
+		for i in _trail.size():
+			var fade := 0.72 - i * 0.09
+			var hot := Color(1.0, 0.86, 0.3).lerp(Color(1.0, 0.16, 0.04), i / 6.0)
+			_trail_paint[i].albedo_color = Color(hot, minf(1.0, fade + 0.2)) if blaze > 0.0 else Color(1.0, 0.81, 0.28, fade)
+			_trail[i].basis = Basis.IDENTITY
 	if state != State.FREE or velocity.length() < 12.0:
 		_history.clear()
 	for i in _trail.size():
 		_trail[i].visible = i < _history.size()
 		if _trail[i].visible:
 			_trail[i].global_position = _history[i]
+			if blaze > 0.0 and i + 1 < _history.size():
+				# Stretch each piece back to the next, so the fire is one streak.
+				var gap := _history[i] - _history[i + 1]
+				var length := gap.length()
+				if length > 0.05:
+					var fat := 1.0 + blaze * 1.2
+					var along := Basis.looking_at(gap / length, Vector3.RIGHT if absf(gap.y) > length * 0.9 else Vector3.UP)
+					var reach := maxf(fat, length * 0.62 / (0.085 - i * 0.009))
+					_trail[i].global_transform = Transform3D(along.scaled_local(Vector3(fat, fat, reach)), _history[i] - gap * 0.5)
 	if state == State.FREE and velocity.length() >= 12.0:
 		_history.push_front(p)
 		if _history.size() > _trail.size():

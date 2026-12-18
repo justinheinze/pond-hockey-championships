@@ -21,6 +21,11 @@ const POND_ROW := 6
 ## Numbers the computer's skaters wear, in order, skipping any a person has taken.
 const NUMBERS := [7, 12, 23, 9, 14, 19, 4, 27, 16, 88]
 const LEVELS := ["ROOKIE", "PRO", "ALL-STAR"]
+const RULES := ["POND RULES", "ARCADE"]
+const RULE_NOTES := [
+	"Pond hockey as it is played: light contact, tired legs, one goal at a time",
+	"Big hits, a heat meter, a special for every role, and double for long shots",
+]
 const LEVEL_NOTES := [
 	"Slow to read a pass, loose in their own end, and they rarely block a shot",
 	"Sound positions, safer passes, and they play the scoreboard late",
@@ -33,6 +38,10 @@ var _pond := 0
 ## Set by the menus so the next game opens with a look around the pond.
 var _open_wide := false
 var _difficulty := 1
+## 0 pond rules, 1 arcade. Arcade games carry an Arcade node; nothing else does.
+var _rules := 0
+var arcade: Arcade
+var _last_boom := 0
 var _cup: Championship
 var _cup_setup := false
 var station := SkillsRink.Drill.EDGES
@@ -141,6 +150,8 @@ func _ready() -> void:
 			seed(int(arg.trim_prefix("--seed=")))
 		elif arg.begins_with("--pond="):
 			_pond = posmod(int(arg.trim_prefix("--pond=")), Pond.COUNT)
+		elif arg == "--arcade":
+			_rules = 1
 		elif arg.begins_with("--shots="):
 			var recorder := ShotRecorder.new()
 			recorder.folder = arg.trim_prefix("--shots=")
@@ -155,7 +166,10 @@ func _ready() -> void:
 		pond_given = pond_given or arg.begins_with("--pond=")
 	# A pond named on the command line is for this run only and leaves the
 	# saved one alone.
-	if locker.load_file() and not pond_given:
+	var loaded := locker.load_file()
+	if loaded and "--arcade" not in args:
+		_rules = locker.rules
+	if loaded and not pond_given:
 		_pond = locker.pond
 	if not pond_given:
 		locker.pond = _pond
@@ -235,6 +249,8 @@ func _start(new_mode: Mode, with_player: bool = true) -> void:
 		_spawn(away, team_size)
 		if mode == Mode.GAME and with_player:
 			roster.start_game()
+		if mode == Mode.GAME and _rules == 1:
+			_add_arcade()
 		_add_brain(home, away)
 		_add_brain(away, home)
 		_face_off()
@@ -271,7 +287,23 @@ func _show_pond(which: int) -> void:
 	menu.place = where.name
 
 
+func _add_arcade() -> void:
+	arcade = Arcade.new()
+	add_child(arcade)
+	arcade.setup(home, away, puck)
+	arcade.charged.connect(_on_heat_full)
+	arcade.special_used.connect(_on_special)
+	arcade.big_hit.connect(_on_big_hit)
+	arcade.cannon_fired.connect(func(_by: Skater) -> void: sound.hit("cannon", 0.48))
+	arcade.popped.connect(func() -> void: sound.hit("boom", 0.13, 2.1))
+	arcade.thump.connect(camera.shake)
+
+
 func _clear() -> void:
+	if arcade != null:
+		remove_child(arcade)
+		arcade.queue_free()
+		arcade = null
 	if training != null:
 		remove_child(training)
 		training.queue_free()
@@ -357,6 +389,8 @@ func _physics_process(dt: float) -> void:
 	if training != null:
 		training.advance(dt)
 		return
+	if arcade != null:
+		arcade.running = phase == Phase.PLAY and _new_puck_in < 0.0
 	match phase:
 		Phase.DROP:
 			_phase_time -= dt
@@ -411,6 +445,10 @@ func _process(dt: float) -> void:
 		hud.set_speed(human.velocity.length())
 	if mode in [Mode.ATTRACT, Mode.GAME]:
 		hud.set_clock(clock, overtime)
+	if arcade != null:
+		for side in 2:
+			var team: Team = [home, away][side]
+			hud.set_heat(side, arcade.heat(team) / Arcade.FULL, team.color, _heat_note(team))
 
 
 ## Line both teams up around centre ice with the puck dead on the dot.
@@ -501,6 +539,8 @@ func _on_shot(speed: float) -> void:
 	_shot_from = puck.global_position
 	_stats["shots"] += 1
 	puck.last_touch.team.shots += 1
+	if arcade != null:
+		arcade.earn(puck.last_touch.team, "shot")
 	if training != null:
 		training.shot(puck.last_touch)
 	if puck.last_touch.is_human and not _is_demo:
@@ -522,7 +562,12 @@ func _on_goal(goal: Goal) -> void:
 	var scorers := home
 	if mode != Mode.FREE_SKATE and goal == away.target_goal:
 		scorers = away
-	scorers.score += 1
+	# Arcade: a shot from the scorers' own half counts double.
+	var long := arcade != null and _shot_speed > 0.0 and puck.state != Puck.State.CARRIED \
+		and puck.last_shooter != null and puck.last_shooter == puck.last_touch \
+		and puck.last_shooter.team == scorers and _shot_from.x * scorers.attack_dir < 0.0
+	var cannon := arcade != null and puck.blaze >= 1.0
+	scorers.score += 2 if long else 1
 	sound.goal()
 	for player in roster.players:
 		if not _is_demo and player.skater != null and player.skater.team == scorers:
@@ -535,8 +580,18 @@ func _on_goal(goal: Goal) -> void:
 		detail = "%s    %s" % [scorers.name, detail]
 	if _shot_speed == 0.0 and puck.state != Puck.State.CARRIED:
 		detail = scorers.name + "    •    LOOSE PUCK"
+	var shout := "GOAL!"
+	if arcade != null:
+		arcade.earn(scorers, "goal")
+		arcade.earn(away if scorers == home else home, "conceded")
+		arcade.celebrate(goal.global_position, scorers.color)
+		if long:
+			shout = "LONG SHOT!  DOUBLE!"
+			scorers.count("doubles")
+		elif cannon:
+			shout = "CANNON GOAL!"
 	if mode != Mode.ATTRACT:
-		hud.show_banner("GOAL!", detail, 1.55, scorers.color if mode != Mode.FREE_SKATE else Hud.GOLD)
+		hud.show_banner(shout, detail, 1.55, scorers.color if mode != Mode.FREE_SKATE else Hud.GOLD)
 	_goal_at = goal.global_position
 	if _replay.recording:
 		_replay.capture()
@@ -605,6 +660,8 @@ func _on_puck_gained(carrier: Skater) -> void:
 	if puck.pass_target == carrier:
 		_stats["catches"] += 1
 		carrier.team.completed += 1
+		if arcade != null:
+			arcade.earn(carrier.team, "pass")
 	puck.last_shooter = null
 	if mode == Mode.GAME:
 		if not is_instance_valid(carrier.skills.return_to):
@@ -632,6 +689,55 @@ func _on_steal(by: Skater) -> void:
 		by.player.rumble(0.3, 0.1, 0.09)
 	by.team.steals += 1
 	_stats["steals"] += 1
+	if arcade != null:
+		arcade.earn(by.team, "steal")
+
+
+## One thud however many went down at once (an avalanche can flatten four).
+func _on_big_hit(_victim: Skater, _by: Skater) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _last_boom > 120:
+		_last_boom = now
+		sound.hit("boom", 0.42)
+
+
+func _on_heat_full(team: Team) -> void:
+	sound.hit("power", 0.2, 1.5)
+	if _people_on(team) > 0:
+		hud.show_toast("%s READY    LT + RT  /  X" % ("SPECIAL" if roster.local else Arcade.NAMES[human.skills.role]))
+
+
+func _on_special(skater: Skater, title: String) -> void:
+	sound.hit("power", 0.42)
+	if skater.skills.role == SkateSkills.Role.TWO_WAY:
+		sound.hit("ice", 0.5, 1.7)
+	hud.show_toast("%s    •    %s" % [skater.team.name, title])
+
+
+func _people_on(team: Team) -> int:
+	var count := 0
+	for skater in team.skaters:
+		if skater.is_human:
+			count += 1
+	return count
+
+
+func _local_help() -> String:
+	var text := roster.help_text()
+	if arcade != null:
+		text = "SPECIAL    X  on WASD     6  on arrows     LT + RT  on a pad\n" + text
+	return text
+
+
+## What to say under a team's full heat meter.
+func _heat_note(team: Team) -> String:
+	if not arcade.ready(team):
+		return ""
+	for skater in team.skaters:
+		# The special on offer is the one the player's skater has right now.
+		if skater.is_human and _people_on(team) == 1:
+			return Arcade.NAMES[skater.skills.role] + " READY"
+	return "SPECIAL READY"
 
 
 func _switch_skater(current: Skater) -> void:
@@ -710,7 +816,7 @@ func _lobby() -> void:
 func _setup(row := 0) -> void:
 	if roster.local:
 		var choices := ["HOME|" + Team.CLUBS[_club][0], "AWAY|" + Team.CLUBS[_rival][0],
-			"DIFFICULTY|" + LEVELS[_difficulty], "DROP THE PUCK"]
+			"DIFFICULTY|" + LEVELS[_difficulty], "RULES|" + RULES[_rules], "DROP THE PUCK"]
 		if roster.count_side(true) == 0:
 			choices.append("PLAY NOKOMIS CUP")
 		var line := "%d home    /    %d away    •    Computer fills open spots" % [roster.count_side(false), roster.count_side(true)]
@@ -721,11 +827,17 @@ func _setup(row := 0) -> void:
 	if not _cup_setup:
 		options.append("OPPONENT|" + Team.CLUBS[_rival][0])
 	options.append("DIFFICULTY|" + LEVELS[_difficulty])
+	options.append("RULES|" + RULES[_rules])
 	options.append("DRAW BRACKET" if _cup_setup else "DROP THE PUCK")
 	var title := "NOKOMIS CUP" if _cup_setup else "4-ON-4 GAME"
 	var town: String = Team.CLUBS[_club][3]
 	menu.show_page(Clubhouse.Page.SETUP, title, options, row, town + "    /    " + ("Win three games to lift the cup" if _cup_setup else "Three minutes  •  Sudden death OT"))
 	menu.scout = _scout(row)
+
+
+## How many rows of the setup page are settings; the rest start something.
+func _settings() -> int:
+	return 3 if _cup_setup else 4
 
 
 ## Two lines for the team picker about whatever the highlighted row sets: how
@@ -734,6 +846,8 @@ func _scout(row: int) -> String:
 	var level_row := 1 if _cup_setup else 2
 	if row == level_row:
 		return "%s|%s" % [LEVELS[_difficulty], LEVEL_NOTES[_difficulty]]
+	if row == level_row + 1:
+		return "%s|%s" % [RULES[_rules], RULE_NOTES[_rules]]
 	var club := _club if row == 0 or _cup_setup else _rival
 	var style := TeamStyle.for_club(club)
 	return "%s  •  %s|%s" % [Team.CLUBS[club][0], style.name, style.blurb]
@@ -776,7 +890,7 @@ func _adjust(row: int, step: int) -> void:
 			locker.look(_locker_slot).step(field, step)
 			_dress_model(field)
 		return
-	if menu.page != Clubhouse.Page.SETUP or row >= (2 if _cup_setup else 3):
+	if menu.page != Clubhouse.Page.SETUP or row >= _settings():
 		return
 	if row == 0:
 		_club = posmod(_club + step, Team.CLUBS.size())
@@ -786,6 +900,10 @@ func _adjust(row: int, step: int) -> void:
 		_rival = posmod(_rival + step, Team.CLUBS.size())
 		if _rival == _club:
 			_rival = posmod(_rival + step, Team.CLUBS.size())
+	elif row == _settings() - 1:
+		_rules = posmod(_rules + step, RULES.size())
+		locker.rules = _rules
+		locker.save()
 	else:
 		_difficulty = posmod(_difficulty + step, LEVELS.size())
 	_setup(row)
@@ -819,7 +937,7 @@ func _pause() -> void:
 
 func _on_reconnect() -> void:
 	if phase != Phase.REPLAY:
-		hud.set_help(roster.help_text())
+		hud.set_help(_local_help())
 	_show_pause()
 
 
@@ -904,11 +1022,11 @@ func _choose(row: int) -> void:
 		Clubhouse.Page.LOBBY:
 			_setup()
 		Clubhouse.Page.SETUP:
-			if row < (2 if _cup_setup else 3):
+			if row < _settings():
 				_adjust(row, 1)
 			else:
 				ai_skill = [0.18, _default_skill, 0.94][_difficulty]
-				if _cup_setup or (roster.local and row == 4):
+				if _cup_setup or (roster.local and row == 5):
 					_cup = Championship.new(_club)
 					_bracket()
 				else:
@@ -983,6 +1101,7 @@ func _show_score() -> void:
 func _refresh_hud() -> void:
 	hud.clear_messages()
 	hud.show_play(mode not in [Mode.ATTRACT, Mode.LOCKER])
+	hud.show_heat(arcade != null)
 	_show_score()
 	match mode:
 		Mode.ATTRACT:
@@ -1000,12 +1119,14 @@ func _refresh_hud() -> void:
 			_locker_menu(clampi(_locker_row, 0, SkaterLook.FIELDS.size() + 3))
 		Mode.GAME, Mode.FREE_SKATE, Mode.TRAINING:
 			if roster.local:
-				hud.set_help(roster.help_text())
+				hud.set_help(_local_help())
 				hud.show_readout(false)
 				return
 			var hint := "SHOOT  X / Space    PASS  A / E    HUSTLE  RT / Shift    VISION  L3 / Q"
 			if roster.pro:
 				hint = "SHOOT  X / Space    PASS  RT / E    HUSTLE  L3 / Shift    VISION  LT / Q"
+			if arcade != null:
+				hint += "    SPECIAL  LT + RT / X"
 			hint += "\nSKILLS  LB / Z + RS / J I K L     PAUSE & GUIDE  Start / Esc     HIDE  H"
 			if training != null:
 				hint = SkillsRink.TASKS[station] + "     •     RESET  Back / R\n" + hint
@@ -1045,7 +1166,7 @@ func _dress_model(changed: String) -> void:
 
 func _skills_menu(row := 0) -> void:
 	var options := ["DRILL|" + SkillsRink.NAMES[station], "STARTING ROLE|" + SkateSkills.ROLES[roster.solo_role],
-		"GAMEPAD|" + ("SKILL STICK" if roster.pro else "ARCADE"), "FIELD GUIDE", "START DRILL"]
+		"GAMEPAD|" + ("SKILL STICK" if roster.pro else "CLASSIC"), "FIELD GUIDE", "START DRILL"]
 	menu.show_page(Clubhouse.Page.SKILLS, "SKILLS & CONTROLS", options, row)
 	_refresh_tip()
 
@@ -1070,15 +1191,17 @@ func _refresh_tip() -> void:
 
 
 func _guide(page: int) -> void:
-	_guide_page = posmod(page, 4)
 	var content := FieldGuide.pages(roster.pro)
+	_guide_page = posmod(page, content.size())
 	var data: Array = content[_guide_page]
-	var layout := "SKILL STICK" if roster.pro else "ARCADE"
-	menu.show_page(Clubhouse.Page.GUIDE, data[0], data.slice(1), 0, "%s     /     %d OF 4" % [layout, _guide_page + 1])
+	var layout := "SKILL STICK" if roster.pro else "CLASSIC"
+	menu.show_page(Clubhouse.Page.GUIDE, data[0], data.slice(1), 0, "%s     /     %d OF %d" % [layout, _guide_page + 1, content.size()])
 
 
 func _print_sim_report() -> void:
 	print("FINAL %s %d - %d %s%s" % [home.name, home.score, away.score, away.name, " (OT)" if overtime else ""])
+	if arcade != null:
+		print("rules=ARCADE")
 	print("shots=%d passes=%d completed=%d steals=%d lost_in_snow=%d" % [
 		_stats["shots"], _stats["passes"], _stats["catches"], _stats["steals"], _stats["lost"]])
 	for i in 2:
