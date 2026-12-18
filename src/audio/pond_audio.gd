@@ -9,10 +9,18 @@ const FX := {
 	"crowd": preload("res://audio/crowd.wav"),
 	"horn": preload("res://audio/horn.wav"),
 	"tick": preload("res://audio/tick.wav"),
+	"ice": preload("res://audio/ice.wav"),
+	"ship": preload("res://audio/ship.wav"),
 }
 var on_ice := false
 var muted := false
 var observer: Skater
+## Set for each pond: how loud the wind and the crowd are, and a sound that
+## carries across the lake now and then ("ice", "ship" or nothing).
+var wind_gain := 0.095
+var crowd_gain := 1.0
+var distant := ""
+var _distant_in := 9.0
 var _pool: Array[AudioStreamPlayer] = []
 var _menu: AudioStreamPlayer
 var _wind: AudioStreamPlayer
@@ -45,7 +53,12 @@ func _loop(stream: AudioStreamWAV) -> AudioStreamPlayer:
 func _process(dt: float) -> void:
 	var mix := 1.0 - exp(-6.0 * dt)
 	_menu.volume_linear = lerpf(_menu.volume_linear, 0.0 if on_ice or muted else 0.34, mix)
-	_wind.volume_linear = 0.0 if muted else 0.095
+	_wind.volume_linear = lerpf(_wind.volume_linear, 0.0 if muted else wind_gain, mix * 0.3)
+	if distant != "" and on_ice and not muted:
+		_distant_in -= dt
+		if _distant_in <= 0.0:
+			_distant_in = _rng.randf_range(15.0, 36.0)
+			hit(distant, _rng.randf_range(0.1, 0.2), _rng.randf_range(0.84, 1.12))
 	var gain := 0.0
 	if not muted and is_instance_valid(observer) and not observer.frozen:
 		var speed := clampf(observer.velocity.length() / 10.0, 0.0, 1.0)
@@ -70,7 +83,7 @@ func bank(speed: float, wood: bool) -> void:
 
 
 func goal() -> void:
-	hit("crowd", 0.43)
+	hit("crowd", 0.43 * crowd_gain)
 	hit("horn", 0.34)
 
 

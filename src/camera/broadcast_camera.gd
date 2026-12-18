@@ -26,6 +26,8 @@ var showcase: Skater
 var _pullback := 0.0
 var _zoom := 33.0
 var _focus := Vector3.ZERO
+var _opening_left := 0.0
+var _opening_length := 1.0
 
 
 func _ready() -> void:
@@ -43,7 +45,29 @@ func follow(new_puck: Puck, new_subject: Skater) -> void:
 	_place()
 
 
+## Open on a low, wide look across the rink at the far shore, then rise to
+## the broadcast position over the given time.
+func establish(seconds: float) -> void:
+	_opening_length = maxf(seconds, 0.01)
+	_opening_left = maxf(seconds, 0.0)
+	_place()
+
+
+func establishing() -> bool:
+	return _opening_left > 0.0
+
+
+## Cut the opening shot short: finish the rise in the time given.
+func hurry(seconds: float) -> void:
+	if _opening_left > seconds:
+		# Keep the camera where it is in the move, and speed the rest up.
+		var done := 1.0 - _opening_left / _opening_length
+		_opening_length = seconds / maxf(0.2, 1.0 - maxf(done, 0.55))
+		_opening_left = _opening_length * (1.0 - maxf(done, 0.55))
+
+
 func _process(dt: float) -> void:
+	_opening_left = maxf(0.0, _opening_left - dt)
 	if is_instance_valid(showcase):
 		_place()
 		return
@@ -76,6 +100,19 @@ func _process(dt: float) -> void:
 
 
 func _place() -> void:
+	_frame()
+	if _opening_left <= 0.0 or is_instance_valid(showcase) or closeup:
+		return
+	var t := 1.0 - _opening_left / _opening_length
+	var from := Vector3(-16.0, 3.0, 17.5).lerp(Vector3(-9.0, 3.6, 17.0), t)
+	var wide := Transform3D(Basis.IDENTITY, from).looking_at(Vector3(4.0, 5.6, -40.0), Vector3.UP)
+	var rise := smoothstep(0.55, 1.0, t)
+	transform = wide.interpolate_with(transform, rise)
+	fov = lerpf(54.0, fov, rise)
+
+
+## The broadcast framing for this frame.
+func _frame() -> void:
 	if is_instance_valid(showcase):
 		var stand := showcase.render_position()
 		fov = 27.0

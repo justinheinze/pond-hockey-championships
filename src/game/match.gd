@@ -15,7 +15,9 @@ enum Phase { DROP, PLAY, GOAL, FINAL, REPLAY }
 
 const SKATER_SCENE := preload("res://scenes/skater.tscn")
 const FEET_PER_METRE := 3.28084
-const MENU := ["4-ON-4 GAME", "NOKOMIS CUP", "FREE SKATE", "SKILLS & CONTROLS", "LOCKER ROOM", "LOCAL PLAY", "QUIT"]
+const MENU := ["4-ON-4 GAME", "NOKOMIS CUP", "FREE SKATE", "SKILLS & CONTROLS", "LOCKER ROOM", "LOCAL PLAY", "POND", "QUIT"]
+## The row of the main menu that picks where to play.
+const POND_ROW := 6
 ## Numbers the computer's skaters wear, in order, skipping any a person has taken.
 const NUMBERS := [7, 12, 23, 9, 14, 19, 4, 27, 16, 88]
 const LEVELS := ["ROOKIE", "PRO", "ALL-STAR"]
@@ -26,6 +28,10 @@ const LEVEL_NOTES := [
 ]
 var _club := 0
 var _rival := 1
+## The pond picked on the main menu. Cup games are played where the cup says.
+var _pond := 0
+## Set by the menus so the next game opens with a look around the pond.
+var _open_wide := false
 var _difficulty := 1
 var _cup: Championship
 var _cup_setup := false
@@ -52,8 +58,11 @@ var _exiting := false
 @export_range(2, 6) var team_size := 4
 ## How good the computer skaters are, 0..1.
 @export_range(0.0, 1.0) var ai_skill := 0.6
+## How long a game's opening shot of the pond lasts. Zero skips it.
+@export var opening_seconds := 3.4
 
 @onready var rink: Rink = $Rink
+@onready var scenery: Scenery = $Scenery
 @onready var puck: Puck = $Puck
 @onready var camera: BroadcastCamera = $Camera
 @onready var hud: Hud = $HUD
@@ -130,14 +139,26 @@ func _ready() -> void:
 			_sim_skill[1] = clampf(float(arg.trim_prefix("--away-skill=")), 0.0, 1.0)
 		elif arg.begins_with("--seed="):
 			seed(int(arg.trim_prefix("--seed=")))
+		elif arg.begins_with("--pond="):
+			_pond = posmod(int(arg.trim_prefix("--pond=")), Pond.COUNT)
 		elif arg.begins_with("--shots="):
 			var recorder := ShotRecorder.new()
 			recorder.folder = arg.trim_prefix("--shots=")
 			add_child(recorder)
-	# Tests, the demo and the simulator always use the stock looks.
+	# Tests, the demo and the simulator always use the stock looks, and go
+	# straight to the face-off.
 	if "--script" in OS.get_cmdline_args() or "--demo" in args or _sim_left > 0.0:
 		locker.path = ""
-	locker.load_file()
+		opening_seconds = 0.0
+	var pond_given := false
+	for arg in args:
+		pond_given = pond_given or arg.begins_with("--pond=")
+	# A pond named on the command line is for this run only and leaves the
+	# saved one alone.
+	if locker.load_file() and not pond_given:
+		_pond = locker.pond
+	if not pond_given:
+		locker.pond = _pond
 	if _sim_left > 0.0:
 		_start(Mode.GAME, false)
 		match_seconds = _sim_left
@@ -149,6 +170,7 @@ func _ready() -> void:
 		pilot.setup(human, puck, rink)
 		add_child(pilot)
 	elif "--game" in args:
+		_open_wide = true
 		_start(Mode.GAME)
 	else:
 		_start(Mode.ATTRACT)
@@ -158,6 +180,7 @@ func _ready() -> void:
 
 func _start(new_mode: Mode, with_player: bool = true) -> void:
 	mode = new_mode
+	_show_pond(_cup.pond() if _cup != null and mode == Mode.GAME else _pond)
 	_all_computer = not with_player or mode == Mode.ATTRACT
 	sound.on_ice = mode not in [Mode.ATTRACT, Mode.LOCKER] and _sim_left < 0
 	_clear()
@@ -221,8 +244,31 @@ func _start(new_mode: Mode, with_player: bool = true) -> void:
 	camera.showcase = _model
 	camera.follow(puck, human)
 	_refresh_hud()
+	if _open_wide and mode == Mode.GAME and opening_seconds > 0.0 and _sim_left < 0.0:
+		# Hold the face-off while the camera takes in the pond.
+		_phase_time += opening_seconds
+		camera.establish(opening_seconds)
+		var where := scenery.pond
+		var billing := "%s    •    %s  vs  %s" % [where.town.to_upper(), home.name, away.name]
+		if _cup != null:
+			billing = "%s    •    %s" % [where.town.to_upper(), Championship.ROUNDS[_cup.stage]]
+		hud.show_banner(where.name, billing, opening_seconds - 0.7, Hud.ICE)
+	elif mode == Mode.FREE_SKATE and not _is_demo:
+		hud.show_toast("%s    •    %s" % [scenery.pond.name, scenery.pond.town.to_upper()])
+	_open_wide = false
 	if mode == Mode.GAME and roster.missing_player() != null:
 		_pause()
+
+
+## Put up a pond's scenery, ice and sounds. The rink itself never changes.
+func _show_pond(which: int) -> void:
+	scenery.show_pond(which)
+	var where := scenery.pond
+	rink.tint_ice(where.ice_deep, where.ice_milky)
+	sound.wind_gain = where.wind
+	sound.crowd_gain = where.crowd
+	sound.distant = where.distant
+	menu.place = where.name
 
 
 func _clear() -> void:
@@ -624,6 +670,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("quit") or event.is_action_pressed("pause_game") or Clubhouse.button(event, JOY_BUTTON_START):
 		_pause()
+	elif phase == Phase.DROP and camera.establishing() and Clubhouse.accept(event):
+		# Skip the opening shot and get to the face-off.
+		camera.hurry(0.5)
+		_phase_time = minf(_phase_time, 1.0)
+		hud.hide_banner()
 	elif phase == Phase.REPLAY and Clubhouse.accept(event):
 		_after_goal()
 	elif training != null and event.is_action_pressed(&"reset_puck"):
@@ -643,7 +694,10 @@ func _title() -> void:
 	if mode != Mode.ATTRACT:
 		_start(Mode.ATTRACT)
 		return
-	menu.show_page(Clubhouse.Page.TITLE, "", MENU, _menu_index)
+	var rows := MENU.duplicate()
+	rows[POND_ROW] = "POND|" + scenery.pond.name
+	menu.show_page(Clubhouse.Page.TITLE, "", rows, _menu_index)
+	_refresh_tip()
 
 
 func _lobby() -> void:
@@ -686,6 +740,16 @@ func _scout(row: int) -> String:
 
 
 func _adjust(row: int, step: int) -> void:
+	if menu.page == Clubhouse.Page.TITLE:
+		if row == POND_ROW:
+			# The pond changes behind the menu while the computer's game plays on.
+			_pond = posmod(_pond + step, Pond.COUNT)
+			locker.pond = _pond
+			locker.save()
+			_show_pond(_pond)
+			_menu_index = row
+			_title()
+		return
 	if menu.page == Clubhouse.Page.GUIDE:
 		_guide(_guide_page + step)
 		return
@@ -813,6 +877,8 @@ func _choose(row: int) -> void:
 				_start(Mode.LOCKER)
 			elif row == 5:
 				_lobby()
+			elif row == POND_ROW:
+				_adjust(row, 1)
 			else:
 				_quit_game()
 		Clubhouse.Page.LOCKER:
@@ -846,6 +912,7 @@ func _choose(row: int) -> void:
 					_cup = Championship.new(_club)
 					_bracket()
 				else:
+					_open_wide = true
 					_start(Mode.GAME)
 		Clubhouse.Page.PAUSE:
 			if row == 2:
@@ -873,6 +940,7 @@ func _choose(row: int) -> void:
 			if _cup.champion >= 0:
 				_title()
 			else:
+				_open_wide = true
 				_start(Mode.GAME)
 
 
@@ -983,6 +1051,10 @@ func _skills_menu(row := 0) -> void:
 
 
 func _refresh_tip() -> void:
+	if menu.page == Clubhouse.Page.TITLE:
+		# Say what the pond is like while its row is highlighted.
+		menu.subtitle = "%s    •    %s" % [scenery.pond.town, scenery.pond.blurb] if menu.index == POND_ROW else ""
+		menu.queue_redraw()
 	if menu.page == Clubhouse.Page.SETUP:
 		menu.scout = _scout(menu.index)
 		menu.queue_redraw()

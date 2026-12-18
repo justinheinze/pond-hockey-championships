@@ -6,6 +6,9 @@ var rounds: Array = []
 var stage := 0
 var champion := -1
 var eliminated := false
+## The pond each round is played on. The cup goes on the road for two rounds
+## and comes home to Lake Nokomis for the final.
+var ponds: Array[int] = []
 var totals := {"games": 0, "wins": 0, "goals": 0, "against": 0, "shots": 0, "passes": 0, "completed": 0, "steals": 0}
 
 
@@ -15,6 +18,12 @@ func _init(player: int) -> void:
 	others.shuffle()
 	others.push_front(player)
 	_seed_round(others)
+	# Which lakes the road games go to follows from the draw, so a bracket
+	# always tours the same way and no extra dice are rolled.
+	var road := [Pond.Id.ISLES, Pond.Id.GULL, Pond.Id.BEMIDJI, Pond.Id.DULUTH, Pond.Id.GUNFLINT]
+	var first: int = others[1] % road.size()
+	var second: int = (first + 1 + others[2] % (road.size() - 1)) % road.size()
+	ponds = [road[first], road[second], Pond.Id.NOKOMIS]
 
 
 func _seed_round(ids: Array) -> void:
@@ -26,6 +35,11 @@ func _seed_round(ids: Array) -> void:
 
 func opponent() -> int:
 	return rounds[stage][0].away
+
+
+## Where the player's next game is.
+func pond() -> int:
+	return ponds[mini(stage, ponds.size() - 1)]
 
 
 func record(home: Team, away: Team, ot: bool) -> void:

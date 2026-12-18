@@ -7,9 +7,10 @@ void vertex() {
 }
 
 void fragment() {
-	float across = smoothstep(0.0, 0.3, UV.x) * (1.0 - smoothstep(0.7, 1.0, UV.x));
+	// Keep the centre of the groove crisp and feather its snowy edges.
+	float across = 1.0 - smoothstep(0.06, 0.5, abs(UV.x - 0.5));
 	ALBEDO = vec3(0.9, 0.95, 1.0);
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.2;
-	ALPHA = COLOR.a * across;
+	ALPHA = COLOR.a * across * 0.8;
 }

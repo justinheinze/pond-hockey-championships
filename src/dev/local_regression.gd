@@ -60,6 +60,8 @@ func run() -> void:
 	await frames(12)
 	await tap(KEY_UP)
 	await tap(KEY_UP)
+	await tap(KEY_UP)
+	check(game.menu.rows[game.menu.index] == "LOCAL PLAY", "title wraps up to local play")
 	await snap("local_title")
 	await tap(KEY_ENTER)
 	await tap(KEY_1)
