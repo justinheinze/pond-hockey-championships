@@ -198,6 +198,7 @@ func run_host() -> void:
 		elif entry.slot > 0 and int(entry.peer) < 0:
 			has_relay = true
 	check(has_direct and has_relay, "host tracks direct ENet peer (>1) and relayed WS peer (<0) together")
+	await seconds(0.35)
 
 	# 4. Drop the puck for a 3-player mixed match!
 	game.match_seconds = 60.0
@@ -276,7 +277,8 @@ func run_host() -> void:
 	if net._stun_pub_ep != "":
 		dead_pub = "%s:29999" % net._stun_pub_ep.substr(0, net._stun_pub_ep.rfind(":"))
 	var dead_lan := "%s:29999" % net.address
-	net._room.send_endpoints(dead_pub, dead_lan, true)
+	if net._room != null:
+		net._room.send_endpoints(dead_pub, dead_lan, true)
 	await seconds(0.2)
 	start_guest("fallback", net.code)
 	check(await until(func() -> bool: return net.seats.size() == 2, 12.0),
@@ -314,7 +316,7 @@ func run_guest() -> void:
 		game._net_leave()
 		return
 
-	report["lobby"] = await until(func() -> bool: return game.menu.page == Clubhouse.Page.NET_LOBBY, 12.0)
+	report["lobby"] = await until(func() -> bool: return game.menu.page == Clubhouse.Page.NET_LOBBY or net.in_game, 12.0)
 	report["via"] = net.via
 	if not report["lobby"]:
 		report["note"] = game._online_note

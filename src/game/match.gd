@@ -302,8 +302,11 @@ func _ready() -> void:
 # -------------------------------------------------------------- starting a session --
 
 func _start(new_mode: Mode, with_player: bool = true) -> void:
+	var prev_mode := mode
 	Skater.sim_rng.seed = 612 if new_mode == Mode.ATTRACT else randi()
 	mode = new_mode
+	if prev_mode != new_mode and not _in_script and not _is_demo and _sim_left < 0.0:
+		hud.transition_dissolve(0.28, 0.78)
 	var where_to := _pond
 	if mode == Mode.GAME and _cup != null:
 		where_to = _cup.pond()
@@ -2788,6 +2791,8 @@ func _net_started(def: Dictionary) -> void:
 	var open := clampf(float(NetState.num(def.get("open"), 0.0)), 0.0, 8.0)
 	if open > 0.0:
 		camera.establish(open)
+	if not _in_script:
+		hud.transition_dissolve(0.30, 0.82)
 
 
 func _net_team(data: Variant) -> Team:

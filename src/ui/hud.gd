@@ -61,6 +61,8 @@ var _letter_bot: ColorRect
 var _replay_bug: PanelContainer
 var _replay_dot: Panel
 var _replay_skip: PanelContainer
+var _curtain: ColorRect
+var _curtain_tween: Tween
 
 # Arcade rules: a heat meter under each side of the scoreboard.
 var _heat_row: HBoxContainer
@@ -93,6 +95,15 @@ func _ready() -> void:
 	_build_goal_card()
 	_build_banner()
 	add_child(menu)
+
+	_curtain = ColorRect.new()
+	_curtain.color = INK
+	_curtain.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_curtain.process_mode = Node.PROCESS_MODE_ALWAYS
+	_curtain.visible = false
+	_curtain.modulate.a = 0.0
+	add_child(_curtain)
 
 
 func _process(_dt: float) -> void:
@@ -334,6 +345,20 @@ func show_play(playing: bool) -> void:
 	_root.visible = playing
 	if not playing:
 		set_replay_chrome(false)
+
+
+## Smooth navy broadcast dissolve curtain when switching between menus, locker and ice.
+func transition_dissolve(duration := 0.28, start_alpha := 0.82) -> void:
+	if _curtain == null:
+		return
+	if _curtain_tween != null:
+		_curtain_tween.kill()
+	_curtain.visible = true
+	_curtain.modulate.a = clampf(start_alpha, 0.0, 1.0)
+	_curtain_tween = create_tween()
+	_curtain_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_curtain_tween.tween_property(_curtain, "modulate:a", 0.0, maxf(duration, 0.05)).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	_curtain_tween.tween_callback(func() -> void: _curtain.visible = false)
 
 
 func replay_hint() -> void:
