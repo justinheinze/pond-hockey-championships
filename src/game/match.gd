@@ -101,6 +101,8 @@ var _scrape_rumble_cd := {}
 var _last_countdown := 11
 var _called_halfway := false
 var _called_one_min := false
+## Not the host: the length of the game the host is running.
+var _net_seconds := 180.0
 var _last_net_banner := ""
 var _default_skill := 0.6
 ## Online play: the connection, and where the Online Play pages are.
@@ -363,6 +365,8 @@ func _start(new_mode: Mode, with_player: bool = true) -> void:
 		training = SkillsRink.new()
 		add_child(training)
 		training.setup(station, human, helper, puck, hud)
+		training.gate_cleared.connect(sound.drill_gate)
+		training.rep_finished.connect(sound.drill_rep)
 		rink.set_goals_armed(true)
 		phase = Phase.PLAY
 	elif mode == Mode.FREE_SKATE:
@@ -646,13 +650,7 @@ func _game_tick(dt: float) -> void:
 				puck.carrier.team.possession += dt
 			if mode != Mode.FREE_SKATE and not overtime:
 				clock -= dt
-				if _broadcast_live():
-					if not _called_halfway and match_seconds >= 120.0 and clock <= match_seconds * 0.5 and clock > 65.0:
-						_called_halfway = true
-						announcer.call_midgame(home.score, away.score)
-					if not _called_one_min and match_seconds >= 90.0 and clock <= 60.0 and clock > 15.0:
-						_called_one_min = true
-						announcer.call_final_minute(home.score, away.score)
+				_clock_calls(match_seconds)
 				if mode == Mode.GAME and _sim_left < 0.0 and clock > 0.0 and clock <= 10.0:
 					var sec := ceili(clock)
 					if sec < _last_countdown:
@@ -691,8 +689,25 @@ func _game_tick(dt: float) -> void:
 		_quit_game()
 
 
+## The booth's halfway and final-minute calls. `length` is how long the game
+## is: this machine's own setting, or the host's in a game it is drawing.
+func _clock_calls(length: float) -> void:
+	if not _broadcast_live():
+		return
+	if not _called_halfway and length >= 120.0 and clock <= length * 0.5 and clock > 65.0:
+		_called_halfway = true
+		announcer.call_midgame(home.score, away.score)
+	if not _called_one_min and length >= 90.0 and clock <= 60.0 and clock > 15.0:
+		_called_one_min = true
+		announcer.call_final_minute(home.score, away.score)
+
+
 func _process(dt: float) -> void:
 	_tick_hitstop()
+	# The host keeps the clock in an online game. Everybody else reads it here,
+	# so they hear the same calls from their own booth.
+	if net.watching() and phase == Phase.PLAY and not overtime:
+		_clock_calls(_net_seconds)
 	sound.voice_ducking = announcer.is_speaking()
 	sound.replay_speed = _replay.current_speed() if phase == Phase.REPLAY and _replay.playing else 1.0
 	if is_instance_valid(_model):
@@ -745,6 +760,7 @@ func _drop_puck() -> void:
 	# A dropped puck never lands dead: it skips off a little way, so neither
 	# centre is handed the draw.
 	puck.velocity = Vector3(Skater.sim_rng.randf_range(-1.6, 1.6), 0.0, Skater.sim_rng.randf_range(-2.2, 2.2))
+	sound.puck_drop(puck.global_position)
 	rink.set_goals_armed(true)
 	for brain in _brains:
 		brain.active = true
@@ -2833,7 +2849,7 @@ func _net_def() -> Dictionary:
 	for player in roster.players:
 		seats.append({"slot": player.slot, "away": player.away})
 	return {"pond": int(scenery.pond.id), "rules": _game_rules(), "teams": teams, "seats": seats,
-		"open": opening_seconds if camera.establishing() else 0.0}
+		"open": opening_seconds if camera.establishing() else 0.0, "seconds": match_seconds}
 
 
 ## Not the host: the host dropped the puck. Put its game on this ice.
@@ -2878,7 +2894,9 @@ func _net_started(def: Dictionary) -> void:
 	away.target_goal = rink.goals[0]
 	away.own_goal = rink.goals[1]
 	overtime = false
-	clock = match_seconds
+	# An older host doesn't say how long its game is. It is then as long as ours.
+	_net_seconds = clampf(float(NetState.num(def.get("seconds"), match_seconds)), 10.0, 3600.0)
+	clock = _net_seconds
 	rink.marks.clear()
 	_net_spawn(home, teams[0])
 	_net_spawn(away, teams[1])

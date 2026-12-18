@@ -73,10 +73,22 @@ func run() -> void:
 	check(absf(h.skills.crossover) > 0.2, "turn starts crossover")
 	key(KEY_S, false)
 	key(KEY_D, false)
+	var rang := [0, 0, 0]
+	var gates_left: int = SkillsRink.PATH.size() - game.training.gate
+	var heard: Array[String] = []
+	var relay_was: Callable = game.sound.relay
+	game.sound.relay = func(key: String, _gain: float, _pitch: float, _at: Vector3) -> void: heard.append(key)
+	game.training.gate_cleared.connect(func(_number: int) -> void: rang[0] += 1)
+	game.training.rep_finished.connect(func(won: bool, record: bool) -> void:
+		rang[1] += int(won)
+		rang[2] += int(record))
 	for pos in SkillsRink.PATH:
 		h.teleport(pos, PI/2)
 		await frames()
 	check(game.training.score == 1 and game.training.best < INF, "six gates complete timed lap")
+	check(rang[0] == gates_left - 1 and rang[1] == 1 and rang[2] == 0 and "chime" in heard,
+		"each gate ticks and the finished lap rings the chime (%d gates, %d laps)" % [rang[0], rang[1]])
+	game.sound.relay = relay_was
 	await tap(KEY_ESCAPE)
 	await tap(KEY_DOWN)
 	await tap(KEY_DOWN)

@@ -230,8 +230,11 @@ func host() -> void:
 	await tap(KEY_ESCAPE)
 	check(not paused and not game.menu.visible, "and resumes")
 
-	# Full time.
+	# Full time, by way of the last minute so the booth's clock call is heard.
 	await seconds(0.5)
+	game.clock = 59.5
+	await seconds(0.8)
+	check(game._called_one_min and not game._called_halfway, "the booth calls the last minute of a 90-second game")
 	game.clock = 0.2
 	check(await until(func() -> bool: return game.menu.page == Clubhouse.Page.RESULTS, 4.0)
 		and game.menu.rows == ["REMATCH", "BACK TO LOBBY"] and not net.in_game, "full time: rematch or lobby")
@@ -260,6 +263,7 @@ func host() -> void:
 	check(float(seen.get("snaps", 0.0)) > 300.0 and float(seen.get("events", 0.0)) > 5.0, "friend: snapshots and events kept coming")
 	check(float(seen.get("worst_step", 9.0)) < 0.5 and seen.get("jumps") == 0.0, "friend: nobody jumped about (worst step %s m)" % seen.get("worst_step"))
 	check(seen.get("score") == 1.0 and seen.get("banner") == true and seen.get("replay") == true, "friend: saw the goal, the banner and the replay")
+	check(seen.get("one_min") == true and seen.get("halfway") == false, "friend: heard the last-minute call from their own booth, and no halfway call")
 	check(seen.get("bursts") == true and seen.get("heat") == true, "friend: saw the fireworks and the heat meters")
 	check(seen.get("paused") == true, "friend: was told the host paused")
 	check(seen.get("held_done") == true and float(seen.get("held_moved", 9.0)) < 0.02, "friend: and could not skate off while it was (%s m)" % seen.get("held_moved"))
@@ -420,6 +424,8 @@ func guest() -> void:
 					await tap(KEY_ENTER)
 		if game.menu.page == Clubhouse.Page.RESULTS and not report.has("results"):
 			report["results"] = game.menu.heading
+			report["one_min"] = game._called_one_min
+			report["halfway"] = game._called_halfway
 			report["final"] = game.home.score
 			report["rows"] = "/".join(game.menu.rows)
 			report["snaps"] = net.stats.snaps

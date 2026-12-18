@@ -4,6 +4,7 @@ Never overwrites existing curated Foley WAVs; only writes the 6 new broadcast cu
   - organ_sting_1.wav, organ_sting_2.wav: Hammond-style D-minor/F-major goal stings
   - countdown.wav: crisp broadcast final-10-seconds clock pip
   - buzzer.wav: warm outdoor tournament period/final air-horn buzzer
+  - chime.wav: two-note bell for a completed Skills & Drills rep
 """
 from array import array
 from math import exp, pi, sin, tau, tanh
@@ -168,6 +169,27 @@ def build_buzzer() -> None:
     write_wav("buzzer", out)
 
 
+def build_chime() -> None:
+    """Crisp two-note bell for a finished drill rep: A5 then D6, in the organ's key."""
+    dur = 0.8
+    n = int(RATE * dur)
+    out = [0.0] * n
+    # Bell partials: (multiple of the note, level, decay per second)
+    partials = [(1.0, 1.0, 7.5), (2.0, 0.42, 11.0), (2.76, 0.16, 16.0), (4.07, 0.08, 24.0)]
+    for start, hz, level in [(0.0, 880.0, 0.82), (0.105, 1174.66, 1.0)]:
+        i0 = int(start * RATE)
+        for k in range(n - i0):
+            t = k / RATE
+            att = min(1.0, t * 900.0)
+            s = 0.0
+            for mult, amp, decay in partials:
+                s += amp * sin(tau * hz * mult * t) * exp(-t * decay)
+            # The mallet's tick on the strike
+            s += 0.18 * sin(tau * hz * 5.4 * t) * exp(-t * 180.0)
+            out[i0 + k] += s * att * level
+    write_wav("chime", out)
+
+
 if __name__ == "__main__":
     build_gasp("gasp_1", 701, 1.00)
     build_gasp("gasp_2", 702, 1.07)
@@ -189,3 +211,4 @@ if __name__ == "__main__":
     ])
     build_countdown()
     build_buzzer()
+    build_chime()

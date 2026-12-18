@@ -329,5 +329,22 @@ func run() -> void:
 	await frames(6)
 	check(game._last_countdown == 5, "final-10s clock fires reactive countdown ticks once per second")
 
+	# The puck is heard landing at a face-off, and a finished drill rep rings.
+	var heard: Array[String] = []
+	var relay_was := sound.relay
+	sound.relay = func(key: String, _gain: float, _pitch: float, _at: Vector3) -> void: heard.append(key)
+	game._start(game.Mode.GAME)
+	await frames(8)
+	heard.clear()
+	game._drop_puck()
+	check(heard == ["bounce"], "the puck landing on the dot at a face-off is heard")
+	check(PondAudio.FX.has("chime") and "chime" in PondAudio.TUNED_FX, "the drill chime is registered and plays in tune")
+	heard.clear()
+	sound.drill_rep(false)
+	var quiet := heard.is_empty()
+	sound.drill_rep(true)
+	check(quiet and heard == ["chime"], "a rep that counted rings the chime and a miss does not")
+	sound.relay = relay_was
+
 	print("AUDIO REGRESSION failures=", failed)
 	quit(1 if failed else 0)

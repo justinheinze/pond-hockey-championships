@@ -12,6 +12,11 @@ const PATH := [Vector3(-12, 0, -2), Vector3(-7, 0, 2), Vector3(-2, 0, -2),
 const GOLD := Color("ffbe31")
 const TEAL := Color("12edbf")
 const NAVY := Color("103856")
+## A gate cleared in the Edge Course or Stickhandling, counting from 1. The
+## last gate ends the rep and is not announced here.
+signal gate_cleared(number: int)
+## A rep ended. `record` is a lap that beat this session's best.
+signal rep_finished(won: bool, record: bool)
 var drill: Drill
 var runner: Skater
 var partner: Skater
@@ -104,9 +109,10 @@ func _update_score() -> void:
 	hud.set_station(NAMES[drill], value)
 
 
-func _finish(won: bool, message: String) -> void:
+func _finish(won: bool, message: String, record := false) -> void:
 	if _retry >= 0:
 		return
+	rep_finished.emit(won, record)
 	attempts += 1
 	if won:
 		score += 1
@@ -169,8 +175,11 @@ func advance(dt: float) -> void:
 					gate += 1
 					_light_gate()
 					if gate == PATH.size():
+						var record := best < INF and elapsed < best
 						best = minf(best, elapsed)
-						_finish(true, "LAP COMPLETE   •   %.2f SEC" % elapsed)
+						_finish(true, "LAP COMPLETE   •   %.2f SEC" % elapsed, record)
+					else:
+						gate_cleared.emit(gate)
 			_update_score()
 		Drill.PASSING:
 			if _sent or puck.state == Puck.State.FREE:

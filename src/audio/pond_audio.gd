@@ -102,6 +102,7 @@ const FX := {
 	"horn": [preload("res://audio/horn.wav")],
 	"buzzer": [preload("res://audio/buzzer.wav")],
 	"countdown": [preload("res://audio/countdown.wav")],
+	"chime": [preload("res://audio/chime.wav")],
 	"tick": [preload("res://audio/tick.wav")],
 	"power": [preload("res://audio/power.wav")],
 	"cannon": [preload("res://audio/cannon.wav")],
@@ -114,7 +115,9 @@ const ALIASES := {
 
 const AMBIENT_FX := ["ice", "ship"]
 const MUSIC_FX := ["organ_sting"]
-const MASTER_FX := ["tick", "organ_sting", "countdown", "buzzer"]
+const MASTER_FX := ["tick", "organ_sting", "countdown", "buzzer", "chime"]
+## Played at the pitch asked for, with none of the usual small variation.
+const TUNED_FX := ["chime"]
 const ICE_BUS := &"Ice"
 const FILTER_OPEN_HZ := 20500.0
 const FILTER_PAUSE_HZ := 950.0
@@ -392,7 +395,7 @@ func _play(key: String, gain: float, pitch: float, at: Vector3) -> void:
 	if final_gain <= 0.001:
 		return
 	var stream := _pick(key)
-	var final_pitch := pitch * _rng.randf_range(0.95, 1.05)
+	var final_pitch := pitch if key in TUNED_FX else pitch * _rng.randf_range(0.95, 1.05)
 	if at != Vector3.INF and not _spatial.is_empty():
 		var p3 := _spatial.pop_front() as AudioStreamPlayer3D
 		_spatial.append(p3)
@@ -466,6 +469,22 @@ func catch_puck(speed: float, was_pass: bool, at := Vector3.INF) -> void:
 
 func puck_bounce(speed: float, at := Vector3.INF) -> void:
 	hit("bounce", clampf(speed / 13.0, 0.18, 0.50), _rng.randf_range(0.92, 1.12), at, 55)
+
+
+## The puck landing on the dot at a face-off.
+func puck_drop(at := Vector3.INF) -> void:
+	hit("bounce", 0.44, 0.86, at)
+
+
+## Skills & Drills: through a gate.
+func drill_gate(_number := 0) -> void:
+	hit("tick", 0.2, 1.3)
+
+
+## Skills & Drills: a rep that counted, a tone higher for a lap record.
+func drill_rep(won: bool, record := false) -> void:
+	if won:
+		hit("chime", 0.3, 1.122 if record else 1.0)
 
 
 func stick_clack(strength := 0.46, at := Vector3.INF) -> void:

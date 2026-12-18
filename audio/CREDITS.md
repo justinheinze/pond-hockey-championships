@@ -27,3 +27,4 @@ All outdoor pond hockey Foley, ice, snow, wood, skate, crowd, wind, and horn rec
 ## Original Synthesized Cues
 
 - `organ.wav` (title/menu rink organ groove), `tick.wav` (menu navigation click), `power.wav` (Arcade special chime), and the rocket-whoosh tail of `cannon.wav` are original project audio from `audio/build_audio.py`.
+- `gasp_1.wav`, `gasp_2.wav` (crowd near-miss gasps), `organ_sting_1.wav`, `organ_sting_2.wav` (goal organ stings), `countdown.wav` (final-ten-seconds pip), `buzzer.wav` (end-of-game horn) and `chime.wav` (Skills & Drills rep chime) are original project audio from `audio/build_broadcast_audio.py`.
