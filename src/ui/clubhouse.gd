@@ -27,6 +27,8 @@ var scout := ""
 var home: Team
 var away: Team
 var cup: Championship
+## The pond the game is on, for the line at the top of each page.
+var place := "LAKE NOKOMIS"
 var font := SystemFont.new()
 var display := SystemFont.new()
 
@@ -149,21 +151,23 @@ func _draw() -> void:
 		var w := 820.0 if page == Page.TITLE else 910.0
 		_box(x, 128, w, 820, Color(INK, 0.95))
 		_box(x, 128, w, 8, GOLD)
-		_text("MINNESOTA    /    LAKE NOKOMIS", x + 60, 208, 25, TEAL)
+		_text("MINNESOTA    /    " + place, x + 60, 208, 25, TEAL)
 		if page == Page.TITLE:
-			_text("POND HOCKEY", x + 55, 355, 126, ICE, 0, true)
-			_text("CHAMPIONSHIPS", x + 57, 452, 93, GOLD, 0, true)
+			_text("POND HOCKEY", x + 55, 345, 126, ICE, 0, true)
+			_text("CHAMPIONSHIPS", x + 57, 438, 93, GOLD, 0, true)
 		else:
 			_text(heading, x + 55, 328, 84, ICE, 0, true)
 			_text(subtitle, x + 60, 388, 28, BLUE)
-		var top := 474 if page == Page.TITLE else 426
+		var top := 462 if page == Page.TITLE else 426
 		for i in rows.size():
-			_option(rows[i], x + 56, top + i * (59 if page == Page.TITLE else 77), w - 112, i == index)
+			_option(rows[i], x + 56, top + i * (54 if page == Page.TITLE else 77), w - 112, i == index)
 		if page == Page.SETUP and scout != "":
 			var lines := scout.split("|")
 			_text(lines[0], x + 60, 824, 22, TEAL)
 			_text(lines[1], x + 60, 853, 22, BLUE)
 		var guide := "↑ ↓   Choose       Enter / A   Select       Esc   Quit"
+		if page == Page.TITLE and subtitle != "":
+			guide = subtitle
 		if page in [Page.SETUP, Page.SKILLS]:
 			guide = "← →   Change       Enter / A   Select       Esc / B   Back"
 		elif page == Page.PAUSE:
@@ -174,15 +178,18 @@ func _draw() -> void:
 					_text("1     Use WASD instead", x + 60, 613, 28, TEAL)
 				if roster.find_device(LocalPlayer.ARROWS) == null:
 					_text("2     Use arrow keys instead", x + 60, 673, 28, TEAL)
-		_text(guide, x + 60, 916 if page == Page.TITLE else 895, 24, BLUE)
+		_text(guide, x + 60, 916 if page == Page.TITLE else 895, 22 if page == Page.TITLE and subtitle != "" else 24, BLUE)
 
 
 func _option(value: String, x: float, y: float, w: float, active: bool) -> void:
 	var pieces := value.split("|")
-	_box(x, y, w, 52 if page == Page.TITLE else 68, GOLD if active else Color("19384b"))
-	_text(pieces[0], x + 28, y + (37 if page == Page.TITLE else 46), 30 if page == Page.TITLE else 32, INK if active else ICE)
+	_box(x, y, w, 48 if page == Page.TITLE else 68, GOLD if active else Color("19384b"))
+	_text(pieces[0], x + 28, y + (35 if page == Page.TITLE else 46), 30 if page == Page.TITLE else 32, INK if active else ICE)
 	if pieces.size() > 1:
-		_text("‹   " + pieces[1] + "   ›", x + w - 390, y + 46, 30, INK if active else TEAL, 380)
+		if page == Page.TITLE:
+			_text("‹   " + pieces[1] + "   ›", x + w - 400, y + 34, 26, INK if active else TEAL, 390)
+		else:
+			_text("‹   " + pieces[1] + "   ›", x + w - 390, y + 46, 30, INK if active else TEAL, 380)
 
 
 ## A tall panel down the right side, with a compact row for every setting.
@@ -231,7 +238,9 @@ func _draw_bracket() -> void:
 	_text(heading, 770, 191, 40, GOLD, 960)
 	for r in 3:
 		var x := 160 + 416 * r
-		_text(Championship.ROUNDS[r], x, 294, 23, TEAL)
+		_text(Championship.ROUNDS[r], x, 284, 23, TEAL)
+		# Where the player's game in this round is played.
+		_text(Pond.title(cup.ponds[r]), x, 310, 19, GOLD if r == cup.stage and cup.champion < 0 else BLUE)
 		var stride := 134 * (1 << r)
 		for i in (4 >> r):
 			var y := 324 + (stride - 134) / 2 + i * stride
@@ -372,7 +381,7 @@ func _draw_lobby() -> void:
 func _draw_guide() -> void:
 	_box(220, 76, 1480, 928, INK)
 	_box(220, 76, 1480, 8, GOLD)
-	_text("LAKE NOKOMIS    /    FIELD GUIDE", 280, 158, 26, TEAL)
+	_text(place + "    /    FIELD GUIDE", 280, 158, 26, TEAL)
 	_text(subtitle, 1040, 158, 26, BLUE, 580)
 	_text(heading, 278, 261, 76, ICE, 0, true)
 	for i in rows.size():

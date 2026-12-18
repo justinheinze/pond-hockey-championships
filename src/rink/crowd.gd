@@ -2,6 +2,14 @@ extends MultiMeshInstance3D
 ## The bundled-up spectators share a single rounded mesh, including their
 ## scarves and mittens. Pose and colour each piece once when the pond loads.
 
+## Where each knot of people stands along the bank, and how many are in it.
+## Set these before the crowd is added to the scene.
+var clusters: Array = [-19, -9, -4, 5, 10, 19]
+var per_cluster := 5
+var near_z := -14.35
+var far_z := -15.3
+var ground := 0.1
+
 var _pieces: Array[Transform3D] = []
 var _colors: Array[Color] = []
 
@@ -11,9 +19,9 @@ func _ready() -> void:
 	rng.seed = 612
 	var coats := [Color("14243b"), Color("a72334"), Color("eaaa27"), Color("eedbc1"),
 		Color("16695f"), Color("396a97")]
-	for cluster in [-19, -9, -4, 5, 10, 19]:
-		for i in 5:
-			var at := Vector3(cluster + (i - 2) * 0.85, 0.1, rng.randf_range(-15.3, -14.35))
+	for cluster: float in clusters:
+		for i in per_cluster:
+			var at := Vector3(cluster + (i - 2) * 0.85, ground, rng.randf_range(far_z, near_z))
 			var turn := -at.x * 0.023 + rng.randf_range(-0.35, 0.35)
 			var size := rng.randf_range(0.78, 1.08)
 			var pose := Transform3D(Basis(Vector3.UP, turn).scaled(Vector3.ONE * size), at)

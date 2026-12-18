@@ -1,6 +1,6 @@
 # Pond Hockey Championships
 
-Arcade 4-on-4 on a frozen Minneapolis lake. Play solo or share the screen with up to three friends. Home attacks right and Away attacks left.
+Arcade 4-on-4 on six frozen Minnesota lakes, from a Minneapolis park to the Gunflint Trail. Play solo or share the screen with up to three friends. Home attacks right and Away attacks left.
 
 ## Play on Mac
 
@@ -13,11 +13,29 @@ You can also import `project.godot` in Godot and press Play, or run `godot --pat
 Use the arrow keys or D-pad to navigate. Change a setting with left or right. Press Enter or A on **Drop the Puck** or **Draw Bracket**. Escape or B goes back. Escape on the title screen exits the game.
 
 - **4-on-4 Game** lets you pick two of eight teams and choose Rookie, Pro or All-Star. Each game lasts three minutes of live play. Ties go to sudden death. Your computer teammates stay at the default skill level. The bottom of the setup screen describes the highlighted club's style, or what the highlighted difficulty changes.
-- **Nokomis Cup** draws an eight-team knockout bracket. Win a quarterfinal, semifinal and final to claim the trophy. The bracket screen names your next opponent's style. You play your own games. Other ponds use randomized scorelines, including overtime tiebreakers. After a loss, the remaining games resolve and you can see who won. The run stays in memory until you return to the title or exit.
+- **Nokomis Cup** draws an eight-team knockout bracket. Win a quarterfinal, semifinal and final to claim the trophy. The cup travels: the quarterfinal and semifinal are on two of the other lakes and the final is always on Lake Nokomis. The bracket screen names each round's pond and your next opponent's style. You play your own games. The other games in the bracket use randomized scorelines, including overtime tiebreakers. After a loss, the remaining games resolve and you can see who won. The run stays in memory until you return to the title or exit.
 - **Free Skate** gives you one skater, a puck, two goals and unlimited time. Either goal counts.
 - **Skills & Controls** opens five practice drills, six starting roles, two controller layouts and a four-page field guide. Left and right change a setting immediately. Back returns to the title with your choices active for this session.
 - **Locker Room** is where you pick your skater's number, hat, hair, gloves, stick and the rest. See [Locker Room](#locker-room).
 - **Local Play** lets two to four people play together or against each other. Computer skaters fill the open spots.
+- **Pond** picks the lake. Left, right, Enter or A steps through the six, and the scenery changes behind the menu as you go. See [The six ponds](#the-six-ponds).
+
+A game from the menus opens with a few seconds of the camera taking in the pond before the face-off. Press Enter or A to cut it short. Restarts and rematches go straight to the puck drop.
+
+## The six ponds
+
+Every pond has the same rink, ice and rules, so the hockey plays the same everywhere. What changes is the place, the light, the weather and what you hear.
+
+| Pond | Where | What it is like |
+|---|---|---|
+| Lake Nokomis | Minneapolis | Golden hour at the pond hockey festival: tents, fire pits, the warming house and light flurries. |
+| Lake of the Isles | Minneapolis | A night game under floodlights, with candles in ice along the boards, houses on the shore and the skyline behind the trees. |
+| Gull Lake | Brainerd | A clear, bright noon in the middle of an ice fishing village: fish houses, trucks, sleds and a bait shop. The lake ice booms now and then. |
+| Lake Bemidji | Bemidji | Heavy snow among the birches, with Paul Bunyan and Babe the Blue Ox watching from the bank. |
+| Duluth Harbor | Duluth | Dawn on Lake Superior beside the pier: the Aerial Lift Bridge, the lighthouse, sea smoke off open water, and a laker that sounds its horn. |
+| Gunflint Lake | Gunflint Trail | Black ice in the wilderness at night, lit by the moon, lanterns and the northern lights. A small crowd, so it is quiet. |
+
+The pond you pick is used for 4-on-4, Free Skate, Skills, the Locker Room and Local Play, and is remembered between sessions. Cup games are played where the bracket says, and the menu returns to your pond afterwards.
 
 ## Locker Room
 
@@ -45,7 +63,7 @@ Your skater stands at centre ice and turns slowly while you change things. Up an
 
 Each club wears one of four jersey designs (classic, yoke, hoops, clean) in its own colours, with its initial on the chest. Computer skaters get a look of their own that stays the same from game to game, so you can learn who is who.
 
-Looks are kept in a small text file, `locker.cfg`, in the game's user folder (on a Mac: `~/Library/Application Support/Godot/app_userdata/Pond Hockey Championships/`). Delete it to start over.
+Looks, and the pond you picked, are kept in a small text file, `locker.cfg`, in the game's user folder (on a Mac: `~/Library/Application Support/Godot/app_userdata/Pond Hockey Championships/`). Delete it to start over.
 
 ## Local Play
 
@@ -98,7 +116,7 @@ Aim a pass with your movement direction or release the stick for an automatic ta
 
 ## Skills & Controls
 
-Select **Start Drill** to practice on Lake Nokomis. **R** or **Back** resets the current attempt. Pause with **Esc** or **Start** for **Change Drill** or **Field Guide**. The guide is also in the regular pause menu. Use left and right to turn pages.
+Select **Start Drill** to practice on the pond you picked. **R** or **Back** resets the current attempt. Pause with **Esc** or **Start** for **Change Drill** or **Field Guide**. The guide is also in the regular pause menu. Use left and right to turn pages.
 
 | Drill | Goal |
 |---|---|
@@ -211,6 +229,8 @@ Everything that shapes the game is a number you can change in the Godot Inspecto
 
 Team names and colours are in `src/game/team.gd`.
 
+**Ponds**: `src/rink/pond.gd` has each pond's sky, sun or moon, floodlights, fog, snowfall, ice colour and sounds as plain values, with the stock ones at the top of the file. What stands on the bank is in `src/rink/scenery.gd`, one `_dress_...()` function per pond, built from the props in `src/rink/landmarks.gd`. To add a pond, add it to `Pond.Id` and `COUNT`, give it values in `Pond.named()`, write its `_dress_...()` function and add it to the list in `Scenery.show_pond()`. The camera in a game sees only the far bank, out to about 30 metres behind the boards and 5 metres up, so put what matters there. Anything further back shows in the opening shot, replays and the Locker Room. At night, set `light_specular` to 0 on any light that faces the camera, or the ice mirrors it as a white blob.
+
 **Club styles**: `src/ai/team_style.gd` has one line of seven dials (0 to 1) and a four-skater lineup per club: forecheck, passing, shooting, tempo, physical, flair and caution. Each dial is described at the top of the file. After a change, play the clubs against each other with the `--sim` command under Testing tools to see what it did.
 
 ## The skater model
@@ -257,25 +277,29 @@ src/skater/      skater.gd (movement, shooting, passing, poke checks)
 src/ai/          team_brain.gd (computer-controlled skaters), team_style.gd (how each club plays)
 src/puck/        puck.gd
 src/rink/        rink.gd, goal.gd, ice_marks.gd (skate cuts), crowd.gd (spectators)
-                 scenery.gd (sky, trees, warming house, snowfall)
+                 pond.gd (the six ponds: light, weather, ice and sound for each)
+                 scenery.gd (builds a pond: sky, lights, trees, snowfall and what is on the bank)
+                 landmarks.gd (cabins, fish houses, the lift bridge, Paul and Babe and the other props)
+                 kit.gd (small helpers for building props out of boxes and cylinders)
 src/camera/      broadcast_camera.gd
 src/ui/          hud.gd (scoreboard and banners), clubhouse.gd (menus and bracket), field_guide.gd
 src/audio/       pond_audio.gd (music, ambience and effects)
 src/dev/         demo_pilot.gd, shot_recorder.gd, regression.gd, local_regression.gd, skills_regression.gd,
-                 ai_regression.gd, locker_regression.gd
-shaders/         ice, skate marks, shadows under the blades, rings on the ice
+                 ai_regression.gd, locker_regression.gd, pond_regression.gd
+shaders/         ice, skate marks, shadows under the blades, rings on the ice,
+                 lit windows on the skyline, the northern lights
 art/blender/     skater.blend and the scripts that build and export it
 art/models/      skater.glb (what the game loads)
 audio/           original WAVs and build_audio.py
 ```
 
-The rink, goals, spectators, tents and fires are built in Godot. Rebuild the synthesized audio with `python3 audio/build_audio.py`. The loop settings live in the WAV import files.
+The rink, goals, spectators and everything on the banks of the six ponds are built in Godot. Rebuild the synthesized audio with `python3 audio/build_audio.py`. The loop settings live in the WAV import files.
 
 Large binary files (`.blend`, `.glb`, `.png`, audio and others listed in `.gitattributes`) are stored with Git LFS.
 
 ## Testing tools
 
-Import once after a fresh checkout. The regression suites drive keyboard and simulated gamepad input, exercise the buzzer, replays and pause, and use controlled scores to test the bracket. The local suite also checks joining, switching, camera framing, controller replacement and co-op rounds. The skills suite covers the drills, puck physics, controls, roles, give-and-go and defense. The AI suite sets up situations and checks what the computer does: team shape, late-game plans, pass selection, shot blocks and skating around the goal. A nonzero exit or missing `REGRESSION failures=0` indicates failure.
+Import once after a fresh checkout. The regression suites drive keyboard and simulated gamepad input, exercise the buzzer, replays and pause, and use controlled scores to test the bracket. The local suite also checks joining, switching, camera framing, controller replacement and co-op rounds. The skills suite covers the drills, puck physics, controls, roles, give-and-go and defense. The AI suite sets up situations and checks what the computer does: team shape, late-game plans, pass selection, shot blocks and skating around the goal. The pond suite builds all six ponds and checks the menu row, the saved choice, the opening shot and where each cup round is played. A nonzero exit or missing `REGRESSION failures=0` indicates failure.
 
 ```
 godot --headless --path . --import
@@ -284,9 +308,10 @@ godot --headless --fixed-fps 60 --path . --script src/dev/local_regression.gd --
 godot --headless --fixed-fps 60 --path . --script src/dev/skills_regression.gd --quit-after 2800
 godot --headless --fixed-fps 60 --path . --script src/dev/ai_regression.gd --quit-after 9000
 godot --headless --fixed-fps 60 --path . --script src/dev/locker_regression.gd --quit-after 8000
+godot --headless --fixed-fps 60 --path . --script src/dev/pond_regression.gd --quit-after 9000
 ```
 
-The suites, the demo and the simulator always use the stock looks, so they never read or change your saved locker.
+The suites, the demo and the simulator always use the stock looks and start on Lake Nokomis, so they never read or change your saved locker.
 
 Other useful commands follow.
 
@@ -307,6 +332,10 @@ godot --headless --fixed-fps 60 --path . -- --demo
 
 # Skip the menu and go straight into a 4-on-4 game.
 godot --path . -- --game
+
+# Start on a pond without changing the saved one: 0 Nokomis, 1 Isles, 2 Gull,
+# 3 Bemidji, 4 Duluth, 5 Gunflint. Works with --game, --demo and --sim too.
+godot --path . -- --game --pond=4
 ```
 
 Add `--shots=/some/folder` to any windowed run to save a screenshot every second, and `--closeup` with `--demo` to put the camera beside the skater for a look at the model.

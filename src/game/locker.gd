@@ -11,6 +11,8 @@ const DEFAULT_PATH := "user://locker.cfg"
 ## the tests, the demo and the simulator use so they never depend on a save.
 var path := DEFAULT_PATH
 var looks: Array[SkaterLook] = []
+## The pond picked on the main menu, kept alongside the looks.
+var pond := 0
 
 
 func _init() -> void:
@@ -44,6 +46,7 @@ func load_file() -> bool:
 	var file := ConfigFile.new()
 	if file.load(path) != OK:
 		return false
+	pond = posmod(int(file.get_value("game", "pond", 0)), Pond.COUNT)
 	for slot in SLOTS:
 		var section := "player%d" % (slot + 1)
 		if not file.has_section(section):
@@ -59,6 +62,7 @@ func save() -> bool:
 	if path == "":
 		return false
 	var file := ConfigFile.new()
+	file.set_value("game", "pond", pond)
 	for slot in SLOTS:
 		var data := looks[slot].to_dict()
 		for key: String in data:

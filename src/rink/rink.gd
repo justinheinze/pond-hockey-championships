@@ -17,6 +17,7 @@ signal goal_scored(goal: Goal)
 
 var goals: Array[Goal] = []
 var marks: IceMarks
+var _ice: ShaderMaterial
 
 
 func _ready() -> void:
@@ -39,8 +40,13 @@ func set_goals_armed(armed: bool) -> void:
 		goal.armed = armed
 
 
+static var _snow: StandardMaterial3D
+
+
 ## Shared snow material so the banks, the pond and the shore all match.
 static func make_snow_material() -> StandardMaterial3D:
+	if _snow != null:
+		return _snow
 	var drift := FastNoiseLite.new()
 	drift.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	drift.frequency = 0.02
@@ -57,7 +63,14 @@ static func make_snow_material() -> StandardMaterial3D:
 	mat.uv1_triplanar = true
 	mat.uv1_world_triplanar = true
 	mat.uv1_scale = Vector3.ONE * 0.12
+	_snow = mat
 	return mat
+
+
+## Each pond has its own ice: clear and dark, or milky under blown snow.
+func tint_ice(deep: Color, milky: Color) -> void:
+	_ice.set_shader_parameter(&"deep_color", deep)
+	_ice.set_shader_parameter(&"milky_color", milky)
 
 
 func _build_ice() -> void:
@@ -84,6 +97,7 @@ func _build_ice() -> void:
 	mat.set_shader_parameter(&"rink_half", half_extents())
 	mat.set_shader_parameter(&"cloud_noise", cloud_tex)
 	mat.set_shader_parameter(&"crack_noise", crack_tex)
+	_ice = mat
 
 	var sheet := PlaneMesh.new()
 	sheet.size = Vector2(length, width)

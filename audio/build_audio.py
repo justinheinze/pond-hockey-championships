@@ -88,3 +88,30 @@ for i in range(64):
         sample += rng.uniform(-1, 1) * (0.29 * exp(-t * 24) if i % 4 == 2 else 0.08 * exp(-t * 90))
         song[(i * step + j) % len(song)] += sample
 render("organ", song)
+
+# Lake ice "singing" as it shifts: falling chirps over a low boom, with echoes.
+ice = [0.0] * round(RATE * 2.6)
+for start, gain, high in [(0.0, 1.0, 2600), (0.09, 0.5, 1900), (0.33, 0.3, 2300), (0.62, 0.16, 2000), (0.98, 0.08, 2400)]:
+    phase = 0.0
+    for i in range(round(RATE * 1.5)):
+        t = i / RATE
+        phase += tau * (230 + (high - 230) * exp(-t * 15)) / RATE
+        j = round(start * RATE) + i
+        if j < len(ice):
+            ice[j] += gain * sin(phase) * min(t * 500, 1) * exp(-t * 5.2)
+for i in range(round(RATE * 1.2)):
+    t = i / RATE
+    ice[i] += 0.7 * sin(tau * (52 + 34 * exp(-t * 18)) * t) * exp(-t * 5)
+render("ice", ice)
+
+# A freighter's horn from far out on the lake: one long, soft blast and its echo.
+ship = [0.0] * round(RATE * 4.6)
+for start, gain in [(0.0, 1.0), (1.15, 0.2)]:
+    for i in range(round(RATE * 3.2)):
+        t = i / RATE
+        swell = min(1, t * 2.6) * min(1, max(0.0, 2.9 - t) * 2.2)
+        tone = sum(sin(tau * f * t + 0.6 * sin(tau * 0.7 * t)) / (1 + k * 1.4) for k, f in enumerate((92.5, 138.6, 185, 277.2, 370)))
+        j = round(start * RATE) + i
+        if j < len(ship):
+            ship[j] += gain * tanh(tone * 0.6) * swell
+render("ship", ship)
