@@ -314,5 +314,51 @@ func run() -> void:
 	var rest_offset := Vector2(game.camera.h_offset, game.camera.v_offset).length()
 	check(peak_offset > 0.015 and rest_offset < 0.005, "camera punch produces crisp directional recoil and settles to rest")
 
+	# ------------------------------------ Pass 2 diegetic readability --
+	game._start(game.Mode.GAME)
+	await frames(8)
+	game._drop_puck()
+	for b in game._brains:
+		b.stand_down()
+	await frames(2)
+	var h: Skater = game.human
+	var mate: Skater = game.home.skaters[1] if game.home.skaters[0] == h else game.home.skaters[0]
+	var hv: SkaterVisual = h.get_node("Visual") as SkaterVisual
+	var mv: SkaterVisual = mate.get_node("Visual") as SkaterVisual
+	var puck: Puck = game.puck
+	h.teleport(Vector3(-2.0, 0.0, 0.0), PI * 0.5)
+	mate.teleport(Vector3(4.0, 0.0, 0.2), PI * 0.5)
+	for s in game.home.skaters:
+		if s != h and s != mate:
+			s.teleport(Vector3(-12.0, 0.0, -7.0), PI * 0.5)
+	puck.place(h.get_blade_position())
+	puck.attach(h)
+	await frames(3)
+	var m_mat := mv._ring.material_override as ShaderMaterial
+	check(mv._ring.visible and int(m_mat.get_shader_parameter(&"mode")) == 3,
+		"WYSIWYG pass target shows segmented floor lock brackets on intended teammate")
+	# Charging a shot switches player ring to mode 2 (shot charge) and lights tapered sightline.
+	h.begin_charge()
+	await frames(16)
+	var h_mat := hv._ring.material_override as ShaderMaterial
+	check(hv._ring.visible and int(h_mat.get_shader_parameter(&"mode")) == 2
+		and float(h_mat.get_shader_parameter(&"meter")) > 0.2 and hv._aim_line.visible,
+		"charging a shot switches player ring to shot-charge arc and shows tapered sightline")
+	h.cancel_charge()
+	# Airborne puck shows grounded contact shadow and continuous tapered ribbon trail.
+	puck.shoot(Vector3(24.0, 4.2, 0.0), h, false)
+	await frames(6)
+	check(puck._shadow.visible and is_equal_approx(puck._shadow.global_position.y, 0.012)
+		and puck._shadow.scale.x > 1.15,
+		"airborne puck projects grounded contact shadow that softens and scales with height")
+	check(puck._trail_node.visible and puck._trail_mesh.get_surface_count() == 1,
+		"fast shot renders a continuous tapered ribbon trail")
+	# Buried puck switches halo into snowbank beacon mode 4.
+	puck.place(Vector3(25.0, Puck.REST_Y, 0.0))
+	await frames(3)
+	var p_mat := puck._halo.material_override as ShaderMaterial
+	check(puck.state == Puck.State.BURIED and puck._halo.visible and int(p_mat.get_shader_parameter(&"mode")) == 4,
+		"buried puck activates pulsing snowbank beacon ring")
+
 	print("ANIMATION REGRESSION failures=", failed)
 	quit(1 if failed else 0)

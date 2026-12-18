@@ -52,6 +52,7 @@ var _prev_pos := Vector3.ZERO
 var render_offset := Vector3.ZERO
 var _mesh: MeshInstance3D
 var _halo: MeshInstance3D
+var _shadow: MeshInstance3D
 var _sink := 0.0
 var _reserve_time := 0.0
 
@@ -90,8 +91,58 @@ func _process(dt: float) -> void:
 	var p := render_position()
 	_update_trail(p)
 	_mesh.global_position = p - Vector3(0.0, _sink * 0.06, 0.0)
-	_halo.global_position = Vector3(p.x, 0.0, p.z)
-	_halo.visible = state != State.BURIED and state != State.HELD
+	_update_ground_cues(p)
+
+
+func _update_ground_cues(p: Vector3) -> void:
+	var height := maxf(0.0, p.y - REST_Y)
+	_shadow.visible = state != State.BURIED
+	if _shadow.visible:
+		_shadow.global_position = Vector3(p.x, 0.012, p.z)
+		var sc := 1.0 + height * 0.58
+		_shadow.scale = Vector3(sc, 1.0, sc)
+		var smat := _shadow.material_override as ShaderMaterial
+		smat.set_shader_parameter(&"opacity", clampf(0.48 - height * 0.10, 0.16, 0.48))
+		smat.set_shader_parameter(&"softness", clampf(0.28 + height * 0.22, 0.28, 0.72))
+	var hmat := _halo.material_override as ShaderMaterial
+	var t := Time.get_ticks_msec() * 0.001
+	if state == State.BURIED:
+		_halo.visible = true
+		_halo.global_position = Vector3(p.x, maxf(p.y + 0.14, 0.44), p.z)
+		_halo.scale = Vector3(1.85, 1.0, 1.85)
+		hmat.set_shader_parameter(&"mode", 4)
+		hmat.set_shader_parameter(&"pulse", 0.5 + 0.5 * sin(t * 10.0))
+		hmat.set_shader_parameter(&"phase", t)
+	elif state != State.HELD:
+		_halo.visible = true
+		_halo.global_position = Vector3(p.x, 0.0, p.z)
+		var hs := 1.0 + clampf(height * 0.26, 0.0, 0.45)
+		_halo.scale = Vector3(hs, 1.0, hs)
+		hmat.set_shader_parameter(&"mode", 0)
+		hmat.set_shader_parameter(&"pulse", 0.0)
+		hmat.set_shader_parameter(&"ring_color", Color(1.0, 0.86, 0.26, clampf(0.95 - height * 0.16, 0.52, 0.95)))
+	else:
+		_halo.visible = false
+
+
+func set_replay(active: bool) -> void:
+	set_process(not active)
+	if active:
+		clear_trail()
+		_halo.visible = false
+	else:
+		clear_trail()
+
+
+func sync_replay_shadow(at: Vector3) -> void:
+	var height := maxf(0.0, at.y - REST_Y)
+	_shadow.visible = true
+	_shadow.global_position = Vector3(at.x, 0.012, at.z)
+	var sc := 1.0 + height * 0.58
+	_shadow.scale = Vector3(sc, 1.0, sc)
+	var smat := _shadow.material_override as ShaderMaterial
+	smat.set_shader_parameter(&"opacity", clampf(0.48 - height * 0.10, 0.16, 0.48))
+	smat.set_shader_parameter(&"softness", clampf(0.28 + height * 0.22, 0.28, 0.72))
 
 
 func render_position() -> Vector3:
@@ -170,6 +221,7 @@ func place(at: Vector3) -> void:
 	reserved_team = null
 	global_position = Vector3(at.x, REST_Y, at.z)
 	_prev_pos = global_position
+	clear_trail()
 
 
 func _tick_free(dt: float) -> void:
@@ -248,6 +300,7 @@ func _bury() -> void:
 	blaze = 0.0
 	velocity = Vector3.ZERO
 	_sink = 0.0
+	clear_trail()
 	lost_in_snow.emit()
 
 
@@ -282,59 +335,117 @@ func _build_visual() -> void:
 	_halo.top_level = true
 	add_child(_halo)
 
+	var shadow_quad := PlaneMesh.new()
+	shadow_quad.size = Vector2(0.44, 0.44)
+	var shadow_mat := ShaderMaterial.new()
+	shadow_mat.shader = preload("res://shaders/puck_shadow.gdshader")
+	_shadow = MeshInstance3D.new()
+	_shadow.mesh = shadow_quad
+	_shadow.material_override = shadow_mat
+	_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_shadow.top_level = true
+	add_child(_shadow)
 
-var _trail: Array[MeshInstance3D] = []
-var _trail_paint: Array[StandardMaterial3D] = []
-var _trail_blaze := -1.0
+
+const TRAIL_POINTS := 14
+const TRAIL_MIN_SPEED := 10.5
+
+var _trail_mesh: ImmediateMesh
+var _trail_node: MeshInstance3D
 var _history: Array[Vector3] = []
+var _trail_speed := 0.0
 
 
 func _build_trail() -> void:
-	for i in 7:
-		var dot := SphereMesh.new()
-		dot.radius = 0.085 - i * 0.009
-		dot.height = dot.radius * 2.0
-		dot.radial_segments = 8
-		dot.rings = 3
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.albedo_color = Color(1.0, 0.81, 0.28, 0.72 - i * 0.09)
-		_trail_paint.append(mat)
-		dot.material = mat
-		var node := MeshInstance3D.new()
-		node.mesh = dot
-		node.top_level = true
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(node)
-		_trail.append(node)
+	_trail_mesh = ImmediateMesh.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.vertex_color_use_as_albedo = true
+	_trail_node = MeshInstance3D.new()
+	_trail_node.mesh = _trail_mesh
+	_trail_node.material_override = mat
+	_trail_node.top_level = true
+	_trail_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_trail_node.extra_cull_margin = 30.0
+	_trail_node.visible = false
+	add_child(_trail_node)
+
+
+func clear_trail() -> void:
+	_history.clear()
+	_trail_speed = 0.0
+	if _trail_mesh != null:
+		_trail_mesh.clear_surfaces()
+	if _trail_node != null:
+		_trail_node.visible = false
 
 
 func _update_trail(p: Vector3) -> void:
-	if blaze != _trail_blaze:
-		# On fire: a fatter trail that runs from yellow at the puck to red.
-		_trail_blaze = blaze
-		for i in _trail.size():
-			var fade := 0.72 - i * 0.09
-			var hot := Color(1.0, 0.86, 0.3).lerp(Color(1.0, 0.16, 0.04), i / 6.0)
-			_trail_paint[i].albedo_color = Color(hot, minf(1.0, fade + 0.2)) if blaze > 0.0 else Color(1.0, 0.81, 0.28, fade)
-			_trail[i].basis = Basis.IDENTITY
-	if state != State.FREE or velocity.length() < 12.0:
-		_history.clear()
-	for i in _trail.size():
-		_trail[i].visible = i < _history.size()
-		if _trail[i].visible:
-			_trail[i].global_position = _history[i]
-			if blaze > 0.0 and i + 1 < _history.size():
-				# Stretch each piece back to the next, so the fire is one streak.
-				var gap := _history[i] - _history[i + 1]
-				var length := gap.length()
-				if length > 0.05:
-					var fat := 1.0 + blaze * 1.2
-					var along := Basis.looking_at(gap / length, Vector3.RIGHT if absf(gap.y) > length * 0.9 else Vector3.UP)
-					var reach := maxf(fat, length * 0.62 / (0.085 - i * 0.009))
-					_trail[i].global_transform = Transform3D(along.scaled_local(Vector3(fat, fat, reach)), _history[i] - gap * 0.5)
-	if state == State.FREE and velocity.length() >= 12.0:
-		_history.push_front(p)
-		if _history.size() > _trail.size():
+	var spd := velocity.length()
+	if state == State.FREE and spd >= TRAIL_MIN_SPEED:
+		if not _history.is_empty() and _history[0].distance_to(p) > 4.5:
+			_history.clear()
+		if _history.is_empty() or _history[0].distance_to(p) > 0.04:
+			_history.push_front(p)
+			while _history.size() > TRAIL_POINTS:
+				_history.pop_back()
+		_trail_speed = maxf(_trail_speed * 0.92, spd)
+	elif not _history.is_empty():
+		_history.pop_back()
+		if state != State.FREE and not _history.is_empty():
 			_history.pop_back()
+
+	if _trail_mesh == null:
+		return
+	_trail_mesh.clear_surfaces()
+	var n := _history.size()
+	if n < 2:
+		_trail_node.visible = false
+		return
+	_trail_node.visible = true
+
+	var cam := get_viewport().get_camera_3d()
+	var cam_pos := cam.global_position if cam != null else (p + Vector3(0.0, 12.0, 20.0))
+	var hard := clampf((_trail_speed - 16.0) / 14.0, 0.0, 1.0)
+	var tip_col: Color
+	var mid_col: Color
+	var tail_col: Color
+	var base_w: float
+	if blaze > 0.0:
+		tip_col = Color(1.0, 0.95, 0.45, 0.92)
+		mid_col = Color(1.0, 0.46, 0.08, 0.65)
+		tail_col = Color(0.95, 0.14, 0.03, 0.0)
+		base_w = 0.13 + blaze * 0.09
+	else:
+		tip_col = Color(0.86, 0.95, 1.0, 0.42).lerp(Color(1.0, 0.93, 0.64, 0.82), hard)
+		mid_col = Color(0.78, 0.91, 1.0, 0.24).lerp(Color(0.92, 0.96, 1.0, 0.50), hard)
+		tail_col = Color(0.72, 0.88, 1.0, 0.0)
+		base_w = lerpf(0.068, 0.112, hard)
+
+	_trail_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in n:
+		var pt := _history[i]
+		var t := float(i) / float(n - 1)
+		var tang: Vector3
+		if i == 0:
+			tang = _history[0] - _history[1]
+		elif i == n - 1:
+			tang = _history[n - 2] - _history[n - 1]
+		else:
+			tang = _history[i - 1] - _history[i + 1]
+		var side := tang.cross(cam_pos - pt)
+		if side.length_squared() < 0.00001:
+			side = Vector3.RIGHT
+		else:
+			side = side.normalized()
+		var w := base_w * pow(1.0 - t, 1.35)
+		var c := tip_col.lerp(mid_col, t * 2.0) if t < 0.5 else mid_col.lerp(tail_col, (t - 0.5) * 2.0)
+		c.a *= (1.0 - t * t)
+		_trail_mesh.surface_set_color(c)
+		_trail_mesh.surface_add_vertex(pt + side * w)
+		_trail_mesh.surface_set_color(c)
+		_trail_mesh.surface_add_vertex(pt - side * w)
+	_trail_mesh.surface_end()

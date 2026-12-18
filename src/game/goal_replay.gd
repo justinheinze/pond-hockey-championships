@@ -49,6 +49,7 @@ func _process(dt: float) -> void:
 		for i in _nodes.size():
 			_nodes[i].transform = a.pose[i].interpolate_with(b.pose[i], weight)
 		var disc := _nodes.back() as Node3D
+		_puck.sync_replay_shadow(disc.global_position)
 		var focus := disc.global_position + ((_target - disc.global_position) * 0.28).limit_length(2.4)
 		_camera.global_position = focus + Vector3(-signf(_target.x) * 5.0, 5.4, 9.0)
 		_camera.look_at(focus + Vector3.UP * 0.35)
@@ -74,7 +75,7 @@ func start(goal: Vector3) -> bool:
 	for s in Skater.all:
 		(s.get_node("Visual") as SkaterVisual).set_replay(true)
 	_camera.set_process(false)
-	_puck.set_process(false)
+	_puck.set_replay(true)
 	return true
 
 
@@ -87,6 +88,6 @@ func stop() -> void:
 		for s in Skater.all:
 			(s.get_node("Visual") as SkaterVisual).set_replay(false)
 		_camera.set_process(true)
-		_puck.set_process(true)
+		_puck.set_replay(false)
 		_camera.follow(_puck, _camera.subject)
 	reset()

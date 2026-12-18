@@ -15,6 +15,11 @@ extends Node3D
 
 const MODEL := preload("res://art/models/skater.glb")
 const RING_SHADER := preload("res://shaders/puck_halo.gdshader")
+const AIM_SHADER := preload("res://shaders/aim_sight.gdshader")
+
+static var _target_frame := -1
+static var _pass_targets := {}
+static var _incoming_target: Skater = null
 
 # Joint layout. Must match art/blender/build_skater.py.
 const THIGH := 0.44
@@ -51,6 +56,7 @@ var spin := 0.0
 @onready var skater: Skater = get_parent() as Skater
 
 var _marks: IceMarks
+var _puck: Puck
 var _lean: Node3D
 var _upper: Node3D
 var _head: Node3D
@@ -119,6 +125,7 @@ func _ready() -> void:
 	top_level = true
 	scale = Vector3.ONE * visual_scale
 	_marks = get_tree().get_first_node_in_group(&"ice_marks") as IceMarks
+	_puck = get_tree().get_first_node_in_group(&"puck") as Puck
 	_build()
 	global_position = skater.global_position
 	for i in 2:
@@ -393,21 +400,95 @@ func _process(dt: float) -> void:
 	_apply_down()
 	_update_spray(speed)
 	_update_aim_line()
+	_update_ring(skill)
 
-	_ring.visible = skater.is_human
+
+func _refresh_pass_targets() -> void:
+	var frame := Engine.get_process_frames()
+	if _target_frame == frame:
+		return
+	_target_frame = frame
+	_pass_targets.clear()
+	_incoming_target = null
+	if _puck == null or not is_instance_valid(_puck):
+		_puck = get_tree().get_first_node_in_group(&"puck") as Puck
+	for s in Skater.all:
+		if not is_instance_valid(s) or not s.is_human or s.frozen or s.puck == null or s.is_charging():
+			continue
+		var mate := s.pick_pass_target()
+		if is_instance_valid(mate):
+			var col: Color = LocalPlayer.COLORS[s.player.slot] if (s.player.device != LocalPlayer.SOLO or s.player.online) else Color("56ffde")
+			_pass_targets[mate] = col
+	if is_instance_valid(_puck) and _puck.state == Puck.State.FREE and is_instance_valid(_puck.pass_target):
+		var target := _puck.pass_target
+		if target.is_human or (is_instance_valid(_puck.last_touch) and _puck.last_touch.is_human):
+			_incoming_target = target
+
+
+func _update_ring(skill: SkateSkills) -> void:
+	_refresh_pass_targets()
+	var t := Time.get_ticks_msec() * 0.001
+	var ring_mat := _ring.material_override as ShaderMaterial
 	_badge.visible = skater.is_human and (skater.player.device != LocalPlayer.SOLO or skater.player.online)
-	if _ring.visible:
-		var color := Color("56ffde") if skater.puck != null else Color.WHITE
+	if skater.is_human:
+		_ring.visible = true
+		var color := Color("56ffde") if skater.puck != null else Color(0.95, 0.98, 1.0, 0.88)
 		if _badge.visible:
 			color = LocalPlayer.COLORS[skater.player.slot]
 			_badge.text = skater.player.badge() + (" •" if skater.puck != null else "")
 			_badge.modulate = color
-		var ring_mat := _ring.material_override as ShaderMaterial
-		ring_mat.set_shader_parameter("ring_color", color)
-		ring_mat.set_shader_parameter("meter", skill.pass_load if skill.pass_held else skill.energy)
-		ring_mat.set_shader_parameter("loading", skill.pass_held)
-		ring_mat.set_shader_parameter("tired", skill.tired)
-	_action.visible = _ring.visible and (skill.note_time > 0 or skill.pass_held or skater.frozen)
+		var ring_mode := 0
+		var meter := skill.energy
+		var pulse := 0.0
+		if skater.is_charging() and skater.puck != null:
+			ring_mode = 2
+			meter = skater.charge
+			if skater.charge >= 0.75:
+				pulse = 0.5 + 0.5 * sin(t * 18.0)
+		elif skill.pass_held:
+			ring_mode = 1
+			meter = skill.pass_load
+			if skill.pass_load >= 0.85:
+				pulse = 0.5 + 0.5 * sin(t * 14.0)
+		elif skater == _incoming_target:
+			pulse = 0.55 + 0.45 * sin(t * 18.0)
+		var aim_show := 0.0
+		var aim_angle := 0.0
+		if not skater.frozen and skater.down <= 0.0:
+			var world_aim := skater.aim_direction() if (skater.puck != null or skater.is_charging()) else skater.facing()
+			var local_aim := world_aim.rotated(Vector3.UP, -rotation.y)
+			aim_angle = atan2(local_aim.x, local_aim.z)
+			if skater.is_charging() or skill.pass_held:
+				aim_show = 1.0
+			elif skater.puck != null:
+				aim_show = 0.84
+			else:
+				aim_show = 0.42
+		ring_mat.set_shader_parameter(&"ring_color", color)
+		ring_mat.set_shader_parameter(&"mode", ring_mode)
+		ring_mat.set_shader_parameter(&"meter", meter)
+		ring_mat.set_shader_parameter(&"loading", skill.pass_held and ring_mode == 1)
+		ring_mat.set_shader_parameter(&"tired", skill.tired)
+		ring_mat.set_shader_parameter(&"pulse", pulse)
+		ring_mat.set_shader_parameter(&"aim_show", aim_show)
+		ring_mat.set_shader_parameter(&"aim_angle", aim_angle)
+		ring_mat.set_shader_parameter(&"phase", t)
+	elif not skater.frozen and (skater == _incoming_target or _pass_targets.has(skater)):
+		_ring.visible = true
+		var is_incoming := skater == _incoming_target
+		var lock_col: Color = _pass_targets.get(skater, Color("56ffde"))
+		lock_col.a = 0.88 if is_incoming else 0.64
+		ring_mat.set_shader_parameter(&"ring_color", lock_col)
+		ring_mat.set_shader_parameter(&"mode", 3)
+		ring_mat.set_shader_parameter(&"meter", -1.0)
+		ring_mat.set_shader_parameter(&"loading", false)
+		ring_mat.set_shader_parameter(&"tired", false)
+		ring_mat.set_shader_parameter(&"pulse", (0.55 + 0.45 * sin(t * 18.0)) if is_incoming else 0.0)
+		ring_mat.set_shader_parameter(&"aim_show", 0.0)
+		ring_mat.set_shader_parameter(&"phase", t)
+	else:
+		_ring.visible = false
+	_action.visible = skater.is_human and (skill.note_time > 0 or skill.pass_held or skater.frozen)
 	if _action.visible:
 		_action.position.y = 2.62 if _badge.visible else 2.18
 		_action.text = skill.note if skill.note_time > 0 else SkateSkills.ROLES[skill.role]
@@ -826,10 +907,14 @@ func _update_aim_line() -> void:
 		return
 	var from := skater.puck.render_position()
 	from.y = 0.03
-	var reach := 1.5 + 5.0 * skater.charge
+	var reach := 1.8 + 5.4 * skater.charge
 	var dir := skater.aim_direction()
 	var x := Vector3.UP.cross(dir)
-	_aim_line.global_transform = Transform3D(Basis(x, Vector3.UP, dir * reach), from + dir * (reach * 0.5 + 0.2))
+	_aim_line.global_transform = Transform3D(Basis(x, Vector3.UP, dir * reach), from + dir * (reach * 0.5 + 0.22))
+	var mat := _aim_line.material_override as ShaderMaterial
+	if mat != null:
+		mat.set_shader_parameter(&"charge", skater.charge)
+		mat.set_shader_parameter(&"phase", Time.get_ticks_msec() * 0.001)
 
 
 func _leave_mark(i: int, on_ice: bool) -> void:
@@ -926,7 +1011,7 @@ func _build() -> void:
 	apply_look()
 
 	var ring_mesh := PlaneMesh.new()
-	ring_mesh.size = Vector2(1.9, 1.9)
+	ring_mesh.size = Vector2(2.30, 2.30)
 	var ring_mat := ShaderMaterial.new()
 	ring_mat.shader = RING_SHADER
 	ring_mat.set_shader_parameter(&"ring_color", Color(1.0, 1.0, 1.0, 0.85))
@@ -959,15 +1044,13 @@ func _build() -> void:
 	_action.visible = false
 	add_child(_action)
 
-	var line_mesh := BoxMesh.new()
-	line_mesh.size = Vector3(0.07, 0.01, 1.0)
-	var line_mat := StandardMaterial3D.new()
-	line_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	line_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	line_mat.albedo_color = Color(1.0, 0.86, 0.3, 0.6)
-	line_mesh.material = line_mat
+	var line_mesh := PlaneMesh.new()
+	line_mesh.size = Vector2(0.36, 1.0)
+	var line_mat := ShaderMaterial.new()
+	line_mat.shader = AIM_SHADER
 	_aim_line = MeshInstance3D.new()
 	_aim_line.mesh = line_mesh
+	_aim_line.material_override = line_mat
 	_aim_line.top_level = true
 	_aim_line.visible = false
 	_aim_line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
