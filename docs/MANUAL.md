@@ -157,19 +157,21 @@ Up to four people play one game, each on their own computer and each with one sk
 
 **To host:** choose **Play**, **Online Play**, **Host a Game**. The lobby shows a 6-character room code such as `K7M-4NP`. Read it out or select **Copy Code** and paste it into a message. Pick the clubs, pond, difficulty and rules, wait for your friends to show up on the right, then select **Drop the Puck**.
 
-**To join:** choose **Play**, **Online Play**, **Join with a Code**, type the code (or paste it with Cmd+V / Ctrl+V) and select **Connect**. A game hosted on the same Wi-Fi or wired network shows up in the Online Play list by itself, with no code needed. A direct address works in place of a room code as well: `192.168.1.20`, `my.host.name` or `203.0.113.7:24642`.
+**To join:** choose **Play**, **Online Play**, **Join with a Code**, type the code (or paste it with Cmd+V / Ctrl+V) and select **Connect**. A game hosted on the same Wi-Fi or wired network shows up in the Online Play list by itself, with no code needed. An address works in place of a room code as well, for a host on your own network or one who has chosen to forward UDP port 24642 on their router: `192.168.1.20`, `my.host.name` or `203.0.113.7:24642`.
 
 In the lobby everybody picks their own **Side** and **Role**. Two friends on one side play together against the computer or against the others. Empty spots are filled by the computer.
 
 ### How connections work
 
-No router changes, UPnP or open ports are required:
+No router changes, UPnP or open ports are required. A small room service, run for this game on Cloudflare, hands out the room codes. The host's lobby shows **ONLINE** beside the code once it has one.
 
 - **Direct first:** the matchmaking room introduces the host and each friend so both routers punch a direct UDP path to each other (`DIRECT` in the lobby) for the lowest possible ping.
 - **Automatic relay fallback:** if a friend is on a mobile hotspot, apartment/fibre CGNAT or strict office firewall that blocks direct UDP, only that friend automatically switches to the WebSocket room relay (`RELAY` in the lobby) after a couple of seconds — everyone still plays in the same game.
 - **Same Wi-Fi / offline:** if the matchmaking service is unreachable, the lobby shows **LOCAL ONLY** and friends on the same network can still join from the Online Play list.
 
 Allow the game through the firewall if macOS or Windows asks the first time you play online.
+
+The room service has no accounts. While a room is open it sees the players' internet addresses and carries the game traffic of anyone on the relay. It keeps nothing once the room closes, and a room closes itself after four hours. To find the direct link, the game also asks public address-lookup (STUN) servers run by Cloudflare and Google what your internet address is. The room service's source and the steps for running your own are in [`server/`](../server/README.md).
 
 ### How an online game plays
 

@@ -14,7 +14,7 @@ npx wrangler login
 npx wrangler deploy
 ```
 
-Then set `NetSession.RELAY_URL` in `src/net/net_session.gd` to your deployed `wss://<name>.<subdomain>.workers.dev` URL (or pass `--relay=wss://...` on the command line to override it without rebuilding).
+Then set `NetSession.DEFAULT_RELAY_URL` in `src/net/net_session.gd` to your deployed `wss://<name>.<subdomain>.workers.dev` URL (or pass `--relay=wss://...` on the command line to override it without rebuilding).
 
 ## Run locally for testing
 

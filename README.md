@@ -79,12 +79,24 @@ Everything else is in the game under **Practice**, **Field Guide**, and in [the 
 
 ## Play online with friends
 
-No accounts, no port forwarding and no router setup. One person hosts and gets a short room code; friends type it in to join.
+No accounts, no port forwarding and no router setup. One person hosts and gets a short room code, and friends type it in to join.
 
-- **To host:** choose **Play**, **Online Play**, **Host a Game**. The lobby shows a 6-character room code such as `K7M-4NP`. Read it out, or select **Copy Code** and paste it into a message. When your friends appear in the lobby, select **Drop the Puck**.
-- **To join:** choose **Play**, **Online Play**, **Join with a Code**, type or paste the code and select **Connect**. A game hosted on your own home network also shows up in the list by itself, with no code needed.
+- **To host:** choose **Play**, **Online Play**, **Host a Game**. The lobby shows a 6-character room code such as `K7M-4NP` and the word **ONLINE**. Read the code out, or select **Copy Code** and paste it into a message. When your friends appear in the lobby, select **Drop the Puck**.
+- **To join:** choose **Play**, **Online Play**, **Join with a Code**, type or paste the code and select **Connect**.
 
-Everybody needs the same version of the game. Friends connect directly over UDP whenever routers allow it (no extra lag), and anyone on a strict network or mobile hotspot falls back automatically through the room relay. There is more in the manual under [Online Play](docs/MANUAL.md#online-play).
+Everybody needs the same version of the game. Mac and Windows play together. If macOS or Windows asks whether the game may use the network the first time you play online, allow it.
+
+### How it connects
+
+A small room service, run for this game on Cloudflare, hands out the room codes and introduces everybody's computers to each other. Nobody opens a port on their router.
+
+- **Direct when it can.** The host and each friend connect straight to each other, so there is no extra lag. That friend's lobby shows **DIRECT**.
+- **Relay when it can't.** Some connections block a direct link: many mobile hotspots, and some apartment, campus and office networks. A friend on one of those is moved onto the room service's relay after a couple of seconds and plays in the same game. Their lobby shows **RELAY**.
+- **Same network.** A game hosted on your own Wi-Fi or wired network shows up in the Online Play list by itself, with no code. If the room service cannot be reached, the host's lobby says **LOCAL ONLY** and this still works.
+
+The room service has no accounts. While a room is open it sees the players' internet addresses, which is how it introduces them, and it carries the game traffic of anyone on the relay. It keeps nothing once the room closes, and a room closes itself after four hours. To find the direct link, the game also asks public address-lookup (STUN) servers run by Cloudflare and Google what your internet address is. The room service's source is in [server/](server/), with steps for running your own.
+
+There is more in the manual under [Online Play](docs/MANUAL.md#online-play).
 
 ## More
 
