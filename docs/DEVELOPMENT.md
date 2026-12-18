@@ -1,0 +1,219 @@
+# Working on Pond Hockey Championships
+
+For people who want to run the game from source, change it or build the downloads. To just play, see [Download and install](../README.md#download-and-install). How the game plays is in [the manual](MANUAL.md).
+
+The game is made with [Godot 4.8](https://godotengine.org/) and written in GDScript. Nearly everything is built in code: the rink, the six ponds and their scenery, the menus and the animation.
+
+- [Run from source](#run-from-source)
+- [Build the Mac and Windows downloads](#build-the-mac-and-windows-downloads)
+- [Tuning](#tuning)
+- [The skater model](#the-skater-model)
+- [Project layout](#project-layout)
+- [Testing tools](#testing-tools)
+
+## Run from source
+
+You need Godot 4.8 and [Git LFS](https://git-lfs.com/), which holds the sounds and the skater model. Without it the checkout has small placeholder files where the audio should be.
+
+```
+git lfs install
+git clone https://github.com/justinheinze/pond-hockey-championships.git
+cd pond-hockey-championships
+godot --path .
+```
+
+You can also import `project.godot` in the Godot editor and press Play. Use `godot --path . --audio-driver Dummy` for silent play. This works on Mac, Windows and Linux.
+
+On a Mac, double-clicking **Play.command** in Finder does the same. The launcher imports a fresh checkout, tries normal sound, then retries silently if startup stalls for about ten seconds, which CoreAudio occasionally does on some Macs before the scene loads. Use `./Play.command --silent` to skip the wait.
+
+## Build the Mac and Windows downloads
+
+**Package.command** builds the two zips that go on the [releases page](https://github.com/justinheinze/pond-hockey-championships/releases): a Mac app and a Windows program, each with a short **READ ME FIRST** note. It runs on a Mac. Double-click it or run `./Package.command`, and both zips land in `build/dist`:
+
+```
+build/dist/Pond-Hockey-Championships-0.12.0-Mac.zip        Apple silicon and Intel
+build/dist/Pond-Hockey-Championships-0.12.0-Windows.zip    64-bit Windows 10 and 11
+```
+
+Mac and Windows copies play online together, and everybody needs a copy from the same build.
+
+The first build on a machine needs Godot's export templates: in Godot choose **Editor**, **Manage Export Templates**, **Download and Install**. The script says so if they are missing.
+
+A plain run signs the Mac app for nobody in particular, and another Mac then refuses it until its owner opens **System Settings**, **Privacy & Security** and clicks **Open Anyway**. To avoid that, sign it with an Apple Developer ID and have Apple notarize it. Name the certificate and a notarytool keychain profile (made once with `xcrun notarytool store-credentials`):
+
+```
+POND_SIGN_IDENTITY='Developer ID Application' POND_NOTARY_PROFILE=my-profile ./Package.command
+```
+
+This sends the app to Apple and waits a few minutes for the answer. A notarized app opens with a double-click and one **Open**. The right note for either case goes into the zip.
+
+The Windows program is not signed. On the blue "Windows protected your PC" box a player clicks **More info**, then **Run anyway**, once.
+
+What goes into the builds is set in `export_presets.cfg`: everything except the Blender sources, the `build` folder and the test suites. The version number in the file names comes from `application/short_version` in that file. The wording of the notes is in `packaging/`.
+
+## Tuning
+
+Everything that shapes the game is a number you can change in the Godot Inspector.
+
+**Skating and shooting**: open `scenes/skater.tscn` and select the **Skater** node. Settings are grouped under Skating, Edges and Puck, each with a tooltip. The ones that change the feel most:
+
+- `stride_accel`: how explosive the first few strides are.
+- `turn_rate_top_speed`: how tight a turn is at full speed.
+- `edge_hold`: how hard you can turn before the skates break loose and scrub speed.
+- `carve_retention`: how much speed a clean turn keeps.
+- `stop_decel`: how sharp a hockey stop is.
+
+**The game**: open `scenes/main.tscn` and select the **Main** node for `match_seconds`, `team_size` and `ai_skill` (0 to 1: how sharp the computer's skaters are. The Rookie, Pro and All-Star settings are 0.18, this value and 0.94). Rink size and goal placement are on the **Rink** node, camera height and distance on the **Camera** node, and puck friction and bounce on the Puck node in `scenes/puck.tscn`.
+
+Team names and colours are in `src/game/team.gd`.
+
+**Arcade**: the numbers are constants at the top of `src/game/arcade.gd`: how fast the meter fills (`HEAT`, `TRICKLE`), how hard a check has to be (`FLATTEN`, `RUN_UP`), and the reach and length of each special.
+
+**Career, clubs and trophies**: the season's length, the number of playoff places and the tour of the ponds are constants at the top of `src/game/career.gd`. The Team Builder's colours, name ideas and towns are lists in `src/game/custom_club.gd`. Each trophy is one line in `src/game/trophies.gd`: the record it watches, how high that has to get, and the choice it unlocks. To add a prize, add the choice to the end of its list in `src/skater/skater_look.gd` (or a design to `Team.KITS`), then add a trophy that names it.
+
+**Ponds**: `src/rink/pond.gd` has each pond's sky, sun or moon, floodlights, fog, snowfall, ice colour and sounds as plain values, with the stock ones at the top of the file. What stands on the bank is in `src/rink/scenery.gd`, one `_dress_...()` function per pond, built from the props in `src/rink/landmarks.gd`. To add a pond, add it to `Pond.Id` and `COUNT`, give it values in `Pond.named()`, write its `_dress_...()` function and add it to the list in `Scenery.show_pond()`. The camera in a game sees only the far bank, out to about 30 metres behind the boards and 5 metres up, so put what matters there. Anything further back shows in the opening shot, replays and the Locker Room. At night, set `light_specular` to 0 on any light that faces the camera, or the ice mirrors it as a white blob.
+
+**Club styles**: `src/ai/team_style.gd` has one line of seven dials (0 to 1) and a four-skater lineup per club: forecheck, passing, shooting, tempo, physical, flair and caution. Each dial is described at the top of the file. After a change, play the clubs against each other with the `--sim` command under Testing tools to see what it did.
+
+## The skater model
+
+The skater is modelled in Blender and lives in `art/blender/skater.blend`. The game loads the exported copy, `art/models/skater.glb`.
+
+It is built the way N64-era characters were: separate rigid parts instead of one skinned mesh with a skeleton. There is no animation in the Blender file. The game poses the parts itself every frame, in `src/skater/skater_visual.gd`, from what the skater is doing: stride, lean, crouch, reach for the puck.
+
+The file contains 28 objects.
+
+- **15 moving parts** include `torso`, `head`, `thigh_L/R`, `shin_L/R`, `skate_L/R`, `upper_arm_L/R`, `forearm_L/R`, `glove_L/R` and `stick`.
+- **13 pieces of gear** that ride on the head or torso. The game shows the ones a skater has chosen and hides the rest: `hat_toque`, `hat_beanie`, `hat_helmet`, `hat_cap`, `hat_trapper`, `hat_band`, `hair_top`, `hair_short`, `hair_flow`, `beard`, `mustache`, `shades`, `hood`.
+
+The blade and shaft share a single mesh with a 53° lie. The stick pivots at the heel and mirrors for a left shot. Each glove turns independently of its cuff. The top hand holds the knob in the palm with the shaft passing between the thumb and index finger. The lower hand slides along the shaft and can let go during a sprint or tuck. If you move the finger pads or change the shaft length, update the grip points in `skater_visual.gd` too.
+
+**To change how the skater looks**, open `skater.blend` in Blender, edit, save, then export:
+
+```
+blender --background art/blender/skater.blend --python art/blender/export_skater.py
+```
+
+Three things must stay as they are for the game to pick the model up:
+
+- **Object names**, as listed above.
+- **Each part's origin**, which sits on the joint it pivots at, and its length. They are listed at the top of `art/blender/build_skater.py`. Gear shares the origin of the part it is worn on.
+- **Material names.** The game recolours a material by its name, and gives every skater their own copy. The club sets `jersey`, `yoke`, `band`, `hem`, `armband`, `cuff`, `collar` (the pieces of the jersey a stripe design can pick out), `sock`, `sock_stripe` and `pants_stripe`. The skater's look sets `skin`, `hair`, `toque`, `hat_trim`, `hood`, `glove`, `glove_trim`, `shaft`, `shaft_accent`, `blade`, `tape`, `grip`, `skate`, `holder` and `lace`. The rest (`pants`, `palm`, `eye`, `dark`, `lens`, `steel`) are used as they appear in Blender.
+
+**To add a choice to the locker room**, edit `src/skater/skater_look.gd`. A new colour for something is one more entry in its list of names and its list of colours. A new piece of gear is a new object in the model, plus its name in `HEAD_GEAR` or `BODY_GEAR` and a line in `worn()` saying when it is on. Jersey designs are in `src/game/team.gd` (`KITS`, `KIT_TRIM` and which club wears which in `CLUB_KITS`).
+
+`build_skater.py` is the script that generated the model. Running it rebuilds `skater.blend` from scratch and **overwrites any hand edits**, so use it only to start over. It bakes soft shading into the `Shading` vertex colours of each part. Keep that colour attribute active when editing in Blender so the exporter preserves the shading when the game applies club and locker colours.
+
+## Project layout
+
+```
+scenes/          main.tscn (the game), skater.tscn, puck.tscn
+src/game/        match.gd, team.gd, championship.gd, goal_replay.gd
+                 career.gd (seasons, standings, playoffs, going up and down)
+                 custom_club.gd (a Team Builder club), trophies.gd (what to do and what it unlocks)
+                 arcade.gd (arcade rules: heat, big hits, the six specials and their effects)
+                 skills_rink.gd (five practice stations)
+                 local_player.gd (controls), local_roster.gd (lobby and skater assignments)
+                 locker.gd (the save file: looks, clubs, the career and the records)
+src/skater/      skater.gd (movement, shooting, passing, poke checks)
+                 skate_skills.gd (skater roles, moves, stamina and contact)
+                 skater_visual.gd (poses and dresses the Blender model), player_controller.gd (input)
+                 skater_look.gd (hats, hair, gloves, sticks: every choice in the locker room)
+src/ai/          team_brain.gd (computer-controlled skaters), team_style.gd (how each club plays)
+src/puck/        puck.gd
+src/rink/        rink.gd, goal.gd, ice_marks.gd (skate cuts), crowd.gd (spectators)
+                 pond.gd (the six ponds: light, weather, ice and sound for each)
+                 scenery.gd (builds a pond: sky, lights, trees, snowfall and what is on the bank)
+                 landmarks.gd (cabins, fish houses, the lift bridge, Paul and Babe and the other props)
+                 kit.gd (small helpers for building props out of boxes and cylinders)
+src/camera/      broadcast_camera.gd
+src/ui/          hud.gd (scoreboard and banners), field_guide.gd
+                 clubhouse.gd (menus, bracket, standings, Team Builder and Trophy Case pages)
+src/audio/       pond_audio.gd (music, ambience and effects)
+src/net/         net_session.gd (hosting, joining, the lobby, snapshots, events and guessing ahead)
+                 net_state.gd (packing skaters and the puck into a snapshot and posing them from one)
+                 net_pad.gd (a remote player's controls, as the host hears them)
+                 join_code.gd (an address as eight letters and digits)
+src/dev/         demo_pilot.gd, shot_recorder.gd, regression.gd, local_regression.gd, skills_regression.gd,
+                 ai_regression.gd, locker_regression.gd, pond_regression.gd, arcade_regression.gd,
+                 career_regression.gd, audio_regression.gd, animation_regression.gd, menu_ux_regression.gd,
+                 online_regression.gd, online_film.gd
+packaging/       the READ ME FIRST notes that go into the Mac and Windows zips
+docs/            the player's manual, this page and the pictures in the README
+shaders/         ice, skate marks, shadows under the blades, rings on the ice, arcade rings,
+                 lit windows on the skyline, the northern lights
+art/blender/     skater.blend and the scripts that build and export it
+art/models/      skater.glb (what the game loads)
+audio/           outdoor CC0 hockey Foley WAVs (CREDITS.md), organ/UI cues and build_audio.py
+```
+
+The rink, goals, spectators and everything on the banks of the six ponds are built in Godot. Outdoor hockey Foley, ice, wood-box, snowbank, skate, wind, crowd and horn effects are curated CC0 recordings documented in `audio/CREDITS.md`; `organ.wav`, `tick.wav` and `power.wav` come from `audio/build_audio.py`. The loop settings live in the WAV import files, and Settings volume sliders (`ON-ICE SFX`, `LAKE AMBIENCE`, `CLUBHOUSE MUSIC`) and gamepad layout save alongside locker settings.
+
+Large binary files (`.blend`, `.glb`, `.png`, audio and others listed in `.gitattributes`) are stored with Git LFS.
+
+## Testing tools
+
+Import once after a fresh checkout. The regression suites drive keyboard and simulated gamepad input, exercise the buzzer, replays and pause, and use controlled scores to test the bracket. The local suite also checks joining, switching, camera framing, controller replacement and co-op rounds. The skills suite covers the drills, puck physics, controls, roles, give-and-go and defense. The AI suite sets up situations and checks what the computer does: team shape, late-game plans, pass selection, shot blocks and skating around the goal. The pond suite builds all six ponds and checks the menu row, the saved choice, the opening shot and where each cup round is played. The arcade suite checks the rules row, the heat meter, big hits, each special and the double for a long shot, and that a Pond Rules game has none of it. The career suite plays a club through seasons, playoffs, promotion and relegation, builds and deletes clubs in the Team Builder, earns trophies and checks what they unlock, and reads it all back from a save. A nonzero exit or missing `REGRESSION failures=0` indicates failure.
+
+```
+godot --headless --path . --import
+godot --headless --fixed-fps 60 --path . --script src/dev/regression.gd --quit-after 2800
+godot --headless --fixed-fps 60 --path . --script src/dev/local_regression.gd --quit-after 1900
+godot --headless --fixed-fps 60 --path . --script src/dev/skills_regression.gd --quit-after 2800
+godot --headless --fixed-fps 60 --path . --script src/dev/ai_regression.gd --quit-after 9000
+godot --headless --fixed-fps 60 --path . --script src/dev/locker_regression.gd --quit-after 8000
+godot --headless --fixed-fps 60 --path . --script src/dev/pond_regression.gd --quit-after 9000
+godot --headless --fixed-fps 60 --path . --script src/dev/arcade_regression.gd --quit-after 12000
+godot --headless --fixed-fps 60 --path . --script src/dev/career_regression.gd --quit-after 9000
+godot --headless --fixed-fps 60 --path . --script src/dev/audio_regression.gd --quit-after 6000
+godot --headless --fixed-fps 60 --path . --script src/dev/animation_regression.gd --quit-after 9000
+godot --headless --fixed-fps 60 --path . --script src/dev/menu_ux_regression.gd --quit-after 3000
+```
+
+The online suite is different: it runs in real time, so leave `--fixed-fps` off. It hosts a game and starts more copies of itself as guests on this machine, then checks the lobby, the puck drop, remote controls, a player leaving, a late joiner being turned away, a goal and its replay, the host's pause, the final horn, a rematch, the host leaving, and a second game over a simulated slow and lossy connection. It takes about two minutes and ends with `ONLINE failures=0`.
+
+```
+godot --headless --path . --script src/dev/online_regression.gd
+```
+
+The suites, the demo and the simulator always use the stock looks and start on Lake Nokomis, so they never read or change your saved locker.
+
+Other useful commands follow.
+
+```
+# Computer plays computer for 180 seconds as fast as the machine allows, then prints
+# every goal, the final score, and counts of shots, passes and steals, with a line
+# per team that adds saucers, one-timers, dekes, blocks and checks.
+godot --headless --fixed-fps 60 --path . -- --sim=180
+
+# Pick the clubs by their order in the manual's table (0 Loons to 7 Iron) and the skill
+# of both sides or each side. --seed makes a game repeatable.
+godot --headless --fixed-fps 60 --path . -- --sim=180 --home=4 --away=3 --skill=0.94
+godot --headless --fixed-fps 60 --path . -- --sim=180 --home-skill=0.18 --away-skill=0.6 --seed=7
+
+# The same by arcade rules. The team lines add big hits, knockdowns and specials.
+# Works with --game too.
+godot --headless --fixed-fps 60 --path . -- --sim=180 --arcade
+
+# Free Skate routine: chase the puck, score, hockey stop, carve, brake. Prints speed
+# and state four times a second.
+godot --headless --fixed-fps 60 --path . -- --demo
+
+# Skip the menu and go straight into a 4-on-4 game.
+godot --path . -- --game
+
+# Start on a pond without changing the saved one: 0 Nokomis, 1 Isles, 2 Gull,
+# 3 Bemidji, 4 Duluth, 5 Gunflint. Works with --game, --demo and --sim too.
+godot --path . -- --game --pond=4
+```
+
+To try online play with two windows on one machine, host in one and join in the other. `--host` and `--join=` skip the menus, and the `--net-` options make the connection worse on purpose: milliseconds of delay each way, milliseconds of random extra delay, and the share of packets thrown away.
+
+```
+godot --path . -- --host --no-upnp
+godot --path . -- --join=127.0.0.1 --net-lag=60 --net-jitter=15 --net-loss=0.02
+```
+
+`--no-upnp` leaves the router alone, and `--no-predict` shows a guest their own skater as the host sees it, for comparing.
+
+Add `--shots=/some/folder` to any windowed run to save a screenshot every second, and `--closeup` with `--demo` to put the camera beside the skater for a look at the model.
