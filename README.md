@@ -14,6 +14,7 @@ Use the arrow keys or D-pad to navigate. Change a setting with left or right. Pr
 
 - **4-on-4 Game** lets you pick two of eight teams, choose Rookie, Pro or All-Star, and play by Pond Rules or [Arcade](#arcade) rules. Each game lasts three minutes of live play. Ties go to sudden death. Your computer teammates stay at the default skill level. The bottom of the setup screen describes the highlighted club's style, or what the highlighted difficulty or rules change.
 - **Nokomis Cup** draws an eight-team knockout bracket. Win a quarterfinal, semifinal and final to claim the trophy. The cup travels: the quarterfinal and semifinal are on two of the other lakes and the final is always on Lake Nokomis. The bracket screen names each round's pond and your next opponent's style. You play your own games. The other games in the bracket use randomized scorelines, including overtime tiebreakers. After a loss, the remaining games resolve and you can see who won. The run stays in memory until you return to the title or exit.
+- **Career** takes one club through seasons in three leagues, and is also the way into the Team Builder and the Trophy Case. See [Career](#career).
 - **Free Skate** gives you one skater, a puck, two goals and unlimited time. Either goal counts.
 - **Skills & Controls** opens five practice drills, six starting roles, two controller layouts and a five-page field guide. Left and right change a setting immediately. Back returns to the title with your choices active for this session.
 - **Locker Room** is where you pick your skater's number, hat, hair, gloves, stick and the rest. See [Locker Room](#locker-room).
@@ -48,22 +49,74 @@ Your skater stands at centre ice and turns slowly while you change things. Up an
 | Number | 0 to 99. A computer teammate with the same number takes another. |
 | Shoots | Right or left. This is the side you carry the puck on, so it changes how the game plays, not only how it looks. |
 | Headwear | Toque, beanie, helmet, ball cap, trapper, ear band or no hat |
-| Hat colour | The club's colours or one of eleven of your own |
+| Hat colour | The club's colours or one of eleven of your own, and one to win |
 | Hair, hair colour | Short, flow or shaved, in six colours |
 | Face | Clean, mustache or beard |
 | Skin | Six tones |
 | Eyewear | None or shades |
-| Under the jersey | Nothing, or a hoodie in grey, black, navy or cream |
-| Gloves | Brown leather, black, navy, white, red or the club's colours |
-| Stick | Wood, carbon, white, gold, retro blue or the club's colours |
-| Tape | Black, white, pink or the club's colour |
-| Skates | Black, white, vintage brown or blackout |
+| Under the jersey | Nothing, or a hoodie in grey, black, navy or cream, and two to win |
+| Gloves | Brown leather, black, navy, white, red or the club's colours, and two to win |
+| Stick | Wood, carbon, white, gold, retro blue or the club's colours, and three to win |
+| Tape | Black, white, pink or the club's colour, and two to win |
+| Skates | Black, white, vintage brown or blackout, and two to win |
 
 **Surprise Me** deals a random look and keeps your number and shooting side. Apart from **Shoots**, nothing here changes how your skater plays; that is what roles are for.
 
+The gear "to win" is unlocked by trophies and stays out of the lists until you have it. See [Trophy Case](#trophy-case).
+
 Each club wears one of four jersey designs (classic, yoke, hoops, clean) in its own colours, with its initial on the chest. Computer skaters get a look of their own that stays the same from game to game, so you can learn who is who.
 
-Looks, and the pond you picked, are kept in a small text file, `locker.cfg`, in the game's user folder (on a Mac: `~/Library/Application Support/Godot/app_userdata/Pond Hockey Championships/`). Delete it to start over.
+Looks, the pond you picked, your career, your clubs and your trophies are kept in a small text file, `locker.cfg`, in the game's user folder (on a Mac: `~/Library/Application Support/Godot/app_userdata/Pond Hockey Championships/`). Delete it to start over.
+
+## Career
+
+Pick **Career** on the main menu, choose a club and Pond Rules or Arcade, and start in the Park League. The career is for one player.
+
+- **A season** is seven games, one against each of the other seven clubs, on a tour of the six ponds. You play your own games. The other three games each week get quick results. A win is 2 points and an overtime loss is 1.
+- **The standings** come up after every game, with that week's results beside them. Enter plays the next game. Esc goes back to the career menu.
+- **The playoffs** are for the top four: first plays fourth and second plays third in the semifinals, then the final on Lake Nokomis. If you finish fifth or lower, they are played without you.
+- **Going up**: reach the final and you start next season a league higher. The Park League plays at Rookie, the City League at Pro and the State League at All-Star.
+- **Going down**: finish seventh or eighth in the City or State League and you drop one. Nobody drops out of the Park League.
+- **Saving**: the career is saved after every game. Leaving a game from the pause menu costs nothing; that game is still to play. **New Career** on the career menu erases it (it asks twice) and keeps your trophies and clubs.
+
+### Team Builder
+
+Make up to four clubs of your own. The builder opens on a new club that the game has made up; **Keep This Team** keeps it and **Another Idea** deals a different one. Your skater from the Locker Room models the jersey while you change it.
+
+| Row | Choices |
+|---|---|
+| Team | Step through your clubs, and a new one while there is room |
+| Name | Type up to ten characters, or use left and right for ideas. Two clubs cannot share a name |
+| Town | One of eighteen Minnesota towns |
+| Sweater, Stripe | Eighteen colours each. They cannot be the same |
+| Design | Classic, yoke, hoops or clean, and two more to win |
+| Style | How the computer runs the club: one of the eight styles in [The eight clubs](#the-eight-clubs) |
+| Skater 1 to 4 | The role of each skater in the lineup |
+
+**Surprise Me** changes the colours, design, style and lineup and keeps the name and town. **Delete Team** asks twice, and refuses while your career is with that club. A club you have made appears after the stock eight in every team list: 4-on-4, the Nokomis Cup, Local Play, the Locker Room's jersey row and a new career. In the cup and in a career it takes the place of one of the eight.
+
+### Trophy Case
+
+Fourteen trophies, each of which unlocks one thing. The Trophy Case shows how far along each one is. Games count when a person, or people on the same team, play the computer. A game between two people counts for nothing.
+
+| Trophy | How | Unlocks |
+|---|---|---|
+| First Win | Win a game | Candy cane stick |
+| Regular | Win 10 games | Gold gloves |
+| Fifty Goals | Score 50 goals | Red hot stick |
+| Shutout | Win without letting one in | Ice blue skates |
+| Sudden Death | Win a game in overtime | Gold tape |
+| Pond Hopper | Win on all six ponds | Teal hat |
+| Cup Winner | Win the Nokomis Cup | Throwback jersey design |
+| Giant Killer | Beat an All-Star team | Red hoodie |
+| Bruiser | Land 25 big hits in Arcade | Purple gloves |
+| Long Range | Score 5 long-shot doubles in Arcade | Neon stick |
+| Showtime | Use 10 specials in Arcade | Neon tape |
+| Park Champs | Win the Park League final | Forest hoodie |
+| City Champs | Win the City League final | Captain jersey design |
+| State Champs | Win the State League final | Gold skates |
+
+A new prize is named on the result screen of the game that won it. Gear goes into the Locker Room lists and jersey designs into the Team Builder.
 
 ## Local Play
 
@@ -251,6 +304,8 @@ Everything that shapes the game is a number you can change in the Godot Inspecto
 
 Team names and colours are in `src/game/team.gd`.
 
+**Career, clubs and trophies**: the season's length, the number of playoff places and the tour of the ponds are constants at the top of `src/game/career.gd`. The Team Builder's colours, name ideas and towns are lists in `src/game/custom_club.gd`. Each trophy is one line in `src/game/trophies.gd`: the record it watches, how high that has to get, and the choice it unlocks. To add a prize, add the choice to the end of its list in `src/skater/skater_look.gd` (or a design to `Team.KITS`), then add a trophy that names it.
+
 **Ponds**: `src/rink/pond.gd` has each pond's sky, sun or moon, floodlights, fog, snowfall, ice colour and sounds as plain values, with the stock ones at the top of the file. What stands on the bank is in `src/rink/scenery.gd`, one `_dress_...()` function per pond, built from the props in `src/rink/landmarks.gd`. To add a pond, add it to `Pond.Id` and `COUNT`, give it values in `Pond.named()`, write its `_dress_...()` function and add it to the list in `Scenery.show_pond()`. The camera in a game sees only the far bank, out to about 30 metres behind the boards and 5 metres up, so put what matters there. Anything further back shows in the opening shot, replays and the Locker Room. At night, set `light_specular` to 0 on any light that faces the camera, or the ice mirrors it as a white blob.
 
 **Club styles**: `src/ai/team_style.gd` has one line of seven dials (0 to 1) and a four-skater lineup per club: forecheck, passing, shooting, tempo, physical, flair and caution. Each dial is described at the top of the file. After a change, play the clubs against each other with the `--sim` command under Testing tools to see what it did.
@@ -289,10 +344,12 @@ Three things must stay as they are for the game to pick the model up:
 ```
 scenes/          main.tscn (the game), skater.tscn, puck.tscn
 src/game/        match.gd, team.gd, championship.gd, goal_replay.gd
+                 career.gd (seasons, standings, playoffs, going up and down)
+                 custom_club.gd (a Team Builder club), trophies.gd (what to do and what it unlocks)
                  arcade.gd (arcade rules: heat, big hits, the six specials and their effects)
                  skills_rink.gd (five practice stations)
                  local_player.gd (controls), local_roster.gd (lobby and skater assignments)
-                 locker.gd (saved looks for the four players)
+                 locker.gd (the save file: looks, clubs, the career and the records)
 src/skater/      skater.gd (movement, shooting, passing, poke checks)
                  skate_skills.gd (skater roles, moves, stamina and contact)
                  skater_visual.gd (poses and dresses the Blender model), player_controller.gd (input)
@@ -305,10 +362,12 @@ src/rink/        rink.gd, goal.gd, ice_marks.gd (skate cuts), crowd.gd (spectato
                  landmarks.gd (cabins, fish houses, the lift bridge, Paul and Babe and the other props)
                  kit.gd (small helpers for building props out of boxes and cylinders)
 src/camera/      broadcast_camera.gd
-src/ui/          hud.gd (scoreboard and banners), clubhouse.gd (menus and bracket), field_guide.gd
+src/ui/          hud.gd (scoreboard and banners), field_guide.gd
+                 clubhouse.gd (menus, bracket, standings, Team Builder and Trophy Case pages)
 src/audio/       pond_audio.gd (music, ambience and effects)
 src/dev/         demo_pilot.gd, shot_recorder.gd, regression.gd, local_regression.gd, skills_regression.gd,
-                 ai_regression.gd, locker_regression.gd, pond_regression.gd, arcade_regression.gd
+                 ai_regression.gd, locker_regression.gd, pond_regression.gd, arcade_regression.gd,
+                 career_regression.gd
 shaders/         ice, skate marks, shadows under the blades, rings on the ice, arcade rings,
                  lit windows on the skyline, the northern lights
 art/blender/     skater.blend and the scripts that build and export it
@@ -322,7 +381,7 @@ Large binary files (`.blend`, `.glb`, `.png`, audio and others listed in `.gitat
 
 ## Testing tools
 
-Import once after a fresh checkout. The regression suites drive keyboard and simulated gamepad input, exercise the buzzer, replays and pause, and use controlled scores to test the bracket. The local suite also checks joining, switching, camera framing, controller replacement and co-op rounds. The skills suite covers the drills, puck physics, controls, roles, give-and-go and defense. The AI suite sets up situations and checks what the computer does: team shape, late-game plans, pass selection, shot blocks and skating around the goal. The pond suite builds all six ponds and checks the menu row, the saved choice, the opening shot and where each cup round is played. The arcade suite checks the rules row, the heat meter, big hits, each special and the double for a long shot, and that a Pond Rules game has none of it. A nonzero exit or missing `REGRESSION failures=0` indicates failure.
+Import once after a fresh checkout. The regression suites drive keyboard and simulated gamepad input, exercise the buzzer, replays and pause, and use controlled scores to test the bracket. The local suite also checks joining, switching, camera framing, controller replacement and co-op rounds. The skills suite covers the drills, puck physics, controls, roles, give-and-go and defense. The AI suite sets up situations and checks what the computer does: team shape, late-game plans, pass selection, shot blocks and skating around the goal. The pond suite builds all six ponds and checks the menu row, the saved choice, the opening shot and where each cup round is played. The arcade suite checks the rules row, the heat meter, big hits, each special and the double for a long shot, and that a Pond Rules game has none of it. The career suite plays a club through seasons, playoffs, promotion and relegation, builds and deletes clubs in the Team Builder, earns trophies and checks what they unlock, and reads it all back from a save. A nonzero exit or missing `REGRESSION failures=0` indicates failure.
 
 ```
 godot --headless --path . --import
@@ -333,6 +392,7 @@ godot --headless --fixed-fps 60 --path . --script src/dev/ai_regression.gd --qui
 godot --headless --fixed-fps 60 --path . --script src/dev/locker_regression.gd --quit-after 8000
 godot --headless --fixed-fps 60 --path . --script src/dev/pond_regression.gd --quit-after 9000
 godot --headless --fixed-fps 60 --path . --script src/dev/arcade_regression.gd --quit-after 12000
+godot --headless --fixed-fps 60 --path . --script src/dev/career_regression.gd --quit-after 9000
 ```
 
 The suites, the demo and the simulator always use the stock looks and start on Lake Nokomis, so they never read or change your saved locker.

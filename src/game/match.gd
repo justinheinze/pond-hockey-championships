@@ -15,9 +15,11 @@ enum Phase { DROP, PLAY, GOAL, FINAL, REPLAY }
 
 const SKATER_SCENE := preload("res://scenes/skater.tscn")
 const FEET_PER_METRE := 3.28084
-const MENU := ["4-ON-4 GAME", "NOKOMIS CUP", "FREE SKATE", "SKILLS & CONTROLS", "LOCKER ROOM", "LOCAL PLAY", "POND", "QUIT"]
-## The row of the main menu that picks where to play.
-const POND_ROW := 6
+const MENU := ["4-ON-4 GAME", "NOKOMIS CUP", "CAREER", "FREE SKATE", "SKILLS & CONTROLS", "LOCKER ROOM", "LOCAL PLAY", "POND", "QUIT"]
+## The rows of the main menu that open the career and pick where to play.
+const CAREER_ROW := 2
+const POND_ROW := 7
+const TROPHIES_A_PAGE := 7
 ## Numbers the computer's skaters wear, in order, skipping any a person has taken.
 const NUMBERS := [7, 12, 23, 9, 14, 19, 4, 27, 16, 88]
 const LEVELS := ["ROOKIE", "PRO", "ALL-STAR"]
@@ -44,6 +46,20 @@ var arcade: Arcade
 var _last_boom := 0
 var _cup: Championship
 var _cup_setup := false
+## The season a game belongs to. Null outside career games.
+var _career: Career
+## True once NEW CAREER or DELETE TEAM has been pressed and needs a second press.
+var _erase_armed := false
+## The Team Builder borrows the locker room's skater. _build_slot is the club
+## being changed; one past the last is the new club on offer (_draft).
+var _builder := false
+var _build_slot := 0
+var _draft: CustomClub
+var _build_note := ""
+var _trophy_page := 0
+## Big hits landed and specials used by the player's side this game.
+var _hits := 0
+var _specials := 0
 var station := SkillsRink.Drill.EDGES
 var training: SkillsRink
 var _guide_page := 0
@@ -124,6 +140,7 @@ func _ready() -> void:
 	menu.chosen.connect(_choose)
 	menu.adjust.connect(_adjust)
 	menu.back.connect(_back)
+	menu.typed.connect(_on_typed)
 	puck.passed.connect(_pass_attempt)
 	rink.goal_scored.connect(_on_goal)
 	puck.rink_half = rink.half_extents()
@@ -167,6 +184,8 @@ func _ready() -> void:
 	# A pond named on the command line is for this run only and leaves the
 	# saved one alone.
 	var loaded := locker.load_file()
+	Team.customs = locker.clubs
+	_refresh_unlocks()
 	if loaded and "--arcade" not in args:
 		_rules = locker.rules
 	if loaded and not pond_given:
@@ -194,15 +213,29 @@ func _ready() -> void:
 
 func _start(new_mode: Mode, with_player: bool = true) -> void:
 	mode = new_mode
-	_show_pond(_cup.pond() if _cup != null and mode == Mode.GAME else _pond)
+	var where_to := _pond
+	if mode == Mode.GAME and _cup != null:
+		where_to = _cup.pond()
+	elif mode == Mode.GAME and _career != null:
+		where_to = _career.pond()
+	_show_pond(where_to)
 	_all_computer = not with_player or mode == Mode.ATTRACT
 	sound.on_ice = mode not in [Mode.ATTRACT, Mode.LOCKER] and _sim_left < 0
 	_clear()
 	menu.close()
 	_stats = {"shots": 0, "passes": 0, "catches": 0, "steals": 0, "lost": 0}
 	_shot_speed = 0.0
+	_hits = 0
+	_specials = 0
 	home = Team.club(_club)
-	away = Team.club(_cup.opponent() if _cup != null and mode == Mode.GAME else _rival)
+	if mode == Mode.LOCKER and _builder:
+		home = Team.from_custom(_build_club(), Team.CLUBS.size() + _build_slot)
+	var visitors := _rival
+	if mode == Mode.GAME and _cup != null:
+		visitors = _cup.opponent()
+	elif mode == Mode.GAME and _career != null:
+		visitors = _career.opponent()
+	away = Team.club(visitors)
 	home.attack_dir = 1.0
 	home.target_goal = rink.goals[1]
 	home.own_goal = rink.goals[0]
@@ -249,7 +282,7 @@ func _start(new_mode: Mode, with_player: bool = true) -> void:
 		_spawn(away, team_size)
 		if mode == Mode.GAME and with_player:
 			roster.start_game()
-		if mode == Mode.GAME and _rules == 1:
+		if mode == Mode.GAME and _game_rules() == 1:
 			_add_arcade()
 		_add_brain(home, away)
 		_add_brain(away, home)
@@ -268,12 +301,25 @@ func _start(new_mode: Mode, with_player: bool = true) -> void:
 		var billing := "%s    •    %s  vs  %s" % [where.town.to_upper(), home.name, away.name]
 		if _cup != null:
 			billing = "%s    •    %s" % [where.town.to_upper(), Championship.ROUNDS[_cup.stage]]
+		elif _career != null:
+			billing = "%s    •    %s    •    %s" % [where.town.to_upper(), Career.LEAGUES[_career.league], _career.stage_title()]
 		hud.show_banner(where.name, billing, opening_seconds - 0.7, Hud.ICE)
 	elif mode == Mode.FREE_SKATE and not _is_demo:
 		hud.show_toast("%s    •    %s" % [scenery.pond.name, scenery.pond.town.to_upper()])
 	_open_wide = false
 	if mode == Mode.GAME and roster.missing_player() != null:
 		_pause()
+
+
+## Arcade or pond rules for the game being played. A career keeps to the
+## rules it began with.
+func _game_rules() -> int:
+	return _career.rules if _career != null else _rules
+
+
+## How hard the computer is trying: 0 rookie, 1 pro, 2 all-star.
+func _level() -> int:
+	return _career.league if _career != null else _difficulty
 
 
 ## Put up a pond's scenery, ice and sounds. The rink itself never changes.
@@ -521,14 +567,70 @@ func _finish() -> void:
 		clock = match_seconds
 		return
 	var label := "OVERTIME" if overtime else "FINAL SCORE"
+	var had := Trophies.won(locker.records)
 	if _cup != null:
 		label = Championship.ROUNDS[_cup.stage] + "    /    " + label
 		_cup.record(home, away, overtime)
+		if _cup.champion == _club and not _cup.eliminated and _counts():
+			locker.add("cups")
+	elif _career != null:
+		label = "%s    /    %s    /    %s" % [Career.LEAGUES[_career.league], _career.stage_title(), label]
+		var decider := _career.stage == Career.Stage.FINAL
+		_career.record(home, away, overtime)
+		if decider and winner == home:
+			locker.add("league%d" % _career.league)
+	var prizes := _keep_score(had)
 	hud.show_play(false)
 	menu.home = home
 	menu.away = away
-	var options := ["VIEW BRACKET"] if _cup != null else ["REMATCH", "MAIN MENU"]
+	var options := ["REMATCH", "MAIN MENU"]
+	if _cup != null:
+		options = ["VIEW BRACKET"]
+	elif _career != null:
+		options = ["STANDINGS"]
 	menu.show_page(Clubhouse.Page.RESULTS, winner.name + " WIN", options, 0, label)
+	if not prizes.is_empty():
+		menu.scout = "UNLOCKED    •    " + "    •    ".join(prizes)
+		sound.hit("power", 0.3, 1.3)
+
+
+## True for games that go towards the trophies: a person or a team of people
+## against the computer.
+func _counts() -> bool:
+	return mode == Mode.GAME and not _all_computer and _sim_left < 0.0 \
+		and roster.count_side(false) > 0 and roster.count_side(true) == 0
+
+
+## Add the game just finished to the player's records, and say which prizes
+## it won them. `before` is the trophies they already had.
+func _keep_score(before: Array[int]) -> Array:
+	if _counts():
+		locker.add("games")
+		locker.add("goals", home.score)
+		locker.add("hits", _hits)
+		locker.add("specials", _specials)
+		locker.add("doubles", int(home.tally.get("doubles", 0)))
+		if home.score > away.score:
+			locker.add("wins")
+			locker.add("shutouts", int(away.score == 0))
+			locker.add("ot_wins", int(overtime))
+			locker.add("star_wins", int(_level() == 2))
+			locker.records["ponds"] = int(locker.records.get("ponds", 0)) | (1 << scenery.pond.id)
+	var prizes := []
+	for i in Trophies.won(locker.records):
+		if i not in before:
+			prizes.append(Trophies.LIST[i].prize)
+	_refresh_unlocks()
+	if _counts() or _career != null:
+		locker.save()
+	return prizes
+
+
+## Tell the locker room which gear is still to be won.
+func _refresh_unlocks() -> void:
+	SkaterLook.shut = Trophies.shut(locker.records)
+	for look in locker.looks:
+		look.settle()
 
 
 # ------------------------------------------------------------------- things happen --
@@ -694,7 +796,9 @@ func _on_steal(by: Skater) -> void:
 
 
 ## One thud however many went down at once (an avalanche can flatten four).
-func _on_big_hit(_victim: Skater, _by: Skater) -> void:
+func _on_big_hit(_victim: Skater, by: Skater) -> void:
+	if by != null and by.team == home:
+		_hits += 1
 	var now := Time.get_ticks_msec()
 	if now - _last_boom > 120:
 		_last_boom = now
@@ -708,6 +812,7 @@ func _on_heat_full(team: Team) -> void:
 
 
 func _on_special(skater: Skater, title: String) -> void:
+	_specials += int(skater.team == home)
 	sound.hit("power", 0.42)
 	if skater.skills.role == SkateSkills.Role.TWO_WAY:
 		sound.hit("ice", 0.5, 1.7)
@@ -796,6 +901,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _title() -> void:
 	_cup = null
+	_career = null
+	_builder = false
+	_erase_armed = false
 	roster.clear()
 	if mode != Mode.ATTRACT:
 		_start(Mode.ATTRACT)
@@ -815,7 +923,7 @@ func _lobby() -> void:
 
 func _setup(row := 0) -> void:
 	if roster.local:
-		var choices := ["HOME|" + Team.CLUBS[_club][0], "AWAY|" + Team.CLUBS[_rival][0],
+		var choices := ["HOME|" + Team.title(_club), "AWAY|" + Team.title(_rival),
 			"DIFFICULTY|" + LEVELS[_difficulty], "RULES|" + RULES[_rules], "DROP THE PUCK"]
 		if roster.count_side(true) == 0:
 			choices.append("PLAY NOKOMIS CUP")
@@ -823,14 +931,14 @@ func _setup(row := 0) -> void:
 		menu.show_page(Clubhouse.Page.SETUP, "LOCAL PLAY", choices, row, line)
 		menu.scout = _scout(row)
 		return
-	var options := ["YOUR TEAM|" + Team.CLUBS[_club][0]]
+	var options := ["YOUR TEAM|" + Team.title(_club)]
 	if not _cup_setup:
-		options.append("OPPONENT|" + Team.CLUBS[_rival][0])
+		options.append("OPPONENT|" + Team.title(_rival))
 	options.append("DIFFICULTY|" + LEVELS[_difficulty])
 	options.append("RULES|" + RULES[_rules])
 	options.append("DRAW BRACKET" if _cup_setup else "DROP THE PUCK")
 	var title := "NOKOMIS CUP" if _cup_setup else "4-ON-4 GAME"
-	var town: String = Team.CLUBS[_club][3]
+	var town := Team.town(_club)
 	menu.show_page(Clubhouse.Page.SETUP, title, options, row, town + "    /    " + ("Win three games to lift the cup" if _cup_setup else "Three minutes  •  Sudden death OT"))
 	menu.scout = _scout(row)
 
@@ -850,7 +958,7 @@ func _scout(row: int) -> String:
 		return "%s|%s" % [RULES[_rules], RULE_NOTES[_rules]]
 	var club := _club if row == 0 or _cup_setup else _rival
 	var style := TeamStyle.for_club(club)
-	return "%s  •  %s|%s" % [Team.CLUBS[club][0], style.name, style.blurb]
+	return "%s  •  %s|%s" % [Team.title(club), style.name, style.blurb]
 
 
 func _adjust(row: int, step: int) -> void:
@@ -867,6 +975,23 @@ func _adjust(row: int, step: int) -> void:
 	if menu.page == Clubhouse.Page.GUIDE:
 		_guide(_guide_page + step)
 		return
+	if menu.page == Clubhouse.Page.TROPHIES:
+		_trophies(_trophy_page + step)
+		return
+	if menu.page == Clubhouse.Page.CAREER:
+		if locker.career == null and row == 0:
+			_club = posmod(_club + step, Team.total())
+			if _club == _rival:
+				_rival = posmod(_rival + step, Team.total())
+		elif locker.career == null and row == 1:
+			_rules = posmod(_rules + step, RULES.size())
+			locker.rules = _rules
+			locker.save()
+		_career_menu(row)
+		return
+	if menu.page == Clubhouse.Page.BUILDER:
+		_build(row, step)
+		return
 	if menu.page == Clubhouse.Page.SKILLS:
 		match row:
 			0: station = posmod(station + step, SkillsRink.NAMES.size()) as SkillsRink.Drill
@@ -880,9 +1005,9 @@ func _adjust(row: int, step: int) -> void:
 			_dress_model("hat")
 		elif row == 1:
 			# Try the gear on with another club's jersey.
-			_club = posmod(_club + step, Team.CLUBS.size())
+			_club = posmod(_club + step, Team.total())
 			if _club == _rival:
-				_rival = posmod(_rival + step, Team.CLUBS.size())
+				_rival = posmod(_rival + step, Team.total())
 			_locker_row = row
 			_start(Mode.LOCKER)
 		elif row - 2 < SkaterLook.FIELDS.size():
@@ -893,13 +1018,13 @@ func _adjust(row: int, step: int) -> void:
 	if menu.page != Clubhouse.Page.SETUP or row >= _settings():
 		return
 	if row == 0:
-		_club = posmod(_club + step, Team.CLUBS.size())
+		_club = posmod(_club + step, Team.total())
 		if _club == _rival:
-			_rival = posmod(_rival + step, Team.CLUBS.size())
+			_rival = posmod(_rival + step, Team.total())
 	elif row == 1 and not _cup_setup:
-		_rival = posmod(_rival + step, Team.CLUBS.size())
+		_rival = posmod(_rival + step, Team.total())
 		if _rival == _club:
-			_rival = posmod(_rival + step, Team.CLUBS.size())
+			_rival = posmod(_rival + step, Team.total())
 	elif row == _settings() - 1:
 		_rules = posmod(_rules + step, RULES.size())
 		locker.rules = _rules
@@ -969,13 +1094,284 @@ func _bracket() -> void:
 	var title := "ROUND %d    /    %s" % [_cup.stage + 1, Championship.ROUNDS[_cup.stage]]
 	var action: String = "PLAY " + Championship.ROUNDS[_cup.stage]
 	if _cup.champion >= 0:
-		title = ("CHAMPIONS    /    " if not _cup.eliminated else "CUP WINNER    /    ") + Team.CLUBS[_cup.champion][0]
+		title = ("CHAMPIONS    /    " if not _cup.eliminated else "CUP WINNER    /    ") + Team.title(_cup.champion)
 		action = "MAIN MENU"
 	menu.show_page(Clubhouse.Page.DRAW, title, [action])
 	if _cup.champion < 0:
 		var next := _cup.opponent()
 		var style := TeamStyle.for_club(next)
-		menu.scout = "NEXT  •  %s  •  %s|%s" % [Team.CLUBS[next][0], style.name, style.blurb]
+		menu.scout = "NEXT  •  %s  •  %s|%s" % [Team.title(next), style.name, style.blurb]
+
+
+# --------------------------------------------------------------------- the career --
+
+## The career's own menu: start one or carry on, and the way into the Team
+## Builder and the Trophy Case. `at` puts the cursor on the row that starts
+## with it.
+func _career_menu(row := 0, at := "") -> void:
+	var career := locker.career
+	var options := []
+	var line := "Three leagues  •  Seven games a season  •  Top four play off"
+	if career == null:
+		options = ["YOUR TEAM|" + Team.title(_club), "RULES|" + RULES[_rules], "START CAREER", "TEAM BUILDER", "TROPHY CASE"]
+	else:
+		options = ["CONTINUE|" + career.stage_title(), "TEAM BUILDER", "TROPHY CASE",
+			"NEW CAREER" + ("|AGAIN TO ERASE" if _erase_armed else "")]
+		line = "%s    /    %s    /    Season %d" % [Team.title(career.club), Career.LEAGUES[career.league], career.season]
+	for i in options.size():
+		if at != "" and str(options[i]).begins_with(at):
+			row = i
+	menu.show_page(Clubhouse.Page.CAREER, "CAREER", options, clampi(row, 0, options.size() - 1), line)
+	menu.scout = _career_scout(menu.index)
+
+
+## Two lines about the highlighted row of the career menu.
+func _career_scout(row: int) -> String:
+	var career := locker.career
+	var label: String = str(menu.rows[row]).split("|")[0]
+	match label:
+		"YOUR TEAM":
+			var style := TeamStyle.for_club(_club)
+			return "%s  •  %s|%s" % [Team.title(_club), style.name, style.blurb]
+		"RULES":
+			return "%s|%s" % [RULES[_rules], RULE_NOTES[_rules]]
+		"START CAREER":
+			return "PARK LEAGUE|Start at the bottom against rookies. Reach a final to move up"
+		"CONTINUE":
+			if career.stage == Career.Stage.DONE:
+				return career.verdict()
+			var next := career.opponent()
+			return "NEXT  •  %s  •  %s|%s  •  %s" % [Team.title(next), Pond.title(career.pond()),
+				RULES[career.rules].capitalize(), LEVELS[career.league].capitalize() + " opposition"]
+		"TEAM BUILDER":
+			return "%d OF %d CLUBS MADE|Name a club, dress it and pick how it plays. It joins every team list" % [locker.clubs.size(), CustomClub.MAX]
+		"TROPHY CASE":
+			return "%d OF %d WON|Each trophy unlocks gear for the Locker Room or a jersey design" % [Trophies.won(locker.records).size(), Trophies.LIST.size()]
+		"NEW CAREER":
+			return "START OVER|Erases this career. Trophies, gear and clubs are kept"
+	return ""
+
+
+## Back to the career menu from a game, the builder or the standings.
+func _career_hub(at := "") -> void:
+	_career = null
+	_builder = false
+	_erase_armed = false
+	if mode != Mode.ATTRACT:
+		roster.clear()
+		_start(Mode.ATTRACT)
+	_career_menu(0, at)
+
+
+func _standings() -> void:
+	var career := locker.career
+	hud.show_play(false)
+	var action := "PLAY " + career.stage_title()
+	var line := career.stage_title()
+	var note := ""
+	if career.stage == Career.Stage.DONE:
+		var verdict := career.verdict().split("|")
+		action = "NEXT SEASON"
+		line = verdict[0]
+		note = "SEASON %d IS OVER|%s" % [career.season, verdict[1]]
+	else:
+		var next := career.opponent()
+		var style := TeamStyle.for_club(next)
+		note = "NEXT  •  %s  •  %s|%s  •  %s" % [Team.title(next), Pond.title(career.pond()), style.name, style.blurb]
+	menu.show_page(Clubhouse.Page.TABLE, Career.LEAGUES[career.league], [action], 0, line)
+	menu.career = career
+	menu.scout = note
+
+
+func _play_career() -> void:
+	_career = locker.career
+	_club = _career.club
+	_mend_picks()
+	roster.clear()
+	ai_skill = [0.18, _default_skill, 0.94][_career.league]
+	_open_wide = true
+	_start(Mode.GAME)
+
+
+func _trophies(page: int) -> void:
+	var pages := ceili(float(Trophies.LIST.size()) / TROPHIES_A_PAGE)
+	_trophy_page = posmod(page, pages)
+	var lines := []
+	for i in range(_trophy_page * TROPHIES_A_PAGE, mini((_trophy_page + 1) * TROPHIES_A_PAGE, Trophies.LIST.size())):
+		var entry: Dictionary = Trophies.LIST[i]
+		lines.append("%d|%s|%s|%s|%d / %d" % [int(Trophies.earned(i, locker.records)), entry.title, entry.how,
+			entry.prize, Trophies.progress(i, locker.records), entry.need])
+	menu.show_page(Clubhouse.Page.TROPHIES, "TROPHY CASE", lines, 0,
+		"%d OF %d WON     /     %d OF %d" % [Trophies.won(locker.records).size(), Trophies.LIST.size(), _trophy_page + 1, pages])
+
+
+# --------------------------------------------------------------- the team builder --
+
+## The club on the builder's skater: one already made, or the new one on offer.
+func _build_club() -> CustomClub:
+	if _build_slot < locker.clubs.size():
+		return locker.clubs[_build_slot]
+	if _draft == null:
+		_draft = CustomClub.random(locker.names_taken())
+	return _draft
+
+
+## How many stops the builder's TEAM row has: every club made, and a new one
+## while there is room.
+func _build_stops() -> int:
+	return mini(locker.clubs.size() + 1, CustomClub.MAX)
+
+
+func _open_builder() -> void:
+	_builder = true
+	_build_slot = 0
+	_build_note = ""
+	_locker_slot = 0
+	_locker_row = 0
+	_start(Mode.LOCKER)
+
+
+func _builder_menu(row := 0) -> void:
+	var made := _build_club()
+	var style := TeamStyle.for_club(made.style)
+	var options := []
+	var line := "%s    •    %s" % [made.town_name(), style.name]
+	if _build_slot >= locker.clubs.size():
+		options = ["TEAM|NEW    •    %d OF %d" % [_build_slot + 1, _build_stops()], "KEEP THIS TEAM", "ANOTHER IDEA", "DONE"]
+		line = "%s of %s    •    Keep them, then make them yours" % [made.name, made.town_name()]
+	else:
+		options = ["TEAM|%d OF %d" % [_build_slot + 1, _build_stops()], "NAME|" + made.name, "TOWN|" + made.town_name(),
+			"SWEATER|%s|%s" % [CustomClub.COLOURS[made.sweater][0], CustomClub.COLOURS[made.sweater][1]],
+			"STRIPE|%s|%s" % [CustomClub.COLOURS[made.stripe][0], CustomClub.COLOURS[made.stripe][1]],
+			"DESIGN|" + Team.KITS[made.kit], "STYLE|" + style.name]
+		for i in made.roles.size():
+			options.append("SKATER %d|%s" % [i + 1, SkateSkills.ROLES[made.roles[i]]])
+		options.append("SURPRISE ME")
+		options.append("DELETE TEAM" + ("|AGAIN TO DELETE" if _erase_armed else ""))
+		options.append("DONE")
+	row = clampi(row, 0, options.size() - 1)
+	var label: String = str(options[row]).split("|")[0]
+	if _build_note != "":
+		line = _build_note
+	elif label == "STYLE":
+		line = style.blurb
+	elif label.begins_with("SKATER"):
+		line = SkateSkills.FOCUS[made.roles[row - 7]]
+	elif label == "DESIGN":
+		var locked: Array = SkaterLook.shut.get("kit", [])
+		line = "%d of %d designs    •    More in the Trophy Case" % [Team.KITS.size() - locked.size(), Team.KITS.size()]
+	menu.show_page(Clubhouse.Page.BUILDER, "TEAM BUILDER", options, row, line)
+
+
+## Change one setting of the club being built.
+func _build(row: int, step: int) -> void:
+	_build_note = ""
+	_erase_armed = false
+	if row == 0:
+		_settle_name()
+		_build_slot = posmod(_build_slot + step, _build_stops())
+		_locker_row = 0
+		_start(Mode.LOCKER)
+		return
+	if _build_slot >= locker.clubs.size():
+		return
+	var made := _build_club()
+	var paint := CustomClub.COLOURS.size()
+	match row:
+		1:
+			# The next idea nobody is using.
+			var taken := locker.names_taken(_build_slot)
+			var at := CustomClub.NAMES.find(made.name)
+			for i in CustomClub.NAMES.size():
+				at = posmod(at + step, CustomClub.NAMES.size())
+				if CustomClub.NAMES[at] not in taken:
+					made.name = CustomClub.NAMES[at]
+					break
+		2:
+			made.town = posmod(made.town + step, CustomClub.TOWNS.size())
+		3:
+			made.sweater = posmod(made.sweater + step, paint)
+			if made.sweater == made.stripe:
+				made.sweater = posmod(made.sweater + step, paint)
+		4:
+			made.stripe = posmod(made.stripe + step, paint)
+			if made.stripe == made.sweater:
+				made.stripe = posmod(made.stripe + step, paint)
+		5:
+			var locked: Array = SkaterLook.shut.get("kit", [])
+			for i in Team.KITS.size():
+				made.kit = posmod(made.kit + step, Team.KITS.size())
+				if made.kit not in locked:
+					break
+		6:
+			made.style = posmod(made.style + step, Team.CLUBS.size())
+		7, 8, 9, 10:
+			made.roles[row - 7] = posmod(made.roles[row - 7] + step, SkateSkills.ROLES.size())
+		_:
+			return
+	locker.save()
+	_dress_club()
+
+
+## Put the club's jersey on the builder's skater and show the page again.
+func _dress_club() -> void:
+	var made := _build_club()
+	if is_instance_valid(_model):
+		home = Team.from_custom(made, Team.CLUBS.size() + _build_slot)
+		home.skaters.append(_model)
+		_model.team = home
+		_model.jersey_color = home.jersey
+		_model.trim_color = home.trim
+		_model.sock_color = home.sock
+		_model.toque_color = home.toques[0]
+		_model.kit = home.kit
+		_model.restyle()
+		_model_turn = 0.42
+		_model_hold = 2.6
+	_builder_menu(menu.index)
+
+
+func _on_typed(letter: String) -> void:
+	if not _builder or _build_slot >= locker.clubs.size():
+		return
+	var made := _build_club()
+	if letter == "\b":
+		made.name = made.name.substr(0, maxi(0, made.name.length() - 1))
+	else:
+		made.name = CustomClub.clean(made.name + letter)
+	_build_note = ""
+	sound.tick()
+	_dress_club()
+
+
+## A name left empty, or the same as another club's, is swapped for the first
+## idea going spare. Called when the cursor leaves the name.
+func _settle_name() -> void:
+	if not _builder or _build_slot >= locker.clubs.size():
+		return
+	var made: CustomClub = locker.clubs[_build_slot]
+	var tidy := made.name.strip_edges()
+	var taken := locker.names_taken(_build_slot)
+	if tidy == "" or tidy in taken:
+		_build_note = "Every club needs a name of its own" if tidy == "" else "There is already a club called %s" % tidy
+		for idea: String in CustomClub.NAMES:
+			if idea not in taken:
+				tidy = idea
+				break
+	if tidy != made.name or _build_note != "":
+		made.name = tidy
+		if menu.page == Clubhouse.Page.BUILDER and is_instance_valid(_model):
+			_dress_club()
+	locker.save()
+
+
+## The club picked for the next game may have been a Team Builder club that
+## is gone now.
+func _mend_picks() -> void:
+	if _club >= Team.total():
+		_club = 0
+	if _rival >= Team.total() or _rival == _club:
+		_rival = (_club + 1) % Team.CLUBS.size()
 
 
 func _choose(row: int) -> void:
@@ -986,14 +1382,16 @@ func _choose(row: int) -> void:
 			if row < 2:
 				_cup_setup = row == 1
 				_setup()
-			elif row == 2:
-				_start(Mode.FREE_SKATE)
+			elif row == CAREER_ROW:
+				_career_menu()
 			elif row == 3:
-				_skills_menu()
+				_start(Mode.FREE_SKATE)
 			elif row == 4:
+				_skills_menu()
+			elif row == 5:
 				_locker_row = 0
 				_start(Mode.LOCKER)
-			elif row == 5:
+			elif row == 6:
 				_lobby()
 			elif row == POND_ROW:
 				_adjust(row, 1)
@@ -1019,6 +1417,87 @@ func _choose(row: int) -> void:
 				_adjust(row, 1)
 		Clubhouse.Page.GUIDE:
 			_guide(_guide_page + 1)
+		Clubhouse.Page.TROPHIES:
+			_trophies(_trophy_page + 1)
+		Clubhouse.Page.CAREER:
+			var label: String = str(menu.rows[row]).split("|")[0]
+			var again := _erase_armed
+			_erase_armed = false
+			match label:
+				"START CAREER":
+					locker.career = Career.begin(_club, _rules)
+					locker.save()
+					_standings()
+				"CONTINUE":
+					_standings()
+				"TEAM BUILDER":
+					_open_builder()
+				"TROPHY CASE":
+					_trophies(0)
+				"NEW CAREER":
+					# Asked for twice, so a slip of the thumb costs nothing.
+					if again:
+						locker.career = null
+						locker.save()
+					else:
+						_erase_armed = true
+					_career_menu(0 if again else row)
+				_:
+					_adjust(row, 1)
+		Clubhouse.Page.TABLE:
+			var career := locker.career
+			if career.stage == Career.Stage.DONE:
+				career.next_season()
+				locker.save()
+				sound.hit("power", 0.3, 1.2)
+				_standings()
+			else:
+				_play_career()
+		Clubhouse.Page.BUILDER:
+			var label: String = str(menu.rows[row]).split("|")[0]
+			var again := _erase_armed
+			_erase_armed = false
+			match label:
+				"KEEP THIS TEAM":
+					locker.clubs.append(_build_club())
+					_draft = null
+					locker.save()
+					_builder_menu(1)
+				"ANOTHER IDEA":
+					_draft = null
+					_dress_club()
+				"SURPRISE ME":
+					var fresh := CustomClub.random(locker.names_taken())
+					var made := _build_club()
+					for field: String in ["sweater", "stripe", "kit", "style"]:
+						made.set(field, fresh.get(field))
+					made.roles = fresh.roles
+					locker.save()
+					_build_note = ""
+					_dress_club()
+				"DELETE TEAM":
+					if not again:
+						_erase_armed = true
+						_builder_menu(row)
+					elif locker.remove_club(_build_slot):
+						locker.save()
+						_mend_picks()
+						_build_slot = mini(_build_slot, _build_stops() - 1)
+						_locker_row = 0
+						_start(Mode.LOCKER)
+					else:
+						_build_note = "Your career is with this club. Start a new career first"
+						_builder_menu(row)
+				"DONE":
+					_settle_name()
+					_career_hub("TEAM BUILDER")
+				"NAME":
+					# Enter finishes a name, the way it does anywhere else.
+					_build_note = ""
+					_settle_name()
+					_builder_menu(row + 1)
+				_:
+					_build(row, 1)
 		Clubhouse.Page.LOBBY:
 			_setup()
 		Clubhouse.Page.SETUP:
@@ -1050,6 +1529,8 @@ func _choose(row: int) -> void:
 		Clubhouse.Page.RESULTS:
 			if _cup != null:
 				_bracket()
+			elif _career != null:
+				_standings()
 			elif row == 0:
 				_start(Mode.GAME)
 			else:
@@ -1082,8 +1563,17 @@ func _back() -> void:
 		Clubhouse.Page.RESULTS:
 			if _cup != null:
 				_bracket()
+			elif _career != null:
+				_standings()
 			else:
 				_title()
+		Clubhouse.Page.TABLE:
+			_career_hub("CONTINUE")
+		Clubhouse.Page.TROPHIES:
+			_career_menu(0, "TROPHY CASE")
+		Clubhouse.Page.BUILDER:
+			_settle_name()
+			_career_hub("TEAM BUILDER")
 		_:
 			_title()
 
@@ -1116,7 +1606,10 @@ func _refresh_hud() -> void:
 			_model_turn = 0.42
 			_model_hold = 1.5
 			(_model.get_node("Visual") as SkaterVisual).spin = _model_turn
-			_locker_menu(clampi(_locker_row, 0, SkaterLook.FIELDS.size() + 3))
+			if _builder:
+				_builder_menu(_locker_row)
+			else:
+				_locker_menu(clampi(_locker_row, 0, SkaterLook.FIELDS.size() + 3))
 		Mode.GAME, Mode.FREE_SKATE, Mode.TRAINING:
 			if roster.local:
 				hud.set_help(_local_help())
@@ -1141,12 +1634,12 @@ func _refresh_hud() -> void:
 func _locker_menu(row := 0) -> void:
 	var look := locker.look(_locker_slot)
 	var options := ["PLAYER|P%d%s" % [_locker_slot + 1, "  •  SOLO" if _locker_slot == 0 else ""],
-		"JERSEY|" + Team.CLUBS[_club][0]]
+		"JERSEY|" + Team.title(_club)]
 	for field: String in SkaterLook.FIELDS:
 		options.append("%s|%s" % [SkaterLook.TITLES[field], look.label(field)])
 	options.append("SURPRISE ME")
 	options.append("DONE")
-	menu.show_page(Clubhouse.Page.LOCKER, "LOCKER ROOM", options, row, "%s  •  %s jersey" % [Team.CLUBS[_club][3], Team.KITS[Team.CLUB_KITS[_club]].capitalize()])
+	menu.show_page(Clubhouse.Page.LOCKER, "LOCKER ROOM", options, row, "%s  •  %s jersey" % [Team.town(_club), Team.KITS[Team.kit_of(_club)].capitalize()])
 
 
 ## Put the current look on the skater in the locker room, keep it, and turn
@@ -1175,7 +1668,22 @@ func _refresh_tip() -> void:
 	if menu.page == Clubhouse.Page.TITLE:
 		# Say what the pond is like while its row is highlighted.
 		menu.subtitle = "%s    •    %s" % [scenery.pond.town, scenery.pond.blurb] if menu.index == POND_ROW else ""
+		if menu.index == CAREER_ROW:
+			menu.subtitle = "Seasons and playoffs    •    Team Builder    •    Trophy Case"
 		menu.queue_redraw()
+	if menu.page == Clubhouse.Page.CAREER:
+		if _erase_armed:
+			_erase_armed = false
+			_career_menu(menu.index)
+		menu.scout = _career_scout(menu.index)
+		menu.queue_redraw()
+	if menu.page == Clubhouse.Page.BUILDER:
+		# Leaving the name row settles what was typed; every row has its own line.
+		_erase_armed = false
+		_build_note = ""
+		_settle_name()
+		if menu.page == Clubhouse.Page.BUILDER:
+			_builder_menu(menu.index)
 	if menu.page == Clubhouse.Page.SETUP:
 		menu.scout = _scout(menu.index)
 		menu.queue_redraw()

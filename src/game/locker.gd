@@ -1,7 +1,9 @@
 class_name Locker
 extends RefCounted
-## The look each of the four local players keeps between sessions.
-## Player 1's is also the solo player's. Saved as plain text in user://locker.cfg
+## Everything kept between sessions: the look of each of the four local
+## players (player 1's is also the solo player's), the clubs made in the Team
+## Builder, the career in progress, and the counts the trophies are earned
+## from. Saved as plain text in user://locker.cfg
 ## (on a Mac: ~/Library/Application Support/Godot/app_userdata/Pond Hockey Championships/).
 
 const SLOTS := 4
@@ -15,6 +17,12 @@ var looks: Array[SkaterLook] = []
 var pond := 0
 ## Pond rules (0) or arcade (1), as last picked when setting up a game.
 var rules := 0
+## Clubs made in the Team Builder, oldest first. Team.customs points here.
+var clubs: Array = []
+## The career in progress, if there is one.
+var career: Career
+## What the player has done, by name (see Trophies): mostly plain counts.
+var records := {}
 
 
 func _init() -> void:
@@ -42,6 +50,35 @@ func look(slot: int) -> SkaterLook:
 	return looks[clampi(slot, 0, SLOTS - 1)]
 
 
+## Every club name in use, stock and made, except the one at `skip` in clubs.
+func names_taken(skip := -1) -> Array:
+	var taken := []
+	for data: Array in Team.CLUBS:
+		taken.append(data[0])
+	for i in clubs.size():
+		if i != skip:
+			taken.append(clubs[i].name)
+	return taken
+
+
+## Add to one of the counts.
+func add(what: String, amount := 1) -> void:
+	records[what] = int(records.get(what, 0)) + amount
+
+
+## Take a Team Builder club away. Refused while the career is using it.
+func remove_club(slot: int) -> bool:
+	var id := Team.CLUBS.size() + slot
+	if slot < 0 or slot >= clubs.size() or (career != null and career.club == id):
+		return false
+	clubs.remove_at(slot)
+	# The clubs after it move up one, and the career has to follow its own.
+	if career != null and career.club > id:
+		career.club -= 1
+		career.clubs[0] = career.club
+	return true
+
+
 func load_file() -> bool:
 	if path == "":
 		return false
@@ -58,6 +95,32 @@ func load_file() -> bool:
 		for key: String in file.get_section_keys(section):
 			data[key] = file.get_value(section, key)
 		looks[slot] = SkaterLook.from_dict(data)
+	clubs.clear()
+	for slot in CustomClub.MAX:
+		var section := "club%d" % (slot + 1)
+		if not file.has_section(section):
+			break
+		var data := {}
+		for key: String in file.get_section_keys(section):
+			data[key] = file.get_value(section, key)
+		clubs.append(CustomClub.from_dict(data))
+	records = {}
+	if file.has_section("records"):
+		for key: String in file.get_section_keys("records"):
+			var value: Variant = file.get_value("records", key)
+			if value is int or value is float:
+				records[key] = maxi(0, int(value))
+	career = null
+	if file.has_section("career"):
+		var data := {}
+		for key: String in file.get_section_keys("career"):
+			data[key] = file.get_value("career", key)
+		# The career names clubs by number, so it is read with the made clubs
+		# in place and put back as they were.
+		var before := Team.customs
+		Team.customs = clubs
+		career = Career.from_dict(data)
+		Team.customs = before
 	return true
 
 
@@ -71,4 +134,14 @@ func save() -> bool:
 		var data := looks[slot].to_dict()
 		for key: String in data:
 			file.set_value("player%d" % (slot + 1), key, data[key])
+	for slot in clubs.size():
+		var data: Dictionary = clubs[slot].to_dict()
+		for key: String in data:
+			file.set_value("club%d" % (slot + 1), key, data[key])
+	for key: String in records:
+		file.set_value("records", key, records[key])
+	if career != null:
+		var data := career.to_dict()
+		for key: String in data:
+			file.set_value("career", key, data[key])
 	return file.save(path) == OK

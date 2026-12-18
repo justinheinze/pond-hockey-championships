@@ -141,7 +141,7 @@ func run() -> void:
 	check(locker.look(1).number == 12 and locker.look(3).number == 9 and not same(locker.look(1), locker.look(2)), "four lockers start out different")
 
 	# ------------------------------------------------------ the locker room --
-	for i in 4:
+	for i in 5:
 		await tap(KEY_DOWN)
 	check(game.menu.rows[game.menu.index] == "LOCKER ROOM", "locker room is on the main menu")
 	await tap(KEY_ENTER)

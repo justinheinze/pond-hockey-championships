@@ -22,7 +22,7 @@ func run() -> void:
 	seed(68)
 	await frames(15)
 	await snap("title")
-	for i in 3:
+	for i in 4:
 		await tap(KEY_DOWN)
 	await tap(KEY_ENTER)
 	check(game.menu.page == Clubhouse.Page.SKILLS, "skills menu opens")

@@ -8,10 +8,12 @@ signal adjust(row: int, direction: int)
 signal back
 signal moved
 signal reconnected
+## A letter typed on the Team Builder's name row. "\b" is backspace.
+signal typed(text: String)
 
 var roster: LocalRoster
 
-enum Page { NONE, TITLE, SETUP, PAUSE, RESULTS, DRAW, LOBBY, SKILLS, GUIDE, LOCKER }
+enum Page { NONE, TITLE, SETUP, PAUSE, RESULTS, DRAW, LOBBY, SKILLS, GUIDE, LOCKER, CAREER, TABLE, BUILDER, TROPHIES }
 const INK := Color("0a2033")
 const ICE := Color("f2f7f6")
 const GOLD := Color("ffcd50")
@@ -27,6 +29,8 @@ var scout := ""
 var home: Team
 var away: Team
 var cup: Championship
+## The season on the standings page.
+var career: Career
 ## The pond the game is on, for the line at the top of each page.
 var place := "LAKE NOKOMIS"
 var font := SystemFont.new()
@@ -60,6 +64,7 @@ func close() -> void:
 	home = null
 	away = null
 	cup = null
+	career = null
 
 
 static func accept(event: InputEvent) -> bool:
@@ -85,17 +90,28 @@ func _input(event: InputEvent) -> void:
 		return
 	if button(event, JOY_BUTTON_B) and page == Page.TITLE:
 		return
-	if page == Page.GUIDE and (event.is_action_pressed("ui_left") or event.is_action_pressed("ui_right")):
+	if page in [Page.GUIDE, Page.TROPHIES] and (event.is_action_pressed("ui_left") or event.is_action_pressed("ui_right")):
 		adjust.emit(0, 1 if event.is_action_pressed("ui_right") else -1)
 		get_viewport().set_input_as_handled()
 		return
+	if naming() and event is InputEventKey and event.pressed:
+		# Letters go into the club's name, space included, rather than to the menu.
+		var letter := ""
+		if event.keycode == KEY_BACKSPACE:
+			letter = "\b"
+		elif event.unicode >= 32 and event.unicode < 127:
+			letter = char(event.unicode)
+		if letter != "":
+			typed.emit(letter)
+			get_viewport().set_input_as_handled()
+			return
 	if event.is_action_pressed("ui_cancel") or button(event, JOY_BUTTON_B) or (page == Page.PAUSE and (event.is_action_pressed("pause_game") or button(event, JOY_BUTTON_START))):
 		back.emit()
 	elif event.is_action_pressed("ui_up") or event.is_action_pressed("ui_down"):
 		index = posmod(index + (1 if event.is_action_pressed("ui_down") else -1), rows.size())
 		moved.emit()
 		queue_redraw()
-	elif event.is_action_pressed("ui_left", page == Page.LOCKER) or event.is_action_pressed("ui_right", page == Page.LOCKER):
+	elif event.is_action_pressed("ui_left", _long()) or event.is_action_pressed("ui_right", _long()):
 		# Holding the key runs through the locker room's longer lists.
 		adjust.emit(index, 1 if event.is_action_pressed("ui_right", true) else -1)
 	elif accept(event):
@@ -103,6 +119,16 @@ func _input(event: InputEvent) -> void:
 	else:
 		return
 	get_viewport().set_input_as_handled()
+
+
+## The pages with lists long enough to hold a key down through.
+func _long() -> bool:
+	return page in [Page.LOCKER, Page.BUILDER]
+
+
+## True while the keyboard is spelling a club's name in the Team Builder.
+func naming() -> bool:
+	return page == Page.BUILDER and index < rows.size() and str(rows[index]).begins_with("NAME|")
 
 
 func _reconnect_input(event: InputEvent) -> void:
@@ -133,11 +159,15 @@ func _box(x: float, y: float, w: float, h: float, color: Color) -> void:
 func _draw() -> void:
 	var scale_factor := minf(size.x / 1920.0, size.y / 1080.0)
 	# The locker room leaves the rink clear so the skater can be seen.
-	if page != Page.LOCKER:
+	if not _long():
 		draw_rect(Rect2(Vector2.ZERO, size), Color(INK, 0.38 if page == Page.TITLE else 0.66))
 	draw_set_transform((size - Vector2(1920, 1080) * scale_factor) / 2.0, 0, Vector2.ONE * scale_factor)
-	if page == Page.LOCKER:
+	if _long():
 		_draw_locker()
+	elif page == Page.TABLE:
+		_draw_table()
+	elif page == Page.TROPHIES:
+		_draw_trophies()
 	elif page == Page.GUIDE:
 		_draw_guide()
 	elif page == Page.LOBBY:
@@ -159,17 +189,17 @@ func _draw() -> void:
 			_text(heading, x + 55, 328, 84, ICE, 0, true)
 			_text(subtitle, x + 60, 388, 28, BLUE)
 		var top := 462 if page == Page.TITLE else 426
-		var pitch := 54 if page == Page.TITLE else (64 if _compact() else 77)
+		var pitch := 48 if page == Page.TITLE else (64 if _compact() else (72 if page == Page.CAREER else 77))
 		for i in rows.size():
 			_option(rows[i], x + 56, top + i * pitch, w - 112, i == index)
-		if page == Page.SETUP and scout != "":
+		if page in [Page.SETUP, Page.CAREER] and scout != "":
 			var lines := scout.split("|")
 			_text(lines[0], x + 60, 824, 22, TEAL)
 			_text(lines[1], x + 60, 853, 22, BLUE)
 		var guide := "↑ ↓   Choose       Enter / A   Select       Esc   Quit"
 		if page == Page.TITLE and subtitle != "":
 			guide = subtitle
-		if page in [Page.SETUP, Page.SKILLS]:
+		if page in [Page.SETUP, Page.SKILLS, Page.CAREER]:
 			guide = "← →   Change       Enter / A   Select       Esc / B   Back"
 		elif page == Page.PAUSE:
 			guide = "↑ ↓   Choose       Enter / A   Select       Esc / B   Resume"
@@ -195,11 +225,15 @@ func _option(value: String, x: float, y: float, w: float, active: bool) -> void:
 		if pieces.size() > 1:
 			_text("‹   " + pieces[1] + "   ›", x + w - 390, y + 40, 28, INK if active else TEAL, 380)
 		return
-	_box(x, y, w, 48 if page == Page.TITLE else 68, GOLD if active else Color("19384b"))
-	_text(pieces[0], x + 28, y + (35 if page == Page.TITLE else 46), 30 if page == Page.TITLE else 32, INK if active else ICE)
+	# On the career menu the words after a row are news, not a setting.
+	var fixed := page == Page.CAREER and pieces[0] in ["CONTINUE", "NEW CAREER"]
+	_box(x, y, w, 43 if page == Page.TITLE else 68, GOLD if active else Color("19384b"))
+	_text(pieces[0], x + 28, y + (31 if page == Page.TITLE else 46), 28 if page == Page.TITLE else 32, INK if active else ICE)
 	if pieces.size() > 1:
 		if page == Page.TITLE:
-			_text("‹   " + pieces[1] + "   ›", x + w - 400, y + 34, 26, INK if active else TEAL, 390)
+			_text("‹   " + pieces[1] + "   ›", x + w - 400, y + 31, 25, INK if active else TEAL, 390)
+		elif fixed:
+			_text(pieces[1], x + w - 390, y + 46, 28, INK if active else TEAL, 380)
 		else:
 			_text("‹   " + pieces[1] + "   ›", x + w - 390, y + 46, 30, INK if active else TEAL, 380)
 
@@ -220,7 +254,14 @@ func _draw_locker() -> void:
 		_text(pieces[0], x + 54, y + 28, 23, INK if active else ICE)
 		if pieces.size() > 1:
 			_text("‹   " + pieces[1] + "   ›", x + w - 376, y + 28, 23, INK if active else TEAL, 330)
-	_text("↑ ↓   Choose       ← →   Change       Esc / B   Save and leave", x + 42, 1012, 21, BLUE)
+		if pieces.size() > 2:
+			# A chip of the colour the row is set to.
+			_box(x + w - 416, y + 7, 25, 25, INK)
+			_box(x + w - 414, y + 9, 21, 21, Color(pieces[2]))
+	var keys := "↑ ↓   Choose       ← →   Change       Esc / B   Save and leave"
+	if naming():
+		keys = "Type a name       ← →   Ideas       Backspace   Rub out"
+	_text(keys, x + 42, 1012, 21, BLUE)
 
 
 func _draw_results() -> void:
@@ -241,6 +282,111 @@ func _draw_results() -> void:
 		_text(["SHOTS", "PASSES MADE / TRIED", "STEALS", "POSSESSION"][j], 750, 560 + 62 * j, 24, BLUE, 420)
 	for j in rows.size():
 		_option(rows[j], 600, 795 + j * 80, 720, index == j)
+	if scout != "":
+		# What the game just unlocked.
+		_text(scout, 380, 824 + rows.size() * 80, 24, GOLD, 1160)
+
+
+## One result: the club listed first, both scores, the other club.
+func _score_line(game: Dictionary, x: float, y: float, tag := "") -> void:
+	_box(x, y, 530, 44, Color("19384b"))
+	if tag != "":
+		_text(tag, x + 14, y + 30, 18, TEAL)
+	var left := x + (82 if tag != "" else 14)
+	var stride := 208 if tag != "" else 236
+	var played: bool = game.a >= 0
+	for side in 2:
+		var id: int = game.home if side == 0 else game.away
+		var goals: int = game.a if side == 0 else game.b
+		var won: bool = played and goals > (game.b if side == 0 else game.a)
+		var at := left + side * stride
+		_box(at, y + 9, 7, 26, Team.shade(id))
+		_text(Team.title(id), at + 16, y + 31, 21, GOLD if won else ICE)
+		if played:
+			_text(str(goals), at + stride - 54, y + 31, 22, GOLD if won else BLUE, 34)
+	if played and game.ot:
+		_text("OT", x + 494, y + 30, 17, GOLD)
+
+
+func _draw_table() -> void:
+	_box(96, 72, 1728, 936, INK)
+	_box(96, 72, 1728, 8, GOLD)
+	_text("CAREER    /    SEASON %d    /    %s" % [career.season, Team.title(career.club)], 160, 150, 26, TEAL)
+	_text(heading, 158, 246, 88, ICE, 0, true)
+	_text(subtitle, 940, 232, 40, GOLD, 820)
+	var columns := ["GP", "W", "L", "OTL", "PTS", "GF", "GA"]
+	for i in columns.size():
+		_text(columns[i], 590 + i * 84, 306, 20, BLUE, 70)
+	var order := career.table()
+	for i in order.size():
+		var line: Dictionary = order[i]
+		var y := 320 + i * 58
+		var mine: bool = line.club == career.club
+		var going_down := career.league > 0 and i >= order.size() - 2
+		_box(160, y, 1020, 52, Color("2a5a72") if mine else (Color("3a2630") if going_down else Color("19384b")))
+		_text(str(i + 1), 160, y + 36, 24, GOLD if i < Career.PLAYOFF_SPOTS else BLUE, 56)
+		_box(220, y + 10, 9, 32, Team.shade(line.club))
+		_text(Team.title(line.club), 244, y + 36, 26, GOLD if mine else ICE)
+		var cells := [line.gp, line.w, line.l, line.otl, line.pts, line.gf, line.ga]
+		for j in cells.size():
+			_text(str(cells[j]), 590 + j * 84, y + 36, 26 if j == 4 else 24, (GOLD if mine else ICE) if j == 4 else BLUE, 70)
+		if i == Career.PLAYOFF_SPOTS - 1:
+			_box(160, y + 53, 1020, 3, GOLD)
+	_text("Top four play off", 160, 812, 20, GOLD)
+	if career.league > 0:
+		_text("Bottom two go down", 420, 812, 20, Color("d98a9c"))
+	# The right-hand side: last week's results, or the playoffs once they start.
+	var x := 1230.0
+	if career.stage == Career.Stage.SEASON:
+		if career.played == 0:
+			_text("THE SEASON", x, 306, 22, TEAL)
+			var notes := ["Seven games, one against every club", "Two points a win, one for an overtime loss",
+				"Top four play off for the title", "Reach the final and you go up a league"]
+			for i in notes.size():
+				_text(notes[i], x, 352 + i * 40, 23, ICE)
+		else:
+			_text("WEEK %d" % career.played, x, 306, 22, TEAL)
+			var games: Array = career.rounds[career.played - 1]
+			for i in games.size():
+				_score_line(games[i], x, 320 + i * 52)
+	else:
+		_text("PLAYOFFS", x, 306, 22, TEAL)
+		for i in career.semis.size():
+			_score_line(career.semis[i], x, 320 + i * 52, "SEMI")
+		if not career.final.is_empty():
+			_score_line(career.final, x, 320 + 2 * 52 + 10, "FINAL")
+		if career.champion() >= 0:
+			_trophy(Vector2(x + 265, 600), career.champion() == career.club)
+	if scout != "":
+		var lines := scout.split("|")
+		_text(lines[0], x, 838, 24, TEAL)
+		_text(lines[1], x, 870, 21, BLUE)
+	_option(rows[0], 160, 894, 770, true)
+	_text("Enter / A   Continue         Esc / B   Career menu", x, 940, 23, BLUE)
+
+
+func _draw_trophies() -> void:
+	_box(220, 76, 1480, 928, INK)
+	_box(220, 76, 1480, 8, GOLD)
+	_text(place + "    /    CAREER", 280, 158, 26, TEAL)
+	_text(subtitle, 1040, 158, 26, BLUE, 580)
+	_text(heading, 278, 261, 76, ICE, 0, true)
+	for i in rows.size():
+		# Earned, the trophy, how to win it, what it unlocks, how far along.
+		var cells: PackedStringArray = rows[i].split("|")
+		var won := cells[0] == "1"
+		var y := 296 + i * 88
+		_box(280, y, 1360, 80, Color("19384b") if i % 2 == 0 else Color("102e43"))
+		var at := Vector2(330, y + 40)
+		draw_circle(at, 27, GOLD if won else Color("2c4c5f"))
+		draw_circle(at, 19, Color("c98f1f") if won else Color("1d3a4c"))
+		if won:
+			draw_polyline(PackedVector2Array([at + Vector2(-10, 0), at + Vector2(-3, 8), at + Vector2(11, -8)]), INK, 5)
+		_text(cells[1], 384, y + 37, 30, GOLD if won else ICE)
+		_text(cells[2], 384, y + 66, 21, BLUE)
+		_text(cells[3], 1150, y + 37, 26, TEAL if won else Color("7f9dab"), 470)
+		_text("UNLOCKED" if won else cells[4], 1150, y + 66, 20, GOLD if won else BLUE, 470)
+	_text("← →   Turn page         Enter / A   Next         Esc / B   Back", 282, 945, 27, BLUE)
 
 
 func _draw_bracket() -> void:
@@ -270,8 +416,8 @@ func _draw_bracket() -> void:
 				var id: int = game.home if j == 0 else game.away
 				var goals: int = game.a if j == 0 else game.b
 				var won: bool = goals > (game.b if j == 0 else game.a)
-				_box(x, yy, 9, 50, Color(Team.CLUBS[id][1]))
-				_text(Team.CLUBS[id][0], x + 21, yy + 35, 26, GOLD if won else ICE)
+				_box(x, yy, 9, 50, Team.shade(id))
+				_text(Team.title(id), x + 21, yy + 35, 26, GOLD if won else ICE)
 				if goals >= 0:
 					if game.ot and won:
 						_text("OT", x + 254, yy + 34, 20, GOLD)

@@ -112,7 +112,7 @@ func run() -> void:
 		"going back to nokomis rebuilds it the same")
 
 	# --------------------------------------------------------- the pond row --
-	check(game.menu.page == Clubhouse.Page.TITLE and game.menu.rows.size() == 8 and game.menu.rows[6] == "POND|LAKE NOKOMIS",
+	check(game.menu.page == Clubhouse.Page.TITLE and game.menu.rows.size() == 9 and game.menu.rows[7] == "POND|LAKE NOKOMIS",
 		"the title menu has a pond row")
 	await tap(KEY_UP)
 	check(row() == "QUIT", "quit stays the last row")
@@ -121,7 +121,7 @@ func run() -> void:
 		"the pond row says where and what it is like")
 	await snap("pond_row")
 	await tap(KEY_RIGHT)
-	check(game._pond == Pond.Id.ISLES and scenery.pond.id == Pond.Id.ISLES and game.menu.rows[6] == "POND|LAKE OF THE ISLES"
+	check(game._pond == Pond.Id.ISLES and scenery.pond.id == Pond.Id.ISLES and game.menu.rows[7] == "POND|LAKE OF THE ISLES"
 		and game.menu.place == "LAKE OF THE ISLES" and row() == "POND" and game.mode == game.Mode.ATTRACT,
 		"right changes the pond behind the menu")
 	await tap(KEY_LEFT)
@@ -155,7 +155,7 @@ func run() -> void:
 	locker.path = ""
 
 	# ------------------------------------------- games on the chosen pond --
-	for i in 4:
+	for i in 5:
 		await tap(KEY_DOWN)
 	check(row() == "FREE SKATE", "down from the pond row wraps through quit")
 	await tap(KEY_ENTER)

@@ -177,6 +177,7 @@ func run() -> void:
 	cup.record(loser, winner, false)
 	check(cup.eliminated and cup.champion > 0 and cup.rounds.size() == 3, "elimination completes the bracket")
 	await tap(KEY_DOWN)
+	await tap(KEY_DOWN)
 	await tap(KEY_ENTER)
 	check(game.mode == game.Mode.FREE_SKATE, "free skate")
 	for target in game.rink.goals:

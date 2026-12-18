@@ -43,13 +43,17 @@ static func walleyes() -> Team:
 ## Jersey designs. Each lists the pieces of the jersey that take the stripe
 ## colour; the rest stay the sweater colour. The pieces are materials on the
 ## model (art/blender/build_skater.py).
-const KITS := ["CLASSIC", "YOKE", "HOOPS", "CLEAN"]
+const KITS := ["CLASSIC", "YOKE", "HOOPS", "CLEAN", "THROWBACK", "CAPTAIN"]
 const KIT_TRIM := [
 	["band", "hem", "armband", "cuff", "collar"],
 	["yoke", "hem", "cuff"],
 	["band", "armband"],
 	["hem", "cuff", "collar"],
+	["yoke", "band", "armband", "collar"],
+	["yoke", "armband", "cuff", "hem", "collar"],
 ]
+## The designs every club can wear. The rest are won (see Trophies).
+const STOCK_KITS := 4
 const KIT_PIECES := ["jersey", "yoke", "band", "hem", "armband", "cuff", "collar"]
 ## Which design each club wears, in the order of CLUBS.
 const CLUB_KITS := [0, 1, 2, 0, 1, 3, 1, 2]
@@ -84,11 +88,65 @@ func count(what: String) -> void:
 	tally[what] = int(tally.get(what, 0)) + 1
 
 
+## Clubs made in the Team Builder. They follow the stock eight, so club 8 is
+## the first of these. The game points this at the Locker's list.
+static var customs: Array = []
+
+
+## How many clubs there are to pick from.
+static func total() -> int:
+	return CLUBS.size() + customs.size()
+
+
+static func custom(index: int) -> CustomClub:
+	return customs[index - CLUBS.size()] if index >= CLUBS.size() and index < total() else null
+
+
+static func title(index: int) -> String:
+	var made := custom(index)
+	return made.name if made != null else CLUBS[index][0]
+
+
+static func town(index: int) -> String:
+	var made := custom(index)
+	return made.town_name() if made != null else CLUBS[index][3]
+
+
+## The club's sweater colour, for tables and brackets.
+static func shade(index: int) -> Color:
+	var made := custom(index)
+	return made.colour(made.sweater) if made != null else Color(CLUBS[index][1])
+
+
+static func kit_of(index: int) -> int:
+	var made := custom(index)
+	return made.kit if made != null else CLUB_KITS[index]
+
+
 static func club(index: int) -> Team:
+	var made := custom(index)
+	if made != null:
+		return from_custom(made, index)
 	var team := _colours(index)
 	team.club_index = index
 	team.kit = CLUB_KITS[index]
 	team.style = TeamStyle.for_club(index)
+	return team
+
+
+## A side wearing what a Team Builder club wears.
+static func from_custom(made: CustomClub, index: int) -> Team:
+	var team := Team.new()
+	team.name = made.name
+	team.color = made.colour(made.sweater)
+	team.jersey = team.color
+	team.trim = made.colour(made.stripe)
+	team.sock = team.jersey
+	team.toques = [team.trim, team.color, Color.WHITE, Color("192840")]
+	team.club_index = index
+	team.kit = made.kit
+	team.style = TeamStyle.for_club(made.style)
+	team.style.roles = made.roles.duplicate()
 	return team
 
 

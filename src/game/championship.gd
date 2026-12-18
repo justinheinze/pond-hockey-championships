@@ -16,6 +16,9 @@ func _init(player: int) -> void:
 	var others := range(Team.CLUBS.size())
 	others.erase(player)
 	others.shuffle()
+	if others.size() == Team.CLUBS.size():
+		# A Team Builder club takes the place of one of the eight.
+		others.pop_back()
 	others.push_front(player)
 	_seed_round(others)
 	# Which lakes the road games go to follows from the draw, so a bracket

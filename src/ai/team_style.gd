@@ -47,6 +47,12 @@ static func _make(style_name: String, text: String, dials: Array, lineup: Array)
 ## The style for a club, by its index in Team.CLUBS.
 static func for_club(index: int) -> TeamStyle:
 	var r := SkateSkills.Role
+	var made := Team.custom(index)
+	if made != null:
+		# A Team Builder club borrows a stock style and brings its own lineup.
+		var borrowed := for_club(made.style)
+		borrowed.roles = made.roles.duplicate()
+		return borrowed
 	match index:
 		0:  # Loons
 			return _make("ALL-ROUND", "No weakness to pick on",
