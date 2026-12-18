@@ -244,13 +244,15 @@ func run() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 
 	# ---------------------------------------------------- the career menu --
-	check(page() == Clubhouse.Page.TITLE and game.menu.rows[2] == "CAREER" and game.menu.rows.size() == 9, "career is on the main menu")
+	check(page() == Clubhouse.Page.TITLE and game.menu.rows.size() == 5 and game.menu.rows[0] == "PLAY", "title menu has five grouped entries")
+	await tap(KEY_ENTER)
+	check(page() == Clubhouse.Page.PLAY and game.menu.rows[2] == "CAREER", "career is inside the play hub")
 	await tap(KEY_DOWN)
 	await tap(KEY_DOWN)
-	check(row() == "CAREER" and "Team Builder" in game.menu.subtitle, "its row says what is inside")
+	check(row() == "CAREER" and "leagues" in game.menu.scout, "its row says what is inside")
 	await snap("career_title")
 	await tap(KEY_ENTER)
-	check(page() == Clubhouse.Page.CAREER and game.menu.rows == ["YOUR TEAM|LOONS", "RULES|POND RULES", "START CAREER", "TEAM BUILDER", "TROPHY CASE"]
+	check(page() == Clubhouse.Page.CAREER and game.menu.rows == ["YOUR TEAM|LOONS", "RULES|POND RULES", "START CAREER", "BACK"]
 		and game.menu.scout.begins_with("LOONS  •  ALL-ROUND|"), "with no career it offers to start one")
 	await tap(KEY_RIGHT)
 	check(game._club == 1 and row() == "YOUR TEAM|WALLEYES" and game.menu.scout.begins_with("WALLEYES  •  THE CYCLE|"), "right picks the club")
@@ -288,7 +290,7 @@ func run() -> void:
 	await tap(KEY_ESCAPE)
 	await frames(6)
 	check(page() == Clubhouse.Page.CAREER and game.mode == game.Mode.ATTRACT and game._career == null
-		and game.menu.rows == ["CONTINUE|GAME 2 OF 7", "TEAM BUILDER", "TROPHY CASE", "NEW CAREER"] and row().begins_with("CONTINUE")
+		and game.menu.rows == ["CONTINUE|GAME 2 OF 7", "NEW CAREER", "BACK"] and row().begins_with("CONTINUE")
 		and "WALLEYES    /    PARK LEAGUE" in game.menu.subtitle, "back from the standings is the career menu, ready to carry on")
 	await snap("career_menu")
 	for week in 6:
@@ -351,8 +353,7 @@ func run() -> void:
 	await frames(6)
 
 	# Starting over asks twice.
-	for i in 3:
-		await tap(KEY_DOWN)
+	await tap(KEY_DOWN)
 	check(row() == "NEW CAREER" and game.menu.scout.begins_with("START OVER|"), "new career is on the menu")
 	await tap(KEY_ENTER)
 	check(row() == "NEW CAREER|AGAIN TO ERASE" and locker.career != null, "it asks first")
@@ -361,13 +362,18 @@ func run() -> void:
 	check(row() == "NEW CAREER", "moving away calls it off")
 	await tap(KEY_ENTER)
 	await tap(KEY_ENTER)
-	check(locker.career == null and game.menu.rows.size() == 5 and row() == "YOUR TEAM|WALLEYES" and locker.records.wins == 3,
+	check(locker.career == null and game.menu.rows.size() == 4 and row() == "YOUR TEAM|WALLEYES" and locker.records.wins == 3,
 		"the second press erases the career and keeps the trophies")
 
 	# -------------------------------------------------------- the trophy case --
-	for i in 4:
-		await tap(KEY_DOWN)
-	check(row() == "TROPHY CASE" and game.menu.scout.begins_with("%d OF 14 WON|" % Trophies.won(locker.records).size()), "the trophy case is on the career menu")
+	await tap(KEY_ESCAPE)
+	await tap(KEY_ESCAPE)
+	await tap(KEY_DOWN)
+	await tap(KEY_DOWN)
+	await tap(KEY_ENTER)
+	await tap(KEY_DOWN)
+	await tap(KEY_DOWN)
+	check(row().begins_with("TROPHY CASE") and game.menu.scout.begins_with("%d OF 14 WON|" % Trophies.won(locker.records).size()), "the trophy case is on the clubhouse menu")
 	await tap(KEY_ENTER)
 	check(page() == Clubhouse.Page.TROPHIES and game.menu.rows.size() == 7 and game.menu.rows[0] == "1|FIRST WIN|Win a game|CANDY CANE STICK|1 / 1"
 		and game.menu.rows[1] == "0|REGULAR|Win 10 games|GOLD GLOVES|3 / 10" and "1 OF 2" in game.menu.subtitle, "it lists what is won and how far along the rest are")
@@ -379,11 +385,11 @@ func run() -> void:
 	await tap(KEY_ENTER)
 	check("1 OF 2" in game.menu.subtitle, "enter turns the page too")
 	await tap(KEY_ESCAPE)
-	check(page() == Clubhouse.Page.CAREER and row() == "TROPHY CASE", "back to the career menu")
+	check(page() == Clubhouse.Page.CLUBHOUSE and row().begins_with("TROPHY CASE"), "back to the clubhouse menu")
 
 	# ------------------------------------------------------- the team builder --
 	await tap(KEY_UP)
-	check(row() == "TEAM BUILDER" and game.menu.scout.begins_with("0 OF 4 CLUBS MADE|"), "the team builder is on the career menu")
+	check(row().begins_with("TEAM BUILDER") and game.menu.scout.begins_with("0 OF 4 CLUBS MADE|"), "the team builder is on the clubhouse menu")
 	await tap(KEY_ENTER)
 	await frames(6)
 	var doll: Skater = game._model
@@ -401,7 +407,7 @@ func run() -> void:
 	await tap(KEY_UP)
 	await tap(KEY_ENTER)
 	var club: CustomClub = locker.clubs[0] if locker.clubs.size() == 1 else null
-	check(club == idea and Team.total() == 9 and game.menu.rows.size() == 14 and row() == "NAME|" + club.name and game.menu.naming()
+	check(club == idea and Team.total() == 9 and game.menu.tabs == ["CLUB", "LINEUP"] and game.menu.rows.size() == 8 and row() == "NAME|" + club.name and game.menu.naming()
 		and game.menu.rows[0] == "TEAM|1 OF 2", "keeping it makes it a club and goes to its name")
 	await type("\b\b\b\b\b\b\b\b\b\b\b\b")
 	check(club.name == "" and row() == "NAME|", "backspace rubs the name out")
@@ -455,7 +461,8 @@ func run() -> void:
 	check(club.kit == 4 and row() == "DESIGN|THROWBACK" and doll.kit == 4 and paint(doll, "yoke") == Color("f4b822")
 		and paint(doll, "hem") == Color("f66120"), "a design that is won can be worn")
 	await snap("builder_edit")
-	await tap(KEY_DOWN)
+	await tap(KEY_E)
+	check(game.menu.tab_index == 1 and row().begins_with("STYLE|"), "E switches to the Lineup tab")
 	club.style = 0
 	await tap(KEY_RIGHT)
 	check(club.style == 1 and row() == "STYLE|THE CYCLE" and "Patient" in game.menu.subtitle, "the style says how they play")
@@ -478,10 +485,8 @@ func run() -> void:
 	club.kit = 4
 	club.style = 1
 	club.roles = [R.TWO_WAY, R.GRINDER, R.DANGLER, R.SNIPER]
-	await tap(KEY_UP)
-	for i in 10:
-		await tap(KEY_UP)
-	check(row() == "TEAM|1 OF 2", "the team row is at the top")
+	await tap(KEY_Q)
+	check(row() == "TEAM|1 OF 2", "Q returns to the Club tab with team at the top")
 	await tap(KEY_RIGHT)
 	await frames(6)
 	check(game.menu.rows[0] == "TEAM|NEW    •    2 OF 2" and game.menu.rows.size() == 4 and game._model != doll, "right goes on to the next new club")
@@ -491,21 +496,25 @@ func run() -> void:
 	check(game.menu.rows[0] == "TEAM|1 OF 2" and doll.jersey_color == Color("f66120") and doll.kit == 4, "and left comes back")
 	await tap(KEY_ESCAPE)
 	await frames(6)
-	check(page() == Clubhouse.Page.CAREER and row() == "TEAM BUILDER" and game.mode == game.Mode.ATTRACT and game._model == null
-		and game.menu.scout.begins_with("1 OF 4 CLUBS MADE|"), "back to the career menu")
+	check(page() == Clubhouse.Page.CLUBHOUSE and row().begins_with("TEAM BUILDER") and game.mode == game.Mode.ATTRACT and game._model == null
+		and game.menu.scout.begins_with("1 OF 4 CLUBS MADE|"), "back to the clubhouse menu")
 
 	# The club is in every team list.
+	await tap(KEY_ESCAPE)
 	await tap(KEY_UP)
 	await tap(KEY_UP)
-	await tap(KEY_UP)
+	await tap(KEY_ENTER)
+	await tap(KEY_ENTER)
 	await tap(KEY_LEFT)
 	await tap(KEY_LEFT)
 	check(row() == "YOUR TEAM|ICE DOGS" and game._club == 8 and game.menu.scout.begins_with("ICE DOGS  •  THE CYCLE|"), "the club can start a career")
 	await tap(KEY_ESCAPE)
 	game._menu_index = 0
+	game._play_index = 0
 	game._rival = 0
 	locker.records["wins"] = 9
 	game._title()
+	await tap(KEY_ENTER)
 	await tap(KEY_ENTER)
 	check(page() == Clubhouse.Page.SETUP and row() == "YOUR TEAM|ICE DOGS" and "Mankato" not in game.menu.subtitle
 		and club.town_name() in game.menu.subtitle, "and is on the game setup page")
@@ -527,6 +536,7 @@ func run() -> void:
 	await tap(KEY_DOWN)
 	await tap(KEY_ENTER)
 	await frames(6)
+	await tap(KEY_ENTER)
 	await tap(KEY_DOWN)
 	await tap(KEY_ENTER)
 	await tap(KEY_UP)
@@ -550,12 +560,13 @@ func run() -> void:
 
 	# Deleting a club.
 	locker.career = Career.begin(8, 0)
-	game._career_menu(0, "TEAM BUILDER")
+	game._clubhouse_menu(1)
 	await tap(KEY_ENTER)
 	await frames(6)
+	await tap(KEY_E)
 	await tap(KEY_UP)
 	await tap(KEY_UP)
-	check(row() == "DELETE TEAM", "delete is near the bottom")
+	check(row() == "DELETE TEAM", "delete is near the bottom of the lineup tab")
 	await tap(KEY_ENTER)
 	check(row() == "DELETE TEAM|AGAIN TO DELETE" and locker.clubs.size() == 1, "it asks first")
 	await tap(KEY_ENTER)

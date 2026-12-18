@@ -112,27 +112,29 @@ func run() -> void:
 		"going back to nokomis rebuilds it the same")
 
 	# --------------------------------------------------------- the pond row --
-	check(game.menu.page == Clubhouse.Page.TITLE and game.menu.rows.size() == 9 and game.menu.rows[7] == "POND|LAKE NOKOMIS",
-		"the title menu has a pond row")
+	check(game.menu.page == Clubhouse.Page.TITLE and game.menu.rows.size() == 5 and game.menu.rows[3] == "SETTINGS",
+		"the title menu has five grouped entries with settings")
 	await tap(KEY_UP)
 	check(row() == "QUIT", "quit stays the last row")
 	await tap(KEY_UP)
-	check(row() == "POND" and "Minneapolis" in game.menu.subtitle and scenery.pond.blurb in game.menu.subtitle,
-		"the pond row says where and what it is like")
+	check(row() == "SETTINGS", "settings sits above quit")
+	await tap(KEY_ENTER)
+	check(game.menu.page == Clubhouse.Page.SETTINGS and row() == "POND" and "Minneapolis" in game.menu.scout and scenery.pond.blurb in game.menu.scout,
+		"the pond row in settings says where and what it is like")
 	await snap("pond_row")
 	await tap(KEY_RIGHT)
-	check(game._pond == Pond.Id.ISLES and scenery.pond.id == Pond.Id.ISLES and game.menu.rows[7] == "POND|LAKE OF THE ISLES"
+	check(game._pond == Pond.Id.ISLES and scenery.pond.id == Pond.Id.ISLES and game.menu.rows[0] == "POND|LAKE OF THE ISLES"
 		and game.menu.place == "LAKE OF THE ISLES" and row() == "POND" and game.mode == game.Mode.ATTRACT,
 		"right changes the pond behind the menu")
 	await tap(KEY_LEFT)
 	await tap(KEY_LEFT)
-	check(game._pond == Pond.Id.GUNFLINT and scenery.pond.id == Pond.Id.GUNFLINT and "Gunflint Trail" in game.menu.subtitle,
+	check(game._pond == Pond.Id.GUNFLINT and scenery.pond.id == Pond.Id.GUNFLINT and "Gunflint Trail" in game.menu.scout,
 		"left wraps to the last pond")
 	await tap(KEY_ENTER)
-	check(game._pond == Pond.Id.NOKOMIS and game.menu.page == Clubhouse.Page.TITLE and row() == "POND",
+	check(game._pond == Pond.Id.NOKOMIS and game.menu.page == Clubhouse.Page.SETTINGS and row() == "POND",
 		"enter steps to the next pond and stays on the menu")
 	await tap(KEY_DOWN)
-	check(row() == "QUIT" and game.menu.subtitle == "", "the pond's line goes when the row is left")
+	check(row() == "ON-ICE SFX" and scenery.pond.blurb not in game.menu.scout, "the pond's line changes when the row is left")
 	await tap(KEY_UP)
 
 	# The choice is kept with the looks.
@@ -155,9 +157,12 @@ func run() -> void:
 	locker.path = ""
 
 	# ------------------------------------------- games on the chosen pond --
-	for i in 5:
-		await tap(KEY_DOWN)
-	check(row() == "FREE SKATE", "down from the pond row wraps through quit")
+	await tap(KEY_ESCAPE)
+	await tap(KEY_UP)
+	await tap(KEY_UP)
+	check(row() == "PRACTICE", "practice hub is reached from title")
+	await tap(KEY_ENTER)
+	check(row() == "FREE SKATE", "free skate is the first practice option")
 	await tap(KEY_ENTER)
 	check(game.mode == game.Mode.FREE_SKATE and scenery.pond.id == Pond.Id.GULL and not game.camera.establishing(),
 		"free skate is on the chosen pond with no opening shot")
@@ -171,8 +176,11 @@ func run() -> void:
 	# The opening shot holds the face-off, and a button skips it.
 	game.opening_seconds = 3.4
 	game._menu_index = 0
+	game._play_index = 0
 	game._title()
 	await tap(KEY_ENTER)
+	await tap(KEY_ENTER)
+	check(game.menu.page == Clubhouse.Page.SETUP and game.menu.rows[2] == "POND|GULL LAKE", "game setup also shows and changes the pond")
 	await tap(KEY_UP)
 	await tap(KEY_ENTER)
 	check(game.mode == game.Mode.GAME and scenery.pond.id == Pond.Id.GULL and game.camera.establishing()
@@ -194,6 +202,7 @@ func run() -> void:
 	check(game.menu.page == Clubhouse.Page.TITLE and not game.camera.establishing(), "back to the menu")
 
 	# Left alone, the opening shot ends by itself and the puck drops.
+	await tap(KEY_ENTER)
 	await tap(KEY_ENTER)
 	await tap(KEY_UP)
 	await tap(KEY_ENTER)
@@ -231,6 +240,7 @@ func run() -> void:
 	check(tours.size() == road.size(), "every road pond turns up in some draw")
 
 	seed(612)
+	await tap(KEY_ENTER)
 	await tap(KEY_DOWN)
 	await tap(KEY_ENTER)
 	await tap(KEY_UP)

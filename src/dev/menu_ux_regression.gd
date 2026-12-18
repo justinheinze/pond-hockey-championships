@@ -1,0 +1,314 @@
+extends "res://src/dev/local_regression.gd"
+## Menu UX regression suite: grouped hubs, WASD, mouse hover/click/sliders/drag-spin,
+## gamepad left-stick & bumper tabs, tabbed Locker/Builder/Guide/Trophies, and Settings persistence.
+## godot --headless --fixed-fps 60 --path . --script src/dev/menu_ux_regression.gd --quit-after 9000
+
+const SAVE := "user://menu_ux_test.cfg"
+
+
+func screen_pos(virtual_pt: Vector2) -> Vector2:
+	var m: Clubhouse = game.menu
+	var canvas_pt: Vector2 = m._offset + virtual_pt * m._scale_factor
+	return root.get_final_transform() * canvas_pt
+
+
+func mouse_move(virtual_pt: Vector2) -> void:
+	var ev := InputEventMouseMotion.new()
+	ev.position = screen_pos(virtual_pt)
+	ev.global_position = ev.position
+	ev.relative = Vector2.ZERO
+	Input.parse_input_event(ev)
+	await frames(2)
+
+
+func mouse_click(virtual_pt: Vector2, btn: MouseButton = MOUSE_BUTTON_LEFT) -> void:
+	var pos := screen_pos(virtual_pt)
+	var down := InputEventMouseButton.new()
+	down.button_index = btn
+	down.pressed = true
+	down.position = pos
+	down.global_position = pos
+	Input.parse_input_event(down)
+	await frames(2)
+	var up := InputEventMouseButton.new()
+	up.button_index = btn
+	up.pressed = false
+	up.position = pos
+	up.global_position = pos
+	Input.parse_input_event(up)
+	await frames(2)
+
+
+func mouse_drag(from_pt: Vector2, delta_x: float, steps := 6) -> void:
+	var start := screen_pos(from_pt)
+	var win_dx := (screen_pos(from_pt + Vector2(delta_x, 0.0)) - start).x
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.pressed = true
+	down.position = start
+	down.global_position = start
+	Input.parse_input_event(down)
+	await frames(2)
+	var step_dx := win_dx / float(steps)
+	for i in steps:
+		var mv := InputEventMouseMotion.new()
+		mv.position = start + Vector2(step_dx * (i + 1), 0.0)
+		mv.global_position = mv.position
+		mv.relative = Vector2(step_dx, 0.0)
+		mv.button_mask = MOUSE_BUTTON_MASK_LEFT
+		Input.parse_input_event(mv)
+		await frames(1)
+	var up := InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.pressed = false
+	up.position = start + Vector2(win_dx, 0.0)
+	up.global_position = up.position
+	Input.parse_input_event(up)
+	await frames(2)
+
+
+func row_center(i: int) -> Vector2:
+	return game.menu._hit_rows[i].get_center()
+
+
+func run() -> void:
+	while current_scene == null:
+		await process_frame
+	game = current_scene
+	var menu: Clubhouse = game.menu
+	var locker: Locker = game.locker
+	seed(42)
+	await frames(12)
+	# Ensure hitboxes are populated by forcing a redraw frame.
+	menu.queue_redraw()
+	await frames(3)
+
+	# ------------------------------------------- 1. Grouped 5-item title --
+	check(menu.page == Clubhouse.Page.TITLE and menu.rows == ["PLAY", "PRACTICE", "CLUBHOUSE", "SETTINGS", "QUIT"],
+		"title menu has five clean grouped entries")
+	check(menu.subtitle != "", "title menu shows contextual note for highlighted group")
+	var sub0 := menu.subtitle
+
+	# --------------------------------------------- 2. WASD + Space + Back --
+	await tap(KEY_S)
+	check(menu.index == 1 and menu.rows[menu.index] == "PRACTICE" and menu.subtitle != sub0,
+		"S moves down on menus and updates contextual description")
+	await tap(KEY_W)
+	check(menu.index == 0 and menu.rows[menu.index] == "PLAY", "W moves up on menus")
+	await tap(KEY_SPACE)
+	check(menu.page == Clubhouse.Page.PLAY and menu.rows.size() == 5 and menu.rows[0] == "4-ON-4 GAME",
+		"Space opens the Play hub")
+	await tap(KEY_SPACE)
+	check(menu.page == Clubhouse.Page.SETUP and menu.rows[2].begins_with("POND|"),
+		"Space opens 4-on-4 setup with Pond selector")
+	var club_before: int = game._club
+	await tap(KEY_D)
+	check(game._club != club_before, "D increments setting value on setup")
+	await tap(KEY_A)
+	check(game._club == club_before, "A decrements setting value on setup")
+	await tap(KEY_BACKSPACE)
+	check(menu.page == Clubhouse.Page.PLAY, "Backspace returns to Play hub")
+	await tap(KEY_BACKSPACE)
+	check(menu.page == Clubhouse.Page.TITLE and menu.index == 0, "Backspace returns to Title on remembered row")
+
+	# --------------------------------------- 3. Mouse hover, click & back --
+	# Right-click on Title does not quit.
+	await mouse_click(Vector2(200, 200), MOUSE_BUTTON_RIGHT)
+	check(menu.page == Clubhouse.Page.TITLE, "right-click on Title does not quit")
+
+	# Hover SETTINGS (row 3) and click it.
+	check(menu._hit_rows.size() == 5, "title menu populates row hitboxes")
+	await mouse_move(row_center(3))
+	check(menu.index == 3 and menu.rows[3] == "SETTINGS", "mouse hover highlights row under cursor")
+	await mouse_click(row_center(3))
+	await frames(3)
+	check(menu.page == Clubhouse.Page.SETTINGS and menu.rows.size() == 6 and menu.rows[0].begins_with("POND|"),
+		"clicking Settings opens off-ice Settings with Pond, Audio, and Gamepad")
+
+	# Direct Save test for Settings (Pond, Volumes, Gamepad Pro persistence).
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	locker.path = SAVE
+
+	# Click › arrow on POND row (row 0).
+	var pond_before: int = game._pond
+	await mouse_click(menu._hit_right[0].get_center())
+	await frames(3)
+	check(game._pond == posmod(pond_before + 1, Pond.COUNT) and game.scenery.pond.id == game._pond,
+		"clicking › arrow on Pond updates scenery live")
+	await mouse_click(menu._hit_left[0].get_center())
+	await frames(3)
+	check(game._pond == pond_before, "clicking ‹ arrow on Pond steps back")
+
+	# Click directly at ~40% on the ON-ICE SFX slider bar (row 1).
+	var slider_rect: Rect2 = menu._hit_slider[1]
+	check(slider_rect.size.x > 50.0, "volume row exposes clickable slider hitbox")
+	await mouse_click(Vector2(slider_rect.position.x + slider_rect.size.x * 0.4, slider_rect.get_center().y))
+	await frames(2)
+	check(is_equal_approx(locker.sfx_volume, 0.4) and menu.rows[1] == "ON-ICE SFX|40%",
+		"clicking directly along volume bar jumps to clicked level")
+
+	# Toggle GAMEPAD layout (row 4) via arrow click and confirm persistence.
+	var pro_before: bool = game.roster.pro
+	await mouse_click(menu._hit_right[4].get_center())
+	await frames(2)
+	check(game.roster.pro != pro_before and locker.pro == game.roster.pro,
+		"clicking Gamepad arrow toggles Classic / Skill Stick")
+	var reloaded := Locker.new()
+	reloaded.path = SAVE
+	check(reloaded.load_file() and reloaded.pro == locker.pro and is_equal_approx(reloaded.sfx_volume, 0.4),
+		"Settings changes (Gamepad layout & audio) persist in locker.cfg")
+
+	# Reset defaults and remove temp save.
+	locker.sfx_volume = 1.0
+	locker.pro = false
+	game.roster.pro = false
+	game.sound.apply_volumes(1.0, 1.0, 1.0)
+	locker.path = ""
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+
+	# Click top-right ‹ BACK pill to return to Title.
+	check(menu._hit_back.size.x > 40.0, "sub-screens expose clickable ‹ BACK pill")
+	await mouse_click(menu._hit_back.get_center())
+	await frames(3)
+	check(menu.page == Clubhouse.Page.TITLE and menu.index == 3, "clicking ‹ BACK pill returns to Title")
+
+	# -------------------------------- 4. Tabbed Locker Room & Drag-to-Spin --
+	await mouse_click(row_center(2)) # CLUBHOUSE
+	await frames(3)
+	check(menu.page == Clubhouse.Page.CLUBHOUSE, "clicking Clubhouse opens Clubhouse hub")
+	await mouse_click(row_center(0)) # LOCKER ROOM
+	await frames(6)
+	check(menu.page == Clubhouse.Page.LOCKER and menu.tabs == ["PLAYER", "LOOK", "GEAR"] and menu.tab_index == 0,
+		"Locker Room opens with 3 clickable tabs")
+
+	# Confirm all 14 SkaterLook.FIELDS are reachable across the 3 tabs with no duplicates.
+	var seen_fields := {}
+	for tab_i in 3:
+		await mouse_click(menu._hit_tabs[tab_i].get_center())
+		await frames(2)
+		check(menu.tab_index == tab_i, "clicking Locker Room tab %d switches tab" % tab_i)
+		for r in menu.rows:
+			var lbl: String = str(r).split("|")[0]
+			var field: String = game._locker_field_for(lbl)
+			if field != "":
+				seen_fields[field] = true
+	check(seen_fields.size() == SkaterLook.FIELDS.size(),
+		"all %d SkaterLook fields are covered across the 3 Locker Room tabs" % SkaterLook.FIELDS.size())
+
+	# Test LB / RB gamepad tab switching.
+	await hit(0, JOY_BUTTON_LEFT_SHOULDER)
+	check(menu.tab_index == 1, "LB switches Locker Room tab left")
+	await hit(0, JOY_BUTTON_RIGHT_SHOULDER)
+	check(menu.tab_index == 2, "RB switches Locker Room tab right")
+
+	# Drag left half of screen to spin the 3D skater!
+	var doll_vis: SkaterVisual = game._model.get_node("Visual") as SkaterVisual
+	var spin_start := doll_vis.spin
+	await mouse_drag(Vector2(450, 540), 180.0, 6)
+	check(absf(angle_difference(doll_vis.spin, spin_start)) > 0.35,
+		"dragging on left side of Locker Room spins the 3D skater")
+
+	# Right-click returns from Locker Room to Clubhouse in ATTRACT mode.
+	await mouse_click(Vector2(400, 400), MOUSE_BUTTON_RIGHT)
+	await frames(6)
+	check(menu.page == Clubhouse.Page.CLUBHOUSE and game.mode == game.Mode.ATTRACT and game._model == null,
+		"right-click backs out of Locker Room to Clubhouse scrimmage")
+
+	# ------------------------ 5. Tabbed Team Builder & Q/E naming safety --
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	locker.path = SAVE
+	await mouse_click(row_center(1)) # TEAM BUILDER
+	await frames(6)
+	check(menu.page == Clubhouse.Page.BUILDER, "clicking Team Builder opens Team Builder")
+	await mouse_click(row_center(1)) # KEEP THIS TEAM
+	await frames(3)
+	check(menu.tabs == ["CLUB", "LINEUP"] and menu.naming(), "kept club shows CLUB and LINEUP tabs and focuses NAME")
+	var club: CustomClub = locker.clubs[0]
+	club.name = "ICE"
+	game._builder_menu(1)
+	await frames(2)
+	# Typing Q and E while naming must type letters into club name, NOT switch tabs!
+	var ev_q := InputEventKey.new()
+	ev_q.keycode = KEY_Q
+	ev_q.physical_keycode = KEY_Q
+	ev_q.unicode = "q".unicode_at(0)
+	ev_q.pressed = true
+	Input.parse_input_event(ev_q)
+	await frames(2)
+	var ev_e := InputEventKey.new()
+	ev_e.keycode = KEY_E
+	ev_e.physical_keycode = KEY_E
+	ev_e.unicode = "e".unicode_at(0)
+	ev_e.pressed = true
+	Input.parse_input_event(ev_e)
+	await frames(2)
+	check(menu.tab_index == 0 and club.name == "ICEQE",
+		"typing Q and E while naming a club adds letters instead of switching tabs")
+	# Clicking LINEUP tab works cleanly even while naming!
+	await mouse_click(menu._hit_tabs[1].get_center())
+	await frames(2)
+	check(menu.tab_index == 1 and menu.rows[0].begins_with("STYLE|"),
+		"clicking LINEUP tab switches Team Builder to Lineup")
+	# Cleanup test custom team.
+	locker.clubs.clear()
+	Team.customs = locker.clubs
+	locker.path = ""
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	await tap(KEY_ESCAPE)
+	await frames(6)
+	check(menu.page == Clubhouse.Page.CLUBHOUSE, "Esc leaves Team Builder back to Clubhouse")
+
+	# -------------------------- 6. Clickable tabs on Trophies & Guide --
+	await mouse_click(row_center(2)) # TROPHY CASE
+	await frames(3)
+	check(menu.page == Clubhouse.Page.TROPHIES and menu.tabs == ["PAGE 1", "PAGE 2"] and menu.tab_index == 0,
+		"Trophy Case opens with 2 clickable tabs")
+	await mouse_click(menu._hit_tabs[1].get_center())
+	await frames(2)
+	check(menu.tab_index == 1 and "2 OF 2" in menu.subtitle, "clicking Trophy Case tab 2 flips to page 2")
+	await tap(KEY_ESCAPE)
+	await tap(KEY_ESCAPE) # back to Title
+	await frames(3)
+
+	await mouse_click(row_center(1)) # PRACTICE
+	await frames(3)
+	await mouse_click(row_center(2)) # FIELD GUIDE
+	await frames(3)
+	check(menu.page == Clubhouse.Page.GUIDE and menu.tabs.size() == 5 and menu.tab_index == 0,
+		"Field Guide opens with 5 clickable tabs")
+	await mouse_click(menu._hit_tabs[4].get_center())
+	await frames(2)
+	check(menu.tab_index == 4 and menu.heading == "ARCADE RULES",
+		"clicking ARCADE tab in Field Guide jumps straight to Arcade Rules")
+	await tap(KEY_ESCAPE)
+	await tap(KEY_ESCAPE) # back to Title
+	await frames(3)
+
+	# --------------------------- 7. Gamepad Left Stick menu navigation --
+	var start_idx := menu.index
+	axis(0, JOY_AXIS_LEFT_Y, 0.9)
+	await frames(3)
+	var after_push := menu.index
+	await frames(6)
+	var while_holding_short := menu.index
+	axis(0, JOY_AXIS_LEFT_Y, 0.0)
+	await frames(3)
+	check(after_push == posmod(start_idx + 1, menu.rows.size()) and while_holding_short == after_push,
+		"gamepad left stick moves menu selection with clean debounce")
+
+	# --------------------------- 8. Pause Settings omits Pond cleanly --
+	game._start(game.Mode.FREE_SKATE)
+	await frames(6)
+	await tap(KEY_ESCAPE)
+	check(paused and menu.page == Clubhouse.Page.PAUSE, "Esc pauses Free Skate")
+	await mouse_click(row_center(3)) # SETTINGS
+	await frames(3)
+	check(menu.page == Clubhouse.Page.SETTINGS and menu.rows.size() == 5 and not menu.rows[0].begins_with("POND|")
+		and menu.rows[3].begins_with("GAMEPAD|"),
+		"Pause Settings omits Pond while exposing Audio sliders and Gamepad layout")
+	await mouse_click(menu._hit_back.get_center())
+	await frames(2)
+	check(menu.page == Clubhouse.Page.PAUSE, "‹ BACK pill from Pause Settings returns to Pause")
+
+	print("MENU UX REGRESSION failures=", failed)
+	quit(int(failed > 0))

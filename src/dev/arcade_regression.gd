@@ -105,17 +105,18 @@ func run() -> void:
 	game._title()
 	await frames(6)
 	await tap(KEY_ENTER)
-	check(game.menu.page == Clubhouse.Page.SETUP and game.menu.rows.size() == 5 and game.menu.rows[3] == "RULES|POND RULES",
+	await tap(KEY_ENTER)
+	check(game.menu.page == Clubhouse.Page.SETUP and game.menu.rows.size() == 6 and game.menu.rows[4] == "RULES|POND RULES",
 		"game setup has a rules row")
-	for i in 3:
+	for i in 4:
 		await tap(KEY_DOWN)
 	check(game.menu.scout.begins_with("POND RULES|"), "the rules row says what pond rules are")
 	await tap(KEY_RIGHT)
-	check(game._rules == 1 and game.menu.rows[3] == "RULES|ARCADE" and game.menu.scout.begins_with("ARCADE|")
+	check(game._rules == 1 and game.menu.rows[4] == "RULES|ARCADE" and game.menu.scout.begins_with("ARCADE|")
 		and game.locker.rules == 1, "right picks arcade and it is remembered")
 	await snap("arcade_setup")
 	await tap(KEY_RIGHT)
-	check(game._rules == 0 and game.menu.rows[3] == "RULES|POND RULES", "and wraps back to pond rules")
+	check(game._rules == 0 and game.menu.rows[4] == "RULES|POND RULES", "and wraps back to pond rules")
 	await tap(KEY_ENTER)
 	check(game._rules == 1 and game.menu.page == Clubhouse.Page.SETUP, "enter on the row changes it too")
 	await tap(KEY_ESCAPE)

@@ -53,13 +53,13 @@ func run() -> void:
 	check(sound.puck == game.puck and sound.on_ice, "audio tracks active puck and on-ice state")
 
 	await tap(KEY_ESCAPE)
-	check(paused and game.menu.page == Clubhouse.Page.PAUSE and game.menu.rows.size() == 5 and game.menu.rows[3] == "SOUND",
-		"pause menu offers sound settings before main menu")
+	check(paused and game.menu.page == Clubhouse.Page.PAUSE and game.menu.rows.size() == 5 and game.menu.rows[3] == "SETTINGS",
+		"pause menu offers settings before main menu")
 	for i in 3:
 		await tap(KEY_DOWN)
 	await tap(KEY_ENTER)
-	check(game.menu.page == Clubhouse.Page.SOUND and game.menu.rows.size() == 4 and game.menu.rows[0] == "ON-ICE SFX|100%"
-		and not sound.preview_music, "sound page opens on on-ice sfx at 100%")
+	check(game.menu.page == Clubhouse.Page.SETTINGS and game.menu.rows.size() == 5 and game.menu.rows[0] == "ON-ICE SFX|100%"
+		and not sound.preview_music, "settings page opens on on-ice sfx at 100%")
 
 	await tap(KEY_LEFT)
 	await tap(KEY_LEFT)

@@ -141,28 +141,34 @@ func run() -> void:
 	check(locker.look(1).number == 12 and locker.look(3).number == 9 and not same(locker.look(1), locker.look(2)), "four lockers start out different")
 
 	# ------------------------------------------------------ the locker room --
-	for i in 5:
-		await tap(KEY_DOWN)
-	check(game.menu.rows[game.menu.index] == "LOCKER ROOM", "locker room is on the main menu")
+	await tap(KEY_DOWN)
+	await tap(KEY_DOWN)
+	check(game.menu.rows[game.menu.index] == "CLUBHOUSE", "clubhouse is on the main menu")
+	await tap(KEY_ENTER)
+	check(game.menu.page == Clubhouse.Page.CLUBHOUSE and game.menu.rows[game.menu.index] == "LOCKER ROOM", "locker room is inside the clubhouse")
 	await tap(KEY_ENTER)
 	await frames(6)
 	var doll: Skater = game._model
-	check(game.mode == game.Mode.LOCKER and game.menu.page == Clubhouse.Page.LOCKER and doll != null, "main menu opens the locker room")
+	check(game.mode == game.Mode.LOCKER and game.menu.page == Clubhouse.Page.LOCKER and doll != null, "clubhouse opens the locker room")
 	check(doll.frozen and game.camera.showcase == doll and Skater.all.size() == 1 and game._brains.is_empty(), "one skater stands for the camera")
 	check(grip_fits(doll, true), "right shot seats the knob under the left palm")
 	var parts := visual(doll).pose_nodes()
 	check(visual(doll)._shaft in parts and visual(doll)._gloves[0] in parts and visual(doll)._gloves[1] in parts,
 		"replays record the rigid stick and both gloves")
-	check(game.menu.rows.size() == SkaterLook.FIELDS.size() + 4 and game.menu.rows[2] == "NUMBER|7", "a row for every setting")
+	var tabbed_fields := 0
+	for grp: Array in game.LOCKER_GROUPS:
+		tabbed_fields += grp.size()
+	check(game.menu.tabs.size() == 3 and tabbed_fields == SkaterLook.FIELDS.size() and game.menu.rows[2] == "NUMBER|7",
+		"three tabs cover every setting cleanly")
 	var spin_before := visual(doll).spin
 	await frames(150)
 	check(absf(angle_difference(visual(doll).spin, spin_before)) > 0.3, "skater turns to show all sides")
 	await snap("locker")
 
-	for i in 4:
-		await tap(KEY_DOWN)
+	await tap(KEY_E)
+	check(game.menu.tab_index == 1 and game.menu.rows[0].begins_with("HEADWEAR|"), "E switches to the Look tab")
 	await tap(KEY_RIGHT)
-	check(game.menu.rows[4] == "HEADWEAR|BEANIE" and locker.look(0).hat == 1, "right changes the highlighted setting")
+	check(game.menu.rows[0] == "HEADWEAR|BEANIE" and locker.look(0).hat == 1, "right changes the highlighted setting")
 	check("hat_beanie" in visual(doll).gear_showing() and "hat_toque" not in visual(doll).gear_showing(), "the skater puts on what was picked")
 	spin_before = visual(doll).spin
 	await frames(40)
@@ -171,8 +177,10 @@ func run() -> void:
 	await tap(KEY_RIGHT)
 	await tap(KEY_RIGHT)
 	check(visual(doll).paint_colour("toque") == Color(SkaterLook.HAT_COLOURS[2]), "hat colour repaints the hat")
-	await tap(KEY_UP)
-	await tap(KEY_UP)
+	await tap(KEY_Q)
+	check(game.menu.tab_index == 0 and game.menu.rows[0].begins_with("PLAYER|"), "Q switches back to the Player tab")
+	for i in 3:
+		await tap(KEY_DOWN)
 	await tap(KEY_LEFT)
 	check(doll.stick_side == -1.0 and doll.look.shoots == 1, "shoots left moves the stick across")
 	check(grip_fits(doll, true), "left shot mirrors the blade and seats the knob under the right palm")
@@ -211,8 +219,8 @@ func run() -> void:
 		"every change is saved")
 	await tap(KEY_ESCAPE)
 	await frames(6)
-	check(game.mode == game.Mode.ATTRACT and game.menu.page == Clubhouse.Page.TITLE and game.menu.rows[game.menu.index] == "LOCKER ROOM"
-		and game.camera.showcase == null and Skater.all.size() == 8, "back returns to the main menu")
+	check(game.mode == game.Mode.ATTRACT and game.menu.page == Clubhouse.Page.CLUBHOUSE and game.menu.rows[game.menu.index] == "LOCKER ROOM"
+		and game.camera.showcase == null and Skater.all.size() == 8, "back returns to the clubhouse menu")
 
 	# ------------------------------------------------------------ in a game --
 	game._club = 0

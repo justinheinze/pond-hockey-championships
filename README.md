@@ -10,16 +10,15 @@ You can also import `project.godot` in Godot and press Play, or run `godot --pat
 
 ## Pick a game
 
-Use the arrow keys or D-pad to navigate. Change a setting with left or right. Press Enter or A on **Drop the Puck** or **Draw Bracket**. Escape or B goes back. Escape on the title screen exits the game.
+Navigate menus with **mouse** (hover, click rows, click `‹`/`›` arrows, click directly on volume bars, click tabs, click `‹ BACK` or right-click to go back), **WASD / Arrow keys**, or **gamepad left stick / D-pad**. Switch tabs with **Q / E**, **LB / RB** or by clicking a tab. Confirm with **Enter**, **Space**, **A** or left-click; go back with **Esc**, **Backspace**, **B** or right-click. Escape on the title screen exits the game.
 
-- **4-on-4 Game** lets you pick two of eight teams, choose Rookie, Pro or All-Star, and play by Pond Rules or [Arcade](#arcade) rules. Each game lasts three minutes of live play. Ties go to sudden death. Your computer teammates stay at the default skill level. The bottom of the setup screen describes the highlighted club's style, or what the highlighted difficulty or rules change.
-- **Nokomis Cup** draws an eight-team knockout bracket. Win a quarterfinal, semifinal and final to claim the trophy. The cup travels: the quarterfinal and semifinal are on two of the other lakes and the final is always on Lake Nokomis. The bracket screen names each round's pond and your next opponent's style. You play your own games. The other games in the bracket use randomized scorelines, including overtime tiebreakers. After a loss, the remaining games resolve and you can see who won. The run stays in memory until you return to the title or exit.
-- **Career** takes one club through seasons in three leagues, and is also the way into the Team Builder and the Trophy Case. See [Career](#career).
-- **Free Skate** gives you one skater, a puck, two goals and unlimited time. Either goal counts.
-- **Skills & Controls** opens five practice drills, six starting roles, two controller layouts and a five-page field guide. Left and right change a setting immediately. Back returns to the title with your choices active for this session.
-- **Locker Room** is where you pick your skater's number, hat, hair, gloves, stick and the rest. See [Locker Room](#locker-room).
-- **Local Play** lets two to four people play together or against each other. Computer skaters fill the open spots.
-- **Pond** picks the lake. Left, right, Enter or A steps through the six, and the scenery changes behind the menu as you go. See [The six ponds](#the-six-ponds).
+The main menu groups everything into five clean entries:
+
+- **Play** — **4-on-4 Game** (pick two teams, pond, Rookie/Pro/All-Star difficulty, and Pond Rules or [Arcade](#arcade)), **Nokomis Cup** (travelling eight-team knockout bracket across the lakes), **Career** (multi-season promotion/relegation leagues — see [Career](#career)), and **Local Play** (two to four players on any mix of gamepads and keyboards).
+- **Practice** — **Free Skate** (open ice with shot speed and instant puck reset), **Skills & Drills** (five drills, six roles and two controller layouts), and the five-tab **Field Guide**.
+- **Clubhouse** — **Locker Room** (tabbed skater customization — see [Locker Room](#locker-room)), **Team Builder** (up to four custom clubs), and **Trophy Case** (14 unlockable prizes).
+- **Settings** — pick the active **Pond** (updates the lake scenery live behind the menu — see [The six ponds](#the-six-ponds)), adjust **On-Ice SFX**, **Lake Ambience** and **Clubhouse Music** volumes, and choose the saved **Gamepad** layout (`Classic` or `Skill Stick`). Also available from the pause menu.
+- **Quit** — exits the game.
 
 A game from the menus opens with a few seconds of the camera taking in the pond before the face-off. Press Enter or A to cut it short. Restarts and rematches go straight to the puck drop.
 
@@ -40,7 +39,7 @@ The pond you pick is used for 4-on-4, Free Skate, Skills, the Locker Room and Lo
 
 ## Locker Room
 
-Your skater stands at centre ice and turns slowly while you change things. Up and down choose a row, left and right change it (hold the key to run through the numbers), and the skater turns to show what you just changed. Every change is saved as you make it. **Esc** or **B** goes back to the main menu.
+Open **Clubhouse -> Locker Room**. Your skater stands at centre ice and turns slowly while you change things—click and drag on the left side of the screen anytime to spin the skater manually. Settings are grouped into three tabs (**Player**, **Look**, **Gear**); switch tabs with clicks, **Q / E**, or **LB / RB**. Every change is saved as you make it. **Esc**, **B**, right-click or **Done** returns to the Clubhouse.
 
 | Row | Choices |
 |---|---|
@@ -70,7 +69,7 @@ Looks, the pond you picked, your career, your clubs and your trophies are kept i
 
 ## Career
 
-Pick **Career** on the main menu, choose a club and Pond Rules or Arcade, and start in the Park League. The career is for one player.
+Pick **Play -> Career**, choose a club and Pond Rules or Arcade, and start in the Park League. The career is for one player.
 
 - **A season** is seven games, one against each of the other seven clubs, on a tour of the six ponds. You play your own games. The other three games each week get quick results. A win is 2 points and an overtime loss is 1.
 - **The standings** come up after every game, with that week's results beside them. Enter plays the next game. Esc goes back to the career menu.
@@ -367,7 +366,7 @@ src/ui/          hud.gd (scoreboard and banners), field_guide.gd
 src/audio/       pond_audio.gd (music, ambience and effects)
 src/dev/         demo_pilot.gd, shot_recorder.gd, regression.gd, local_regression.gd, skills_regression.gd,
                  ai_regression.gd, locker_regression.gd, pond_regression.gd, arcade_regression.gd,
-                 career_regression.gd, audio_regression.gd, animation_regression.gd
+                 career_regression.gd, audio_regression.gd, animation_regression.gd, menu_ux_regression.gd
 shaders/         ice, skate marks, shadows under the blades, rings on the ice, arcade rings,
                  lit windows on the skyline, the northern lights
 art/blender/     skater.blend and the scripts that build and export it
@@ -375,7 +374,7 @@ art/models/      skater.glb (what the game loads)
 audio/           outdoor CC0 hockey Foley WAVs (CREDITS.md), organ/UI cues and build_audio.py
 ```
 
-The rink, goals, spectators and everything on the banks of the six ponds are built in Godot. Outdoor hockey Foley, ice, wood-box, snowbank, skate, wind, crowd and horn effects are curated CC0 recordings documented in `audio/CREDITS.md`; `organ.wav`, `tick.wav` and `power.wav` come from `audio/build_audio.py`. The loop settings live in the WAV import files, and pause-menu volume sliders (`ON-ICE SFX`, `LAKE AMBIENCE`, `CLUBHOUSE MUSIC`) save alongside locker settings.
+The rink, goals, spectators and everything on the banks of the six ponds are built in Godot. Outdoor hockey Foley, ice, wood-box, snowbank, skate, wind, crowd and horn effects are curated CC0 recordings documented in `audio/CREDITS.md`; `organ.wav`, `tick.wav` and `power.wav` come from `audio/build_audio.py`. The loop settings live in the WAV import files, and Settings volume sliders (`ON-ICE SFX`, `LAKE AMBIENCE`, `CLUBHOUSE MUSIC`) and gamepad layout save alongside locker settings.
 
 Large binary files (`.blend`, `.glb`, `.png`, audio and others listed in `.gitattributes`) are stored with Git LFS.
 
@@ -395,6 +394,7 @@ godot --headless --fixed-fps 60 --path . --script src/dev/arcade_regression.gd -
 godot --headless --fixed-fps 60 --path . --script src/dev/career_regression.gd --quit-after 9000
 godot --headless --fixed-fps 60 --path . --script src/dev/audio_regression.gd --quit-after 6000
 godot --headless --fixed-fps 60 --path . --script src/dev/animation_regression.gd --quit-after 9000
+godot --headless --fixed-fps 60 --path . --script src/dev/menu_ux_regression.gd --quit-after 3000
 ```
 
 The suites, the demo and the simulator always use the stock looks and start on Lake Nokomis, so they never read or change your saved locker.

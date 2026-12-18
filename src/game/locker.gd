@@ -17,6 +17,8 @@ var looks: Array[SkaterLook] = []
 var pond := 0
 ## Pond rules (0) or arcade (1), as last picked when setting up a game.
 var rules := 0
+## Preferred gamepad layout (false = Classic, true = Skill Stick).
+var pro := false
 ## Audio mix levels (0.0 .. 1.0).
 var sfx_volume := 1.0
 var ambience_volume := 1.0
@@ -91,6 +93,7 @@ func load_file() -> bool:
 		return false
 	pond = posmod(int(file.get_value("game", "pond", 0)), Pond.COUNT)
 	rules = clampi(int(file.get_value("game", "rules", 0)), 0, 1)
+	pro = bool(file.get_value("game", "pro", false))
 	sfx_volume = clampf(float(file.get_value("audio", "sfx", 1.0)), 0.0, 1.0)
 	ambience_volume = clampf(float(file.get_value("audio", "ambience", 1.0)), 0.0, 1.0)
 	music_volume = clampf(float(file.get_value("audio", "music", 1.0)), 0.0, 1.0)
@@ -137,6 +140,7 @@ func save() -> bool:
 	var file := ConfigFile.new()
 	file.set_value("game", "pond", pond)
 	file.set_value("game", "rules", rules)
+	file.set_value("game", "pro", pro)
 	file.set_value("audio", "sfx", snappedf(sfx_volume, 0.05))
 	file.set_value("audio", "ambience", snappedf(ambience_volume, 0.05))
 	file.set_value("audio", "music", snappedf(music_volume, 0.05))
