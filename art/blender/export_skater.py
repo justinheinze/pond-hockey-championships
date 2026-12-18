@@ -15,9 +15,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GLB_PATH = os.path.normpath(os.path.join(HERE, "..", "models", "skater.glb"))
 
 REQUIRED = [
-    "torso", "head", "stick_shaft", "stick_blade",
+    "torso", "head", "stick",
     "thigh_L", "thigh_R", "shin_L", "shin_R", "skate_L", "skate_R",
-    "upper_arm_L", "upper_arm_R", "forearm_L", "forearm_R",
+    "upper_arm_L", "upper_arm_R", "forearm_L", "forearm_R", "glove_L", "glove_R",
     # Gear the game shows or hides per skater.
     "hat_toque", "hat_beanie", "hat_helmet", "hat_cap", "hat_trapper", "hat_band",
     "hair_top", "hair_short", "hair_flow", "beard", "mustache", "shades", "hood",
@@ -35,6 +35,7 @@ bpy.ops.export_scene.gltf(
     export_format="GLB",
     use_selection=True,
     export_apply=True,
+    export_vertex_color="ACTIVE",
     export_yup=True,
     export_animations=False,
 )

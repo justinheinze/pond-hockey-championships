@@ -20,7 +20,8 @@ void fragment() {
 	vec2 p = world_pos.xz;
 	float cloud = texture(cloud_noise, p * 0.035).r;
 	float fine = texture(cloud_noise, p * 0.21 + vec2(3.7, 1.3)).r;
-	float milk = smoothstep(0.35, 0.8, cloud) * 0.6 + fine * 0.15;
+	float frost = texture(cloud_noise, p * 1.65).r;
+	float milk = smoothstep(0.24, 0.88, cloud) * 0.39 + fine * 0.23 + frost * 0.13;
 	vec3 col = mix(deep_color, milky_color, milk);
 
 	// Bend the crack pattern so it doesn't read as a tidy honeycomb.
@@ -33,7 +34,7 @@ void fragment() {
 
 	vec2 to_edge = rink_half - abs(p);
 	float edge = min(to_edge.x, to_edge.y);
-	float dust = clamp((1.0 - smoothstep(0.0, 1.7, edge)) * (0.45 + fine * 0.7), 0.0, 0.92);
+	float dust = (1.0 - smoothstep(0.0, 1.6, edge + 0.56 * (frost - 0.5))) * (0.35 + fine * 0.65);
 	col = mix(col, vec3(0.90, 0.94, 0.98), dust);
 
 	float stripe = 1.0 - smoothstep(0.10, 0.15, abs(p.x));
@@ -42,10 +43,15 @@ void fragment() {
 	float paint = max(max(stripe, spot), ring * 0.7) * (0.5 + fine * 0.45) * (1.0 - dust);
 	col = mix(col, paint_color, paint * 0.8);
 
-	// Fine crossed skate scratches catch the low winter light.
-	vec2 grain = vec2(p.x + 0.43 * p.y, p.y - 0.32 * p.x);
-	float scuff = texture(cloud_noise, grain * vec2(0.07, 1.7)).r;
-	ALBEDO = col + 0.042 * (scuff - 0.5);
-	ROUGHNESS = mix(0.07, 0.55, clamp(scuff * 0.26 + milk * 0.36 + dust + crack * 0.4, 0.0, 1.0));
-	SPECULAR = 0.6;
+	// Older cuts catch a little light below the fresh tracks. Bend two
+	// crossing sets of fine grooves with the broad variations in the ice.
+	vec2 grain = p + 0.29 * bend;
+	vec2 cross_grain = mat2(vec2(0.8, -0.6), vec2(0.6, 0.8)) * grain;
+	float grooves = texture(cloud_noise, vec2(grain.x * 0.11, (grain.y + 0.3 * grain.x) * 4.5)).r;
+	float cuts = texture(cloud_noise, cross_grain * vec2(0.16, 5.2)).r;
+	float scuff = smoothstep(0.61, 0.84, max(grooves, cuts));
+	ALBEDO = col + 0.065 * scuff + 0.024 * (frost - 0.5);
+	NORMAL_MAP = vec3(0.5 + (vec2(grooves, cuts) - 0.5) * 0.042, 1.0);
+	ROUGHNESS = mix(0.11, 0.58, clamp(scuff * 0.28 + milk * 0.43 + dust + crack * 0.4, 0.0, 1.0));
+	SPECULAR = 0.54;
 }

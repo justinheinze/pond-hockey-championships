@@ -4,7 +4,7 @@ extends "res://src/dev/local_regression.gd"
 
 const SAVE := "user://locker_test.cfg"
 const BASE_PARTS := ["torso", "head", "thigh_L", "thigh_R", "shin_L", "shin_R", "skate_L", "skate_R",
-	"upper_arm_L", "upper_arm_R", "forearm_L", "forearm_R", "stick_shaft", "stick_blade"]
+	"upper_arm_L", "upper_arm_R", "forearm_L", "forearm_R", "glove_L", "glove_R", "stick"]
 
 
 func visual(skater: Skater) -> SkaterVisual:
@@ -13,6 +13,33 @@ func visual(skater: Skater) -> SkaterVisual:
 
 func same(a: SkaterLook, b: SkaterLook) -> bool:
 	return a.to_dict() == b.to_dict()
+
+
+func grip_fits(skater: Skater, resting := false) -> bool:
+	var v := visual(skater)
+	var side := skater.stick_side
+	var i := 0 if side > 0 else 1
+	var top := v._gloves[i].transform
+	var lower := v._gloves[1 - i].transform
+	var shaft := v._shaft.transform
+	var gap := SkaterVisual.GLOVE_V
+	gap.x *= side
+	# The top palm stays over the handle with a natural wrist angle, and the
+	# top elbow hangs comfortably below the shoulder at rest.
+	var exit_point := shaft * (Vector3.UP * SkaterVisual.TOP_EXIT)
+	var bottom := shaft.inverse() * lower
+	var forearm := v._forearms[i]
+	var forearm_dir := (forearm.transform * (Vector3.DOWN * SkaterVisual.FOREARM) - forearm.position).normalized()
+	var low_elbow := true
+	if resting:
+		var body := v._lean.transform * v._upper.transform
+		var shoulder := body * Vector3(side * SkaterVisual.SHOULDER_HALF_WIDTH, SkaterVisual.SHOULDER_UP, 0)
+		low_elbow = forearm.position.y < shoulder.y - 0.15
+	return (top * gap).distance_to(exit_point) < 0.001 \
+		and top.basis.x.y * side > 0.1 and forearm_dir.dot(top.basis.z) > 0.55 and low_elbow \
+		and Vector2(bottom.origin.x, bottom.origin.z).length() < 0.001 \
+		and bottom.basis.y.y > 0.999 and bottom.origin.y < SkaterVisual.TOP_EXIT \
+		and v._stick_mesh.basis.x.x == side
 
 
 func run() -> void:
@@ -122,6 +149,10 @@ func run() -> void:
 	var doll: Skater = game._model
 	check(game.mode == game.Mode.LOCKER and game.menu.page == Clubhouse.Page.LOCKER and doll != null, "main menu opens the locker room")
 	check(doll.frozen and game.camera.showcase == doll and Skater.all.size() == 1 and game._brains.is_empty(), "one skater stands for the camera")
+	check(grip_fits(doll, true), "right shot seats the knob under the left palm")
+	var parts := visual(doll).pose_nodes()
+	check(visual(doll)._shaft in parts and visual(doll)._gloves[0] in parts and visual(doll)._gloves[1] in parts,
+		"replays record the rigid stick and both gloves")
 	check(game.menu.rows.size() == SkaterLook.FIELDS.size() + 4 and game.menu.rows[2] == "NUMBER|7", "a row for every setting")
 	var spin_before := visual(doll).spin
 	await frames(150)
@@ -144,6 +175,7 @@ func run() -> void:
 	await tap(KEY_UP)
 	await tap(KEY_LEFT)
 	check(doll.stick_side == -1.0 and doll.look.shoots == 1, "shoots left moves the stick across")
+	check(grip_fits(doll, true), "left shot mirrors the blade and seats the knob under the right palm")
 	await tap(KEY_UP)
 	await tap(KEY_LEFT)
 	await frames(30)
@@ -232,6 +264,37 @@ func run() -> void:
 	game._start(game.Mode.FREE_SKATE)
 	await frames(6)
 	check(same(game.human.look, locker.look(0)) and game.human.number == 6, "free skate uses the look too")
+	me = game.human
+	me.get_node("Controller").set_physics_process(false)
+	for shoots in 2:
+		me.look.shoots = shoots
+		me.stick_side = me.look.stick_side()
+		me.restyle()
+		me.teleport(Vector3.ZERO, 0)
+		game.puck.place(me.get_blade_position())
+		game.puck.attach(me)
+		await frames(12)
+		var held := true
+		var widest := 0.0
+		var narrowest := INF
+		var v := visual(me)
+		for frame in 100:
+			if frame == 0:
+				me.stick_input = -me.stick_side
+			elif frame == 24:
+				me.stick_input = me.stick_side
+			elif frame == 43:
+				me.stick_input = 0.0
+				me.begin_charge()
+			elif frame == 79:
+				me.release_shot()
+			await process_frame
+			held = held and grip_fits(me)
+			var spacing := v._gloves[0].position.distance_to(v._gloves[1].position)
+			widest = maxf(widest, spacing)
+			narrowest = minf(narrowest, spacing)
+		check(held and me.puck == null, "both grips stay on the stick through a deke and shot, side %d" % shoots)
+		check(widest - narrowest > 0.1, "the lower hand slides to change leverage, side %d" % shoots)
 	game._title()
 	await frames(6)
 

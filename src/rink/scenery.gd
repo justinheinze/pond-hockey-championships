@@ -2,8 +2,7 @@ class_name Scenery
 extends Node3D
 ## Everything around the rink that isn't played on: the low winter sun and sky,
 ## the pines on the far shore, the warming house, hay-bale benches, string
-## lights and falling snow. Placeholder art built in code, to be replaced
-## piece by piece with Blender models.
+## lights and falling snow.
 
 @export var tree_count := 520
 @export var snowfall := 260
@@ -46,18 +45,24 @@ func _build_sky_and_sun() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 1.0
+	env.ambient_light_energy = 0.78
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 4.0
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.86, 0.88, 0.95)
-	env.fog_density = 0.0015
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_depth_begin = 6.0
+	env.fog_depth_end = 155.0
+	env.fog_depth_curve = 1.7
+	env.fog_density = 0.65
 	env.fog_sky_affect = 0.1
 	env.glow_enabled = true
 	env.glow_intensity = 0.5
 	env.glow_hdr_threshold = 1.1
 	env.ssao_enabled = true
-	env.ssao_intensity = 1.5
+	env.ssao_radius = 0.48
+	env.ssao_intensity = 2.1
+	env.ssao_light_affect = 0.35
 	var world := WorldEnvironment.new()
 	world.environment = env
 	add_child(world)
@@ -69,64 +74,91 @@ func _build_sky_and_sun() -> void:
 	sun.light_color = Color(1.0, 0.81, 0.60)
 	sun.light_energy = 1.85
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 110.0
-	sun.shadow_blur = 1.5
+	sun.directional_shadow_max_distance = 86.0
+	sun.directional_shadow_blend_splits = true
+	sun.shadow_blur = 1.35
+	sun.shadow_bias = 0.045
+	sun.shadow_normal_bias = 0.65
 	add_child(sun)
 
+	# Cool light bounced off the snow gives shaded faces and jerseys some shape.
+	var bounce := DirectionalLight3D.new()
+	bounce.basis = Basis.looking_at(Vector3(-0.65, -0.45, -0.8).normalized(), Vector3.UP)
+	bounce.light_color = Color("d1e6ff")
+	bounce.light_energy = 0.38
+	bounce.light_specular = 0.15
+	add_child(bounce)
 
-## A snow-dusted pine as one low-poly mesh: three stacked cones on a trunk.
+
+## Staggered layers of branches. Each drooping tip has an exposed fringe
+## below the snow. All the trees reuse this mesh with different spins and scales.
 func _make_pine() -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 317
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var needles := Color(0.07, 0.2, 0.13)
-	var frost := Color(0.82, 0.9, 0.92)
-	var bark := Color(0.2, 0.13, 0.09)
-	var sides := 7
-	# [base height, radius, cone height]
-	var tiers := [[1.0, 1.7, 2.7], [2.3, 1.3, 2.5], [3.6, 0.9, 2.4]]
-	for tier: Array in tiers:
-		var base: float = tier[0]
-		var radius: float = tier[1]
-		var apex := Vector3(0.0, base + (tier[2] as float), 0.0)
-		for i in sides:
-			var a0 := TAU * i / sides
-			var a1 := TAU * (i + 1) / sides
-			var p0 := Vector3(cos(a0) * radius, base, sin(a0) * radius)
-			var p1 := Vector3(cos(a1) * radius, base, sin(a1) * radius)
-			st.set_color(frost)
-			st.add_vertex(apex)
-			st.set_color(needles)
-			st.add_vertex(p0)
-			st.add_vertex(p1)
-			# Underside of the tier.
-			st.add_vertex(Vector3(0.0, base, 0.0))
-			st.add_vertex(p1)
-			st.add_vertex(p0)
-	for i in 4:
-		var a0 := TAU * i / 4.0
-		var a1 := TAU * (i + 1) / 4.0
-		var b0 := Vector3(cos(a0) * 0.22, 0.0, sin(a0) * 0.22)
-		var b1 := Vector3(cos(a1) * 0.22, 0.0, sin(a1) * 0.22)
-		var up := Vector3(0.0, 1.2, 0.0)
-		st.set_color(bark)
-		st.add_vertex(b0 + up)
-		st.add_vertex(b0)
-		st.add_vertex(b1)
-		st.add_vertex(b0 + up)
-		st.add_vertex(b1)
-		st.add_vertex(b1 + up)
+	var needles := Color("13392b")
+	var frost := Color("d4e3ec")
+	var bark := Color("493c36")
+	for tier in 10:
+		var base := 0.65 + 0.50 * tier
+		var radius := 1.65 - 0.15 * tier
+		var top := Vector3.UP * minf(base + 1.55, 6.2)
+		var count := 12 - tier
+		for i in count:
+			var angle := TAU * i / count + tier * 2.4 + rng.randf_range(-0.08, 0.08)
+			var out := Vector3(cos(angle), 0, sin(angle))
+			var across := out.cross(Vector3.UP)
+			var tip := out * radius * rng.randf_range(0.75, 1.14)
+			tip.y = base + rng.randf_range(-0.14, 0.16)
+			var snow := needles.lerp(frost, rng.randf_range(0.14, 0.77))
+			var ridge := tip.lerp(top, 0.36) + Vector3.UP * 0.16
+			# Fan of twig tips, longest at the centre of the bough.
+			var previous := top
+			for j in range(-4, 5):
+				var t := j * 0.25
+				var edge := tip.lerp(top, absf(t) * 0.32 + rng.randf_range(-0.05, 0.08))
+				edge += across * t * radius * 4.8 / count
+				if j % 2 != 0:
+					edge = edge.lerp(ridge, 0.34)
+				st.set_color(snow)
+				st.add_vertex(ridge)
+				st.set_color(needles)
+				st.add_vertex(previous)
+				st.add_vertex(edge)
+				previous = edge
+			st.add_vertex(previous)
+			st.add_vertex(top)
+			st.set_color(snow)
+			st.add_vertex(ridge)
+	st.set_color(bark)
+	for i in 7:
+		var a := Vector3.RIGHT.rotated(Vector3.DOWN, TAU * i / 7.0) * 0.15
+		var b := a.rotated(Vector3.DOWN, TAU / 7.0)
+		var up := Vector3.UP * 1.8
+		st.add_vertex(a + up)
+		st.add_vertex(a)
+		st.add_vertex(b)
+		st.add_vertex(a + up)
+		st.add_vertex(b)
+		st.add_vertex(b + up)
+	st.index()
 	st.generate_normals()
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.roughness = 1.0
 	st.set_material(mat)
 	return st.commit()
 
 
 func _build_pines() -> void:
-	var spots: Array[Transform3D] = []
+	# Cull whole patches of forest when they fall outside the camera's view.
+	var patches: Dictionary[Vector2i, Array] = {}
+	var placed := 0
 	var attempts := 0
-	while spots.size() < tree_count and attempts < tree_count * 20:
+	while placed < tree_count and attempts < tree_count * 20:
 		attempts += 1
 		var p := Vector3(_rng.randf_range(-130.0, 130.0), 0.1, _rng.randf_range(-120.0, 45.0))
 		# The pond is open; the woods start on the shore beyond it.
@@ -136,18 +168,26 @@ func _build_pines() -> void:
 			continue
 		var s := _rng.randf_range(0.8, 1.7)
 		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.9, 1.25), s))
-		spots.append(Transform3D(basis, p))
+		var cell := Vector2i((Vector2(p.x, p.z) / 32.0).floor())
+		if not patches.has(cell):
+			patches[cell] = []
+		patches[cell].append(Transform3D(basis, p))
+		placed += 1
 
-	var multimesh := MultiMesh.new()
-	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.mesh = _make_pine()
-	multimesh.instance_count = spots.size()
-	for i in spots.size():
-		multimesh.set_instance_transform(i, spots[i])
-	var pines := MultiMeshInstance3D.new()
+	var pine := _make_pine()
+	var pines := Node3D.new()
 	pines.name = "Pines"
-	pines.multimesh = multimesh
 	add_child(pines)
+	for spots: Array in patches.values():
+		var multimesh := MultiMesh.new()
+		multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		multimesh.mesh = pine
+		multimesh.instance_count = spots.size()
+		for i in spots.size():
+			multimesh.set_instance_transform(i, spots[i])
+		var patch := MultiMeshInstance3D.new()
+		patch.multimesh = multimesh
+		pines.add_child(patch)
 
 
 func _build_warming_house(at: Vector3) -> void:
@@ -162,30 +202,49 @@ func _build_warming_house(at: Vector3) -> void:
 	glow.albedo_color = Color(1.0, 0.8, 0.45)
 	glow.emission_enabled = true
 	glow.emission = Color(1.0, 0.72, 0.35)
-	glow.emission_energy_multiplier = 2.5
+	glow.emission_energy_multiplier = 1.85
 
 	_add(house, _box_mesh(Vector3(6.0, 2.6, 4.0)), Vector3(0.0, 1.3, 0.0), siding)
-	var roof := PrismMesh.new()
-	roof.size = Vector3(6.6, 1.5, 4.6)
-	_add(house, roof, Vector3(0.0, 3.35, 0.0), _flat(Color(0.2, 0.17, 0.16)))
-	var roof_snow := PrismMesh.new()
-	roof_snow.size = Vector3(6.5, 1.45, 4.7)
-	_add(house, roof_snow, Vector3(0.0, 3.5, 0.0), snow)
-	_add(house, _box_mesh(Vector3(0.5, 1.2, 0.5)), Vector3(1.9, 4.0, -0.6), _flat(Color(0.3, 0.28, 0.27)))
-	# Door and lit windows on the side facing the rink.
-	_add(house, _box_mesh(Vector3(1.0, 2.0, 0.08)), Vector3(-1.6, 1.0, 2.02), _flat(Color(0.16, 0.12, 0.1)))
+	var timber := _flat(Color("48342a"))
+	var trim := _flat(Color("d6bd92"))
+	var chimney := _flat(Color("653b32"))
+	var cut := _flat(Color("5a1915"))
+	for row in range(1, 13):
+		_add(house, _box_mesh(Vector3(6.0, 0.018, 0.02)), Vector3(0, row * 0.2, 2.0), cut)
+	for side: float in [-1.0, 1.0]:
+		_add(house, _box_mesh(Vector3(0.12, 2.6, 0.1)), Vector3(side * 2.95, 1.3, 2.0), trim)
+		# Sloping timber eaves with a thicker blanket of snow on top.
+		var slope := side * 0.52
+		var eave := Vector3(0.0, 3.21, side * 1.16)
+		_add(house, _box_mesh(Vector3(6.65, 0.18, 2.78)), eave, timber).rotation.x = slope
+		_add(house, _box_mesh(Vector3(6.72, 0.2, 2.83)), eave + Vector3.UP * 0.19, snow).rotation.x = slope
+	var gable := PrismMesh.new()
+	gable.size = Vector3(4.0, 1.22, 6.0)
+	_add(house, gable, Vector3(0, 3.2, 0), siding).rotation.y = PI / 2
+	_add(house, _box_mesh(Vector3(0.5, 1.3, 0.5)), Vector3(1.9, 4.0, -0.6), chimney)
+	_add(house, _box_mesh(Vector3(0.62, 0.14, 0.62)), Vector3(1.9, 4.65, -0.6), timber)
+	_add(house, _box_mesh(Vector3(0.64, 0.08, 0.64)), Vector3(1.9, 4.76, -0.6), snow)
+	_add(house, _box_mesh(Vector3(1.2, 2.14, 0.12)), Vector3(-1.6, 1.07, 2.03), trim)
+	_add(house, _box_mesh(Vector3(1.0, 2.04, 0.08)), Vector3(-1.6, 1.02, 2.08), timber)
 	for x: float in [0.3, 1.9]:
-		_add(house, _box_mesh(Vector3(1.0, 0.8, 0.08)), Vector3(x, 1.6, 2.02), glow)
+		_add(house, _box_mesh(Vector3(1.22, 1.02, 0.1)), Vector3(x, 1.6, 2.05), trim)
+		_add(house, _box_mesh(Vector3(1.05, 0.85, 0.08)), Vector3(x, 1.6, 2.10), glow)
+		_add(house, _box_mesh(Vector3(1.10, 0.056, 0.08)), Vector3(x, 1.6, 2.15), timber)
+		_add(house, _box_mesh(Vector3(0.056, 0.90, 0.08)), Vector3(x, 1.6, 2.15), timber)
+		_add(house, _box_mesh(Vector3(1.35, 0.09, 0.32)), Vector3(x, 1.1, 2.16), snow)
 
 
 ## Hay bales along the far bank, where the teams sit between shifts.
 func _build_benches() -> void:
-	var hay := _flat(Color(0.78, 0.63, 0.3))
+	var hay := _flat(Color("b4894b"))
+	var rope := _flat(Color("664528"))
 	for cluster: float in [-9.0, 9.0]:
 		for i in 5:
 			var bale := _add(self, _box_mesh(Vector3(1.1, 0.5, 0.55)),
 				Vector3(cluster + (i - 2) * 1.2, 0.35, -13.6 + _rng.randf_range(-0.1, 0.1)), hay)
 			bale.rotation.y = _rng.randf_range(-0.12, 0.12)
+			for x: float in [-0.32, 0.32]:
+				_add(bale, _box_mesh(Vector3(0.033, 0.51, 0.56)), Vector3(x, 0, 0), rope)
 
 
 ## Poles along the far bank with a sagging line of warm bulbs between them.
@@ -204,8 +263,8 @@ func _build_string_lights() -> void:
 	var bulb := SphereMesh.new()
 	bulb.radius = 0.09
 	bulb.height = 0.18
-	bulb.radial_segments = 6
-	bulb.rings = 3
+	bulb.radial_segments = 10
+	bulb.rings = 6
 	var bulb_mat := StandardMaterial3D.new()
 	bulb_mat.albedo_color = Color(1.0, 0.85, 0.55)
 	bulb_mat.emission_enabled = true
@@ -213,13 +272,23 @@ func _build_string_lights() -> void:
 	bulb_mat.emission_energy_multiplier = 3.0
 	bulb.material = bulb_mat
 
+	var wire := SurfaceTool.new()
+	wire.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	var spots: Array[Vector3] = []
 	for i in tops.size() - 1:
-		for j in 16:
-			var t := (j + 0.5) / 16.0
+		for j in 32:
+			var t := j / 32.0
 			var p := tops[i].lerp(tops[i + 1], t)
 			p.y -= sin(t * PI) * 0.9
-			spots.append(p)
+			wire.add_vertex(p + Vector3.UP * 0.085)
+			wire.add_vertex(p + Vector3.UP * 0.057)
+			if j % 2 == 1:
+				spots.append(p)
+	wire.add_vertex(tops[-1] + Vector3.UP * 0.085)
+	wire.add_vertex(tops[-1] + Vector3.UP * 0.057)
+	var cord := _flat(Color("27211e"))
+	cord.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_add(self, wire.commit(), Vector3.ZERO, cord).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.mesh = bulb
@@ -236,7 +305,14 @@ func _build_string_lights() -> void:
 func _build_flurries() -> void:
 	var flake := QuadMesh.new()
 	flake.size = Vector2.ONE * 0.05
+	var falloff := GradientTexture2D.new()
+	falloff.gradient = Gradient.new()
+	falloff.gradient.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, 0)])
+	falloff.fill = GradientTexture2D.FILL_RADIAL
+	falloff.fill_from = Vector2(0.5, 0.5)
+	falloff.fill_to = Vector2(1.0, 0.5)
 	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = falloff
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	mat.albedo_color = Color(1.0, 1.0, 1.0, 0.9)
@@ -287,35 +363,17 @@ func _add(parent: Node3D, mesh: Mesh, at: Vector3, material: Material) -> MeshIn
 func _build_festival() -> void:
 	var navy := _flat(Color("122741"))
 	var red := _flat(Color("b32232"))
-	var gold := _flat(Color("ffb527"))
 	var cream := _flat(Color("fff2db"))
-	var coats := [navy, red, gold, cream, _flat(Color("18796a")), _flat(Color("457eaa"))]
-	# Four small groups leave open sight lines to the hut and the bonfires.
-	for cluster in [-19, -9, -4, 5, 10, 19]:
-		for i in 5:
-			var spectator := Node3D.new()
-			add_child(spectator)
-			spectator.position = Vector3(cluster + (i - 2) * 0.85, 0.1, _rng.randf_range(-15.3, -14.35))
-			spectator.rotation.y = _rng.randf_range(-0.5, 0.5)
-			spectator.scale = Vector3.ONE * _rng.randf_range(0.76, 1.09)
-			var coat: Material = coats[_rng.randi_range(0, 5)]
-			var hat: Material = coats[_rng.randi_range(0, 5)]
-			for side in [-1, 1]:
-				_add(spectator, _box_mesh(Vector3(0.17, 0.75, 0.22)), Vector3(0.115 * side, 0.38, 0), navy)
-				var arm := _add(spectator, _box_mesh(Vector3(0.16, 0.52, 0.19)), Vector3(0.30 * side, 1.14, 0.11), coat)
-				arm.rotation.x = -0.52
-				arm.rotation.z = side * 0.17
-			_add(spectator, _box_mesh(Vector3(0.49, 0.74, 0.36)), Vector3(0, 1.04, 0), coat)
-			_add(spectator, _box_mesh(Vector3(0.32, 0.36, 0.32)), Vector3(0, 1.58, 0), _flat(Color("a36345").lerp(Color("f3bc92"), _rng.randf())))
-			_add(spectator, _box_mesh(Vector3(0.39, 0.2, 0.39)), Vector3(0, 1.77, 0), hat)
-			_add(spectator, _box_mesh(Vector3(0.15, 0.14, 0.15)), Vector3(0, 1.93, 0), cream)
-			_add(spectator, _box_mesh(Vector3(0.43, 0.15, 0.44)), Vector3(0, 1.43, 0), hat)
+	var crowd := preload("res://src/rink/crowd.gd").new()
+	crowd.name = "Crowd"
+	add_child(crowd)
 	for x in [-18, 9, 18]:
 		var canopy := PrismMesh.new()
 		canopy.size = Vector3(5.8, 1.6, 4.0)
 		var canvas := red if x == 9 else navy
 		_add(self, canopy, Vector3(x, 3.69, -19), canvas)
 		_add(self, _box_mesh(Vector3(5.8, 0.43, 4.0)), Vector3(x, 2.76, -19), canvas)
+		_add(self, _box_mesh(Vector3(5.84, 0.055, 4.04)), Vector3(x, 2.55, -19), cream)
 		for side in [-1, 1]:
 			for z in [-17.2, -20.8]:
 				_add(self, _box_mesh(Vector3(0.09, 2.6, 0.09)), Vector3(x + side * 2.6, 1.32, z), cream)
@@ -328,14 +386,24 @@ func _build_festival() -> void:
 		drum.height = 0.52
 		drum.top_radius = 0.57
 		drum.bottom_radius = 0.36
-		drum.radial_segments = 10
+		drum.radial_segments = 24
 		_add(self, drum, pit, navy)
 		var ember := _flat(Color("ff7222"))
 		ember.emission_enabled = true
 		ember.emission = Color("ff7c19")
 		ember.emission_energy_multiplier = 5.0
 		var fire := CPUParticles3D.new()
-		fire.mesh = _box_mesh(Vector3(0.15, 0.34, 0.15))
+		var flame := SphereMesh.new()
+		flame.radius = 0.115
+		flame.height = 0.57
+		flame.radial_segments = 8
+		flame.rings = 4
+		fire.mesh = flame
+		fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fire.scale_amount_curve = Curve.new()
+		fire.scale_amount_curve.add_point(Vector2(0.0, 1.0))
+		fire.scale_amount_curve.add_point(Vector2(0.65, 0.75))
+		fire.scale_amount_curve.add_point(Vector2(1.0, 0.0))
 		fire.material_override = ember
 		fire.position = pit + Vector3.UP * 0.27
 		fire.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE

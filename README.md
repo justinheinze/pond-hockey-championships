@@ -219,10 +219,12 @@ The skater is modelled in Blender and lives in `art/blender/skater.blend`. The g
 
 It is built the way N64-era characters were: separate rigid parts instead of one skinned mesh with a skeleton. There is no animation in the Blender file. The game poses the parts itself every frame, in `src/skater/skater_visual.gd`, from what the skater is doing: stride, lean, crouch, reach for the puck.
 
-There are 27 objects in the file:
+The file contains 28 objects.
 
-- **14 body parts** that the game moves: `torso`, `head`, `thigh_L/R`, `shin_L/R`, `skate_L/R`, `upper_arm_L/R`, `forearm_L/R` (glove included), `stick_shaft`, `stick_blade`.
+- **15 moving parts** include `torso`, `head`, `thigh_L/R`, `shin_L/R`, `skate_L/R`, `upper_arm_L/R`, `forearm_L/R`, `glove_L/R` and `stick`.
 - **13 pieces of gear** that ride on the head or torso. The game shows the ones a skater has chosen and hides the rest: `hat_toque`, `hat_beanie`, `hat_helmet`, `hat_cap`, `hat_trapper`, `hat_band`, `hair_top`, `hair_short`, `hair_flow`, `beard`, `mustache`, `shades`, `hood`.
+
+The blade and shaft share a single mesh with a 53° lie. The stick pivots at the heel and mirrors for a left shot. Each glove turns independently of its cuff. The top hand holds the knob in the palm with the shaft passing between the thumb and index finger. The lower hand slides along the shaft and can let go during a sprint or tuck. If you move the finger pads or change the shaft length, update the grip points in `skater_visual.gd` too.
 
 **To change how the skater looks**, open `skater.blend` in Blender, edit, save, then export:
 
@@ -234,11 +236,11 @@ Three things must stay as they are for the game to pick the model up:
 
 - **Object names**, as listed above.
 - **Each part's origin**, which sits on the joint it pivots at, and its length. They are listed at the top of `art/blender/build_skater.py`. Gear shares the origin of the part it is worn on.
-- **Material names.** The game recolours a material by its name, and gives every skater their own copy. The club sets `jersey`, `yoke`, `band`, `hem`, `armband`, `cuff`, `collar` (the pieces of the jersey a stripe design can pick out), `sock`, `sock_stripe` and `pants_stripe`. The skater's look sets `skin`, `hair`, `toque`, `hat_trim`, `hood`, `glove`, `glove_trim`, `shaft`, `shaft_accent`, `blade`, `tape`, `grip`, `skate`, `holder` and `lace`. The rest (`pants`, `eye`, `dark`, `lens`, `steel`) are used as they appear in Blender.
+- **Material names.** The game recolours a material by its name, and gives every skater their own copy. The club sets `jersey`, `yoke`, `band`, `hem`, `armband`, `cuff`, `collar` (the pieces of the jersey a stripe design can pick out), `sock`, `sock_stripe` and `pants_stripe`. The skater's look sets `skin`, `hair`, `toque`, `hat_trim`, `hood`, `glove`, `glove_trim`, `shaft`, `shaft_accent`, `blade`, `tape`, `grip`, `skate`, `holder` and `lace`. The rest (`pants`, `palm`, `eye`, `dark`, `lens`, `steel`) are used as they appear in Blender.
 
 **To add a choice to the locker room**, edit `src/skater/skater_look.gd`. A new colour for something is one more entry in its list of names and its list of colours. A new piece of gear is a new object in the model, plus its name in `HEAD_GEAR` or `BODY_GEAR` and a line in `worn()` saying when it is on. Jersey designs are in `src/game/team.gd` (`KITS`, `KIT_TRIM` and which club wears which in `CLUB_KITS`).
 
-`build_skater.py` is the script that generated the model. Running it rebuilds `skater.blend` from scratch and **overwrites any hand edits**, so use it only to start over.
+`build_skater.py` is the script that generated the model. Running it rebuilds `skater.blend` from scratch and **overwrites any hand edits**, so use it only to start over. It bakes soft shading into the `Shading` vertex colours of each part. Keep that colour attribute active when editing in Blender so the exporter preserves the shading when the game applies club and locker colours.
 
 ## Project layout
 
@@ -254,13 +256,14 @@ src/skater/      skater.gd (movement, shooting, passing, poke checks)
                  skater_look.gd (hats, hair, gloves, sticks: every choice in the locker room)
 src/ai/          team_brain.gd (computer-controlled skaters), team_style.gd (how each club plays)
 src/puck/        puck.gd
-src/rink/        rink.gd, goal.gd, ice_marks.gd (skate cuts), scenery.gd (sky, trees, warming house, snowfall)
+src/rink/        rink.gd, goal.gd, ice_marks.gd (skate cuts), crowd.gd (spectators)
+                 scenery.gd (sky, trees, warming house, snowfall)
 src/camera/      broadcast_camera.gd
 src/ui/          hud.gd (scoreboard and banners), clubhouse.gd (menus and bracket), field_guide.gd
 src/audio/       pond_audio.gd (music, ambience and effects)
 src/dev/         demo_pilot.gd, shot_recorder.gd, regression.gd, local_regression.gd, skills_regression.gd,
                  ai_regression.gd, locker_regression.gd
-shaders/         ice, skate marks, rings on the ice
+shaders/         ice, skate marks, shadows under the blades, rings on the ice
 art/blender/     skater.blend and the scripts that build and export it
 art/models/      skater.glb (what the game loads)
 audio/           original WAVs and build_audio.py

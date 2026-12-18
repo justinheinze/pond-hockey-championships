@@ -24,8 +24,15 @@ const SHOULDER_UP := 0.50
 const SHOULDER_HALF_WIDTH := 0.33
 const NECK_UP := 0.60
 const UPPER_ARM := 0.34
-const FOREARM := 0.34
-const TOP_GRIP := 1.405
+const FOREARM := 0.25
+const WRIST_TO_GRIP := 0.09
+const ARM_REACH := UPPER_ARM + FOREARM + WRIST_TO_GRIP - 0.012
+const TOP_GRIP := 1.315
+# Where the shaft seats inside the top palm and curled fingers.
+const TOP_EXIT := TOP_GRIP - 0.012
+const GLOVE_V := Vector3(-0.018, 0.014, 0.012)
+const HEEL_HEIGHT := 0.04
+const STICK_LIE := deg_to_rad(53.0)
 const FORWARD := Vector3(0.0, 0.0, 1.0)
 
 ## Materials the game recolours, by their name in Blender. Each skater gets
@@ -51,8 +58,10 @@ var _shins: Array[Node3D] = []
 var _skates: Array[Node3D] = []
 var _upper_arms: Array[Node3D] = []
 var _forearms: Array[Node3D] = []
+var _gloves: Array[Node3D] = []
+var _wrist_forward: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _shaft: Node3D
-var _blade: Node3D
+var _stick_mesh: Node3D
 var _aim_line: MeshInstance3D
 var _ring: MeshInstance3D
 var _paint := {}         ## material name -> this skater's own StandardMaterial3D
@@ -82,7 +91,7 @@ var _load := 0.0
 var _finish := 0.0
 var _one_hand := 0.0     ## 0 both hands on the stick .. 1 bottom hand off, arms pumping
 var _one_ramp := 0.0
-var _grip := Vector3(0.3, 0.08, 0.23)   ## top hand, relative to the hips
+var _grip := Vector3.ZERO   ## top hand, relative to the hips
 var _fore := 1.0
 var _blade_pos := Vector3(-0.4, 0.0, 0.9)
 var _last_mark: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
@@ -124,7 +133,8 @@ func _process(dt: float) -> void:
 		_body_tilt = 0
 		_one_hand = 0
 		_one_ramp = 0
-		_grip = Vector3(-stick_x * 0.30, 0.08, 0.23)
+		_grip = Vector3(-stick_x * 0.23, 0.085, 0.40)
+		_wrist_forward.fill(Vector3.ZERO)
 		_fore = 1.0
 		_blade_pos = skater.blade_local() / visual_scale
 		for i in 2:
@@ -329,15 +339,14 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	var top_shoulder := body * Vector3(-stick_x * SHOULDER_HALF_WIDTH, SHOULDER_UP, 0)
 	var low_shoulder := body * Vector3(stick_x * SHOULDER_HALF_WIDTH, SHOULDER_UP, 0)
 
-	# Both hands on the stick. The top hand rides beside the off-side hip, so
-	# the shaft crosses the body down to the blade. It comes across and up
-	# when the blade goes to the backhand or is pulled in close.
+	# Lead with the knob in front of the jersey. Carry it across the body
+	# on the backhand and make room for the knees as the skater crouches.
 	var backhand := smoothstep(-0.10, 0.60, -stick_x * _blade_pos.x)
 	var close := 1.0 - smoothstep(0.5, 0.95, Vector2(_blade_pos.x, _blade_pos.z).length())
 	var grip := Vector3(
-		-stick_x * (0.30 - 0.44 * backhand) + 0.02 * weight,
-		0.08 + 0.06 * backhand + 0.10 * _load + 0.18 * _finish - 0.08 * _block_pose + 0.12 * close,
-		0.23 + 0.12 * backhand + 0.10 * _finish)
+		-stick_x * (0.23 - 0.22 * backhand + 0.12 * _load) + 0.025 * weight,
+		0.085 + 0.07 * backhand + 0.14 * _load + 0.16 * _finish - 0.08 * _block_pose + 0.12 * close,
+		0.40 + 0.12 * backhand + 0.08 * _drive + 0.085 * _finish)
 	# The hands trail the blade a touch, so a quick deke is led by the stick.
 	_grip = _grip.lerp(grip, 1.0 - exp(-16.0 * dt))
 	var top := hips + _grip.rotated(Vector3.UP, chest_yaw)
@@ -347,11 +356,11 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	var reach_out := (_blade_pos - top).slide(Vector3.UP)
 	var natural := reach_out.normalized() if reach_out.length() > 0.05 else FORWARD
 	_fore = lerpf(_fore, clampf(stick_x * (_blade_pos.x - top.x) / 0.3, -1.0, 1.0), 1.0 - exp(-18.0 * dt))
-	var fore := _fore   # +1 forehand, -1 backhand
-	var toe := (natural + Vector3(stick_x * fore * 0.6, 0, 0)).normalized()
+	var toe := (natural + Vector3(stick_x * _fore * 0.14, 0, 0)).normalized()
 	toe = toe.lerp(FORWARD, 0.6 * _finish).normalized()
-	var face := Vector3.UP.cross(toe) * (-stick_x * fore)
-	var heel := _blade_pos - toe * 0.15 - face * (0.095 if carrying else 0.0)
+	var face := Vector3.UP.cross(toe) * (-stick_x * _fore)
+	var heel := _blade_pos - toe * 0.13 - face * (0.09 if carrying else 0.0)
+	heel.y += HEEL_HEIGHT
 
 	# Skating hard without the puck the bottom hand comes off. The top hand
 	# carries the stick out in front and both arms pump against the legs.
@@ -367,7 +376,7 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	_one_ramp = move_toward(_one_ramp, float(pumping), dt * (2.6 if pumping else 4.5))
 	_one_hand = smoothstep(0.0, 1.0, _one_ramp)
 	var top_swing := stick_x * weight
-	var top_free := hips + Vector3(-stick_x * 0.32, 0.14 + 0.05 * top_swing, 0.21 + 0.24 * top_swing).rotated(Vector3.UP, chest_yaw)
+	var top_free := hips + Vector3(-stick_x * 0.48, 0.03 + 0.05 * top_swing, 0.44 + 0.18 * top_swing).rotated(Vector3.UP, chest_yaw)
 	var hover := Vector3(stick_x * 0.12, 0.20 - 0.10 * top_swing, 1.15)
 	var heel_free := top_free + (hover - top_free).normalized() * TOP_GRIP
 	var free_hand := hips + Vector3(stick_x * 0.34, 0.07 + 0.10 * maxf(-top_swing, 0.0), 0.10 - 0.30 * top_swing).rotated(Vector3.UP, chest_yaw)
@@ -377,68 +386,134 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	heel = heel.lerp(Vector3(stick_x * 0.96, 2.18, 0.34), _cheer)
 	top = top.lerp(Vector3(-stick_x * 0.43, 1.84, 0.42), _cheer)
 
-	# Fit the rigid shaft to the two shoulder reach spheres. The upper
-	# glove stays on the taped knob. The lower glove slides to load a shot.
-	var along := (top - heel).normalized()
-	var spacing := 0.46 + _load * 0.07 - 0.08 * backhand - 0.04 * _finish
-	var low_distance := TOP_GRIP - spacing
-	var both := along
-	for step in 4:
-		both = _reach_axis(heel, both, low_shoulder, low_distance)
-		both = _reach_axis(heel, both, top_shoulder, TOP_GRIP)
-	var single := _reach_axis(heel, along, top_shoulder, TOP_GRIP)
-	along = both.lerp(single, _one_hand).normalized()
-	var upper_hand := heel + along * TOP_GRIP
-	# If the bottom hand still cannot reach its place, it slides along the
-	# shaft toward the shoulder rather than stretching the arm.
-	var arm := UPPER_ARM + FOREARM - 0.012
-	var slide := clampf((low_shoulder - heel).dot(along), low_distance - 0.30, low_distance + 0.12)
-	var on_shaft := heel + along * low_distance
-	var short := maxf(0.0, on_shaft.distance_to(low_shoulder) - arm)
-	on_shaft = heel + along * lerpf(low_distance, slide, minf(1.0, short * 6.0))
-	on_shaft = low_shoulder + (on_shaft - low_shoulder).limit_length(arm)
-	var lower_hand := on_shaft.lerp(free_hand, _one_hand)
+	# Constrain the stick itself before posing the hands. A hand may slide
+	# along the handle to gain reach, but never sideways off the handle.
+	var release := _one_hand
 	if skill.move == SkateSkills.Move.TUCK:
-		lower_hand = lower_hand.lerp(low_shoulder + Vector3(stick_x * 0.29, -0.37, -0.17), sin(skill.progress * PI))
-	_shaft.transform = Transform3D(_basis_along(along), heel)
+		release = sin(skill.progress * PI)
+		free_hand = low_shoulder + Vector3(stick_x * 0.29, -0.37, -0.17)
+	var spacing := 0.375 + 0.12 * _load - 0.11 * backhand - 0.04 * _finish
+	# A planted stick rests at its natural lie. Lift the handle and
+	# blade together into a wind-up, follow-through or one-handed carry.
+	var horizontal := ((top - heel) / TOP_GRIP).slide(Vector3.UP).limit_length(cos(STICK_LIE))
+	var planted := horizontal + Vector3.UP * sqrt(1.0 - horizontal.length_squared())
+	var lift := maxf(_one_hand, smoothstep(0.0, 0.30, heel.y - HEEL_HEIGHT))
+	var along := planted.slerp((top - heel).normalized(), lift)
+	var both := along
+	# The top wrist lies along the handle, so the stick sits closer to
+	# that shoulder. Reserve room for both wrists to turn on the backhand.
+	var top_reach := UPPER_ARM + FOREARM - 0.01 - 0.06 * backhand
+	var low_reach := ARM_REACH - 0.06 * backhand
+	for step in 4:
+		both = _reach_axis(heel, both, low_shoulder, TOP_GRIP - spacing + 0.10, low_reach)
+		both = _reach_axis(heel, both, top_shoulder, TOP_GRIP, top_reach)
+	var single := _reach_axis(heel, along, top_shoulder, TOP_GRIP, top_reach)
+	along = both.lerp(single, release).normalized()
+	# Roll the whole stick about the shaft. When reach steepens the lie,
+	# rock onto the toe instead of driving it through the ice.
+	var square := Vector3.UP.slide(along)
+	if square.length_squared() < 0.001:
+		square = toe.slide(along)
+	square = square.normalized()
+	var frame := Basis(along.cross(square), along, square)
+	var toe_dir := square * sin(STICK_LIE) - along * cos(STICK_LIE)
+	heel.y += maxf(0.0, -toe_dir.y * 0.27)
+	_shaft.transform = Transform3D(frame, heel)
 
-	# Flat on the ice the blade lies where the hands turn it. Off the ice
-	# it is simply the end of the stick.
-	var flat := Basis(Vector3.UP.cross(toe), Vector3.UP, toe)
-	var square := (toe - along * toe.dot(along)).normalized()
-	var toe_up := (square * 0.72 - along * 0.69).normalized()
-	var blade_x := along.cross(toe_up).normalized()
-	var rigid := Basis(blade_x, toe_up.cross(blade_x), toe_up)
-	_blade.transform = Transform3D(flat.slerp(rigid, smoothstep(0.05, 0.35, heel.y)), heel)
+	# Intersect the shaft line with the lower arm's reach sphere. Choose
+	# the closest reachable point to the desired spacing for this shot.
+	var center := (low_shoulder - heel).dot(along)
+	var radial := low_shoulder - (heel + along * center)
+	var span := sqrt(maxf(0.0, ARM_REACH * ARM_REACH - radial.length_squared()))
+	var slide := clampf(TOP_GRIP - spacing, center - span, center + span)
+	var on_shaft := heel + along * clampf(slide, TOP_GRIP - 0.58, TOP_GRIP - 0.23)
+	var lower_hand := on_shaft.lerp(free_hand, release)
 
-	for i in 2:
-		var side := 1.0 if i == 0 else -1.0
-		var is_top := side != stick_x
-		var hand := upper_hand if is_top else lower_hand
-		var shoulder := top_shoulder if is_top else low_shoulder
-		var pole := Vector3(side * 0.7, -0.25, -0.75)
-		if not is_top:
-			pole = Vector3(side * 0.6, -0.4, -0.5).lerp(Vector3(side * 0.45, -0.2, -0.9), _one_hand)
-		var elbow := _solve_joint(shoulder, hand, UPPER_ARM, FOREARM, pole)
-		_place(_upper_arms[i], shoulder, elbow, UPPER_ARM)
-		_place(_forearms[i], elbow, hand, FOREARM)
+	var top_index := 0 if stick_x < 0 else 1
+	_pose_top_hand(dt, top_index, -stick_x, top_shoulder, -along)
+	_pose_lower_hand(dt, 1 - top_index, stick_x, low_shoulder, lower_hand, along, release)
+
+
+## Seat the knob in the palm. Keep the elbow low and out to the side, align
+## the cuff with the forearm, and roll the back of the glove up and forward.
+func _pose_top_hand(dt: float, i: int, side: float, shoulder: Vector3, down: Vector3) -> void:
+	var contact := _shaft.transform * (Vector3.UP * TOP_EXIT)
+	var raised := smoothstep(-0.10, 0.25, contact.y - shoulder.y)
+	var pole := Vector3(side * 1.0, lerpf(0.14, -0.52, raised), -0.58)
+	var pre_elbow := _solve_joint(shoulder, contact, UPPER_ARM, FOREARM + WRIST_TO_GRIP, pole)
+	var reach := (contact - pre_elbow).normalized()
+	# Follow the forearm into the glove with a gentle bend toward the shaft,
+	# capped at a natural wrist angle so backhands and wind-ups never kink.
+	var bend := minf(reach.angle_to(down) * 0.40, deg_to_rad(28.0))
+	var bend_axis := reach.cross(down)
+	var knuck := reach.rotated(bend_axis.normalized(), bend) if bend_axis.length_squared() > 0.0001 else reach
+	var back := _wrist_roll(dt, i, knuck, Vector3(-side * 0.05, 0.70, 0.70))
+	var gx := back * side
+	var gy := knuck.cross(gx).normalized()
+	var grip := Basis(gx, gy, knuck)
+	var hand := contact - grip * Vector3(GLOVE_V.x * side, GLOVE_V.y, GLOVE_V.z)
+	_pose_arm(i, side, shoulder, hand, grip, pole)
+
+
+## The lower hand slides on the shaft, with the thumb toward the knob.
+func _pose_lower_hand(dt: float, i: int, side: float, shoulder: Vector3, hand: Vector3, axis: Vector3, release: float) -> void:
+	var pole := Vector3(side * 0.72, -0.35, -0.78)
+	var elbow := _solve_joint(shoulder, hand, UPPER_ARM, FOREARM + WRIST_TO_GRIP, pole)
+	var reach := (hand - elbow).normalized()
+	var forward := _wrist_roll(dt, i, axis, reach + FORWARD * 0.35)
+	var grip := Basis(axis.cross(forward), axis, forward)
+	if release > 0.0:
+		# Let the freed lower hand follow the arm swing during a sprint or tuck.
+		var thumb := Vector3.UP.slide(reach).normalized()
+		if thumb.length_squared() < 0.001:
+			thumb = FORWARD.slide(reach).normalized()
+		grip = grip.slerp(Basis(thumb.cross(reach), thumb, reach), release)
+	_pose_arm(i, side, shoulder, hand, grip, pole)
+
+
+# Transport the previous wrist roll onto the current shaft before turning
+# about it. This keeps a straightening elbow from flipping the glove.
+func _wrist_roll(dt: float, i: int, axis: Vector3, target: Vector3) -> Vector3:
+	var forward := target.slide(axis).normalized()
+	var last := _wrist_forward[i].slide(axis).normalized()
+	if last != Vector3.ZERO:
+		var turn := last.signed_angle_to(forward, axis)
+		forward = last.rotated(axis, clampf(turn, -12.0 * dt, 12.0 * dt))
+	elif forward == Vector3.ZERO:
+		forward = _basis_along(axis).z
+	_wrist_forward[i] = forward
+	return forward
+
+
+func _pose_arm(i: int, side: float, shoulder: Vector3, hand: Vector3, grip: Basis, pole: Vector3) -> void:
+	_gloves[i].transform = Transform3D(grip, hand)
+	var wrist := hand - grip.z * WRIST_TO_GRIP + grip.x * side * 0.012
+	# At full extension let the shoulder move inside the pad, e.g. when
+	# raising the stick after a goal.
+	var reach := wrist - shoulder
+	shoulder += reach.normalized() * clampf(reach.length() - UPPER_ARM - FOREARM, 0.0, 0.04)
+	var elbow := _solve_joint(shoulder, wrist, UPPER_ARM, FOREARM, pole)
+	_place(_upper_arms[i], shoulder, elbow, UPPER_ARM)
+	_place(_forearms[i], elbow, wrist, FOREARM)
 
 
 # Closest shaft direction whose grip point is within arm's reach. The
 # required projection on the heel-to-shoulder axis follows the cosine rule.
-func _reach_axis(heel: Vector3, along: Vector3, shoulder: Vector3, distance: float) -> Vector3:
+func _reach_axis(heel: Vector3, along: Vector3, shoulder: Vector3, distance: float, reach: float) -> Vector3:
 	var delta := shoulder - heel
 	var length := delta.length()
 	if length < 0.001:
 		return along
 	var axis := delta / length
-	var reach := UPPER_ARM + FOREARM - 0.012
 	var cosine := (length * length + distance * distance - reach * reach) / (2 * length * distance)
 	if along.dot(axis) >= cosine:
 		return along
 	if cosine >= 1:
 		return axis
-	return axis * cosine + along.slide(axis).normalized() * sqrt(1.0 - cosine * cosine)
+	var tangent := along.slide(axis)
+	if tangent.length_squared() < 0.0001:
+		tangent = _basis_along(axis).z
+	return axis * cosine + tangent.normalized() * sqrt(1.0 - cosine * cosine)
 
 
 func _update_spray(speed: float) -> void:
@@ -467,7 +542,8 @@ func _leave_mark(i: int, on_ice: bool) -> void:
 	var p := _skates[i].global_position
 	p.y = 0.0
 	var moved := p.distance_to(_last_mark[i])
-	if not on_ice or moved > 2.0:
+	# Turning the locker model or placing a skater for a faceoff isn't a stride.
+	if skater.frozen or not on_ice or moved > 2.0:
 		_last_mark[i] = p
 	elif moved > 0.22:
 		if _marks != null:
@@ -535,14 +611,27 @@ func _build() -> void:
 	_crest.font_size = 44
 	_head = _adopt(parts, "head", _upper)
 	_head.position = Vector3(0.0, NECK_UP, 0.02)
+	var contact := PlaneMesh.new()
+	contact.size = Vector2(0.37, 0.63)
+	contact.center_offset.z = 0.035
+	var shade := ShaderMaterial.new()
+	shade.shader = preload("res://shaders/skate_contact.gdshader")
+	contact.material = shade
 	for suffix: String in ["L", "R"]:
 		_thighs.append(_adopt(parts, "thigh_" + suffix, self))
 		_shins.append(_adopt(parts, "shin_" + suffix, self))
 		_skates.append(_adopt(parts, "skate_" + suffix, self))
+		var shadow := MeshInstance3D.new()
+		shadow.mesh = contact
+		shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_skates.back().add_child(shadow)
 		_upper_arms.append(_adopt(parts, "upper_arm_" + suffix, self))
 		_forearms.append(_adopt(parts, "forearm_" + suffix, self))
-	_shaft = _adopt(parts, "stick_shaft", self)
-	_blade = _adopt(parts, "stick_blade", self)
+		_gloves.append(_adopt(parts, "glove_" + suffix, self))
+	# Mirror the mesh only. The parent carries a pure rotation for replays.
+	_shaft = Node3D.new()
+	add_child(_shaft)
+	_stick_mesh = _adopt(parts, "stick", _shaft)
 	# Hats, hair and the rest ride on the part they are worn on.
 	for gear: String in SkaterLook.HEAD_GEAR:
 		_gear[gear] = _adopt(parts, gear, _head)
@@ -600,13 +689,17 @@ func _build() -> void:
 	_aim_line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_aim_line)
 
-	var flake := BoxMesh.new()
-	flake.size = Vector3.ONE * 0.06
+	var flake := SphereMesh.new()
+	flake.radius = 0.026
+	flake.height = 0.045
+	flake.radial_segments = 6
+	flake.rings = 3
 	var flake_mat := StandardMaterial3D.new()
 	flake_mat.albedo_color = Color(0.96, 0.98, 1.0)
 	flake_mat.roughness = 1.0
 	flake.material = flake_mat
 	_spray = CPUParticles3D.new()
+	_spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_spray.mesh = flake
 	_spray.amount = 135
 	_spray.lifetime = 0.55
@@ -649,6 +742,9 @@ func _adopt(parts: Dictionary, part_name: String, parent: Node3D) -> Node3D:
 ## Safe to call again whenever either changes.
 func apply_look() -> void:
 	var look := skater.look
+	if _stick_mesh.basis.x.x != skater.stick_side:
+		_pose_id = -1
+		_stick_mesh.basis = Basis.from_scale(Vector3(skater.stick_side, 1, 1))
 	var colours := Team.kit_colours(skater.kit, skater.jersey_color, skater.trim_color)
 	colours["sock"] = skater.sock_color
 	colours["sock_stripe"] = skater.trim_color
@@ -692,8 +788,8 @@ static func lettering() -> Font:
 
 
 func pose_nodes() -> Array[Node3D]:
-	var nodes: Array[Node3D] = [self, _lean, _upper, _head, _shaft, _blade]
-	for parts in [_thighs, _shins, _skates, _upper_arms, _forearms]:
+	var nodes: Array[Node3D] = [self, _lean, _upper, _head, _shaft]
+	for parts in [_thighs, _shins, _skates, _upper_arms, _forearms, _gloves]:
 		nodes.append_array(parts)
 	return nodes
 

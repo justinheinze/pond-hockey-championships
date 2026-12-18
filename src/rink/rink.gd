@@ -118,53 +118,59 @@ func _build_snowfield() -> void:
 		add_child(node)
 
 
-## Lumpy piles of shoveled snow around the ice. Purely visual.
+## One continuous snowdrift. A steep inside lip follows the puck wall, then
+## the snow settles into a wider, lower slope on the unshoveled pond.
 func _build_banks() -> void:
-	var lump := SphereMesh.new()
-	lump.radius = 0.5
-	lump.height = 1.0
-	lump.radial_segments = 9
-	lump.rings = 5
-	lump.material = make_snow_material()
-
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1987
 	var half := half_extents()
-	var spots: Array[Transform3D] = []
-	var step := 0.5
-	# Walk the perimeter; `out` points away from the ice.
-	var edges := [
-		[Vector3(-half.x, 0, -half.y), Vector3(half.x, 0, -half.y), Vector3(0, 0, -1)],
-		[Vector3(-half.x, 0, half.y), Vector3(half.x, 0, half.y), Vector3(0, 0, 1)],
-		[Vector3(-half.x, 0, -half.y), Vector3(-half.x, 0, half.y), Vector3(-1, 0, 0)],
-		[Vector3(half.x, 0, -half.y), Vector3(half.x, 0, half.y), Vector3(1, 0, 0)],
+	var corners := [
+		Vector2(-half.x, -half.y), Vector2(half.x, -half.y),
+		Vector2(half.x, half.y), Vector2(-half.x, half.y),
 	]
-	for edge: Array in edges:
-		var a: Vector3 = edge[0]
-		var b: Vector3 = edge[1]
-		var out: Vector3 = edge[2]
-		var count := int(a.distance_to(b) / step) + 3
-		for i in count:
-			var along := a.lerp(b, float(i - 1) / float(count - 3))
-			for row in 2:
-				var size := Vector3(
-					rng.randf_range(0.9, 1.5),
-					rng.randf_range(0.65, 1.05) * (1.0 if row == 0 else 0.7),
-					rng.randf_range(0.9, 1.5))
-				var offset := 0.62 + row * 0.75 + rng.randf_range(-0.08, 0.12)
-				var origin := along + out * offset + Vector3(0.0, 0.08, 0.0)
-				var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(size)
-				spots.append(Transform3D(basis, origin))
-
-	var multimesh := MultiMesh.new()
-	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.mesh = lump
-	multimesh.instance_count = spots.size()
-	for i in spots.size():
-		multimesh.set_instance_transform(i, spots[i])
-	var banks := MultiMeshInstance3D.new()
+	# Distance out from the boards, height as a fraction of the bank.
+	var profile := [
+		Vector2(-0.14, -0.04), Vector2(-0.02, 0.22), Vector2(0.11, 0.61),
+		Vector2(0.26, 0.87), Vector2(0.48, 1.0), Vector2(0.73, 0.94),
+		Vector2(1.05, 0.75), Vector2(1.42, 0.54), Vector2(1.84, 0.33), Vector2(2.26, 0.1),
+	]
+	var drift := FastNoiseLite.new()
+	drift.seed = 1987
+	drift.frequency = 0.85
+	drift.fractal_octaves = 3
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rows := 0
+	for i in corners.size():
+		var a: Vector2 = corners[i - 1]
+		var b: Vector2 = corners[i]
+		var count := ceili(a.distance_to(b) / 0.14)
+		for j in count:
+			# Expand the outer rows around the corners so adjacent sides meet.
+			var pos := a.lerp(b, float(j) / count)
+			var out := pos / half
+			var height := bank_height * (1.0 + 0.32 * drift.get_noise_2dv(pos))
+			for sample: Vector2 in profile:
+				var v := pos + out * sample.x
+				var ripple := drift.get_noise_2dv(v * 2.7)
+				v += out * ripple * 0.10
+				var y := height * sample.y * (1.0 + ripple * 0.23)
+				st.add_vertex(Vector3(v.x, y, v.y))
+			rows += 1
+	var stride := profile.size()
+	for i in rows:
+		var a := i * stride
+		var b := ((i + 1) % rows) * stride
+		for j in stride - 1:
+			st.add_index(a + j)
+			st.add_index(a + j + 1)
+			st.add_index(b + j)
+			st.add_index(b + j)
+			st.add_index(a + j + 1)
+			st.add_index(b + j + 1)
+	st.generate_normals()
+	st.set_material(make_snow_material())
+	var banks := MeshInstance3D.new()
 	banks.name = "Snowbanks"
-	banks.multimesh = multimesh
+	banks.mesh = st.commit()
 	add_child(banks)
 
 
