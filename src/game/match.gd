@@ -192,6 +192,8 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	camera.closeup = "--closeup" in args
 	var go_online := ""
+	var relay_given := false
+	var stun_given := false
 	for arg in args:
 		if arg == "--host" or arg.begins_with("--join="):
 			go_online = arg
@@ -203,8 +205,18 @@ func _ready() -> void:
 			net.loss = clampf(float(arg.trim_prefix("--net-loss=")), 0.0, 0.5)
 		elif arg == "--no-predict":
 			net.predict = false
-		elif arg == "--no-upnp":
-			net.upnp_allowed = false
+		elif arg.begins_with("--relay="):
+			var r := arg.trim_prefix("--relay=")
+			net.relay_url = "" if r == "off" else r
+			relay_given = true
+		elif arg == "--no-stun":
+			net.stun_allowed = false
+			stun_given = true
+		elif arg == "--stun":
+			net.stun_allowed = true
+			stun_given = true
+		elif arg == "--force-relay":
+			net.force_relay = true
 	for arg in args:
 		if arg.begins_with("--sim="):
 			_sim_left = float(arg.trim_prefix("--sim="))
@@ -233,7 +245,10 @@ func _ready() -> void:
 	if "--script" in OS.get_cmdline_args() or "--demo" in args or _sim_left > 0.0:
 		locker.path = ""
 		opening_seconds = 0.0
-		net.upnp_allowed = false
+		if not relay_given:
+			net.relay_url = ""
+		if not stun_given:
+			net.stun_allowed = false
 	var pond_given := false
 	for arg in args:
 		pond_given = pond_given or arg.begins_with("--pond=")
@@ -2336,17 +2351,28 @@ func _online_choose(row: int, label: String) -> void:
 func _net_connect() -> void:
 	var where := JoinCode.decode(_join_text, NetSession.PORT)
 	if where.is_empty():
-		_online_note = "That isn't a code or an address. Codes look like 7KQ2-M9XA"
+		_online_note = "That isn't a code or address. Room codes look like K7M-4NP"
 		_join_menu(0)
 		return
 	net.listen(false)
-	if net.join(where.address, where.port, _net_me()) != OK:
+	var err := OK
+	var display := _join_text.strip_edges().to_upper()
+	if where.has("room"):
+		display = where.room
+		err = net.join_room(where.room, _net_me())
+		if err == ERR_UNAVAILABLE:
+			_online_note = "Online room service isn't set up in this build. Use a local network game or IP"
+			_join_menu(0)
+			return
+	else:
+		err = net.join(where.address, where.port, _net_me())
+	if err != OK:
 		_online_note = "Couldn't open a connection from this computer"
 		_join_menu(0)
 		return
 	_online_view = "wait"
 	menu.show_page(Clubhouse.Page.ONLINE, "CONNECTING", ["CANCEL"], 0,
-		"Looking for the game at " + _join_text.to_upper(), "ONLINE PLAY    /    JOIN")
+		"Connecting to " + display + "…", "ONLINE PLAY    /    JOIN")
 
 
 func _net_host() -> void:
@@ -2688,8 +2714,9 @@ func net_phase(next: int) -> void:
 func net_event(kind: int, a: Array) -> void:
 	match kind:
 		NetSession.Fx.SOUND:
-			if a.size() == 4 and a[0] is String and a[1] is float and a[2] is float and a[3] is Vector3:
-				sound.hit_far(a[0], a[1], a[2], a[3])
+			if a.size() == 4 and a[0] is String and a[1] is float and a[2] is float and a[3] is Vector3 \
+					and is_finite(a[1]) and is_finite(a[2]) and (a[3] as Vector3).is_finite():
+				sound.hit_far(_net_text(a[0], 32), clampf(a[1], 0.0, 2.0), clampf(a[2], 0.25, 3.0), a[3])
 		NetSession.Fx.BANNER:
 			if a.size() == 4 and a[2] is float and a[3] is Color:
 				hud.show_banner(_net_text(a[0], 40), _net_text(a[1], 110), clampf(a[2], -1.0, 12.0), a[3])
@@ -2714,8 +2741,8 @@ func net_event(kind: int, a: Array) -> void:
 					and (a[0] as Vector3).is_finite():
 				arcade.flash(a[0], a[1], clampf(a[2], 0.0, 10.0))
 		NetSession.Fx.SHAKE:
-			if a.size() == 1 and a[0] is float:
-				camera.shake(a[0])
+			if a.size() == 1 and a[0] is float and is_finite(a[0]):
+				camera.shake(clampf(a[0], 0.0, 2.0))
 		NetSession.Fx.NOTE:
 			var who := net.skater_at(a[0]) if a.size() == 3 and a[0] is int and a[2] is float else null
 			if who != null:

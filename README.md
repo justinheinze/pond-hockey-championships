@@ -78,14 +78,12 @@ Everything else is in the game under **Practice**, **Field Guide**, and in [the 
 
 ## Play online with friends
 
-There is no server and nothing to sign up for. One of you hosts, and the others join with a code.
+No accounts, no port forwarding and no router setup. One person hosts and gets a short room code; friends type it in to join.
 
-- **To host:** choose **Play**, **Online Play**, **Host a Game**. The lobby shows a join code such as `8K2M-4QXT`. Read it out, or select **Copy Code** and paste it into a message. When your friends appear in the lobby, select **Drop the Puck**.
-- **To join:** choose **Play**, **Online Play**, **Join with a Code**, type or paste the code and select **Connect**. A game hosted on your own home network shows up in the list by itself, with no code needed.
+- **To host:** choose **Play**, **Online Play**, **Host a Game**. The lobby shows a 6-character room code such as `K7M-4NP`. Read it out, or select **Copy Code** and paste it into a message. When your friends appear in the lobby, select **Drop the Puck**.
+- **To join:** choose **Play**, **Online Play**, **Join with a Code**, type or paste the code and select **Connect**. A game hosted on your own home network also shows up in the list by itself, with no code needed.
 
-Everybody needs the same version of the game. If the computer asks whether the game may accept connections or find devices on your network, allow it.
-
-If the host's lobby says **Works in this house**, friends elsewhere cannot get in yet. The host's router needs UPnP switched on, or the UDP port shown in the lobby forwarded to the host's computer. Or let somebody else host: only the host needs this. There is more in the manual under [Online Play](docs/MANUAL.md#online-play).
+Everybody needs the same version of the game. Friends connect directly over UDP whenever routers allow it (no extra lag), and anyone on a strict network or mobile hotspot falls back automatically through the room relay. There is more in the manual under [Online Play](docs/MANUAL.md#online-play).
 
 ## More
 

@@ -31,8 +31,8 @@ On a Mac, double-clicking **Play.command** in Finder does the same. The launcher
 **Package.command** builds the two zips that go on the [releases page](https://github.com/justinheinze/pond-hockey-championships/releases): a Mac app and a Windows program, each with a short **READ ME FIRST** note. It runs on a Mac. Double-click it or run `./Package.command`, and both zips land in `build/dist`:
 
 ```
-build/dist/Pond-Hockey-Championships-0.12.0-Mac.zip        Apple silicon and Intel
-build/dist/Pond-Hockey-Championships-0.12.0-Windows.zip    64-bit Windows 10 and 11
+build/dist/Pond-Hockey-Championships-0.13.0-Mac.zip        Apple silicon and Intel
+build/dist/Pond-Hockey-Championships-0.13.0-Windows.zip    64-bit Windows 10 and 11
 ```
 
 Mac and Windows copies play online together, and everybody needs a copy from the same build.
@@ -133,11 +133,15 @@ src/audio/       pond_audio.gd (music, ambience and effects)
 src/net/         net_session.gd (hosting, joining, the lobby, snapshots, events and guessing ahead)
                  net_state.gd (packing skaters and the puck into a snapshot and posing them from one)
                  net_pad.gd (a remote player's controls, as the host hears them)
-                 join_code.gd (an address as eight letters and digits)
+                 join_code.gd (6-character room codes, legacy 8-char codes and typed addresses)
+                 stun.gd (non-blocking RFC 5389 STUN probe for direct UDP hole punching)
+                 room_link.gd (Cloudflare room signaling + binary WebSocket relay client)
+server/          worker.js (Cloudflare Worker + SQLite Durable Object), wrangler.toml,
+                 dev_relay.mjs (zero-dependency local test server)
 src/dev/         demo_pilot.gd, shot_recorder.gd, regression.gd, local_regression.gd, skills_regression.gd,
                  ai_regression.gd, locker_regression.gd, pond_regression.gd, arcade_regression.gd,
                  career_regression.gd, audio_regression.gd, animation_regression.gd, menu_ux_regression.gd,
-                 online_regression.gd, online_film.gd
+                 online_regression.gd, room_relay_regression.gd, online_film.gd
 packaging/       the READ ME FIRST notes that go into the Mac and Windows zips
 docs/            the player's manual, this page and the pictures in the README
 shaders/         ice, skate marks, shadows under the blades, rings on the ice, arcade rings,
@@ -170,10 +174,11 @@ godot --headless --fixed-fps 60 --path . --script src/dev/animation_regression.g
 godot --headless --fixed-fps 60 --path . --script src/dev/menu_ux_regression.gd --quit-after 3000
 ```
 
-The online suite is different: it runs in real time, so leave `--fixed-fps` off. It hosts a game and starts more copies of itself as guests on this machine, then checks the lobby, the puck drop, remote controls, a player leaving, a late joiner being turned away, a goal and its replay, the host's pause, the final horn, a rematch, the host leaving, and a second game over a simulated slow and lossy connection. It takes about two minutes and ends with `ONLINE failures=0`.
+The two online suites run in real time, so leave `--fixed-fps` off. `online_regression.gd` tests lobby, puck drop, remote controls, leaving, late refusal, goals, replays, host pause, rematch and a slow/lossy link (`ONLINE failures=0`). `room_relay_regression.gd` spins up `server/dev_relay.mjs` and tests 6-character room codes, STUN decoding, direct UDP hole punching, automatic punch-timeout relay fallback and a mixed 3-player direct + WebSocket-relayed match (`ROOM RELAY REGRESSION failures=0`).
 
 ```
 godot --headless --path . --script src/dev/online_regression.gd
+godot --headless --path . --script src/dev/room_relay_regression.gd
 ```
 
 The suites, the demo and the simulator always use the stock looks and start on Lake Nokomis, so they never read or change your saved locker.
@@ -210,10 +215,10 @@ godot --path . -- --game --pond=4
 To try online play with two windows on one machine, host in one and join in the other. `--host` and `--join=` skip the menus, and the `--net-` options make the connection worse on purpose: milliseconds of delay each way, milliseconds of random extra delay, and the share of packets thrown away.
 
 ```
-godot --path . -- --host --no-upnp
+godot --path . -- --host --relay=off
 godot --path . -- --join=127.0.0.1 --net-lag=60 --net-jitter=15 --net-loss=0.02
 ```
 
-`--no-upnp` leaves the router alone, and `--no-predict` shows a guest their own skater as the host sees it, for comparing.
+Use `--relay=ws://127.0.0.1:8787` to test against a local `node server/dev_relay.mjs`, `--force-relay` to test the WebSocket relay path directly, `--no-stun` to skip external STUN lookups, and `--no-predict` to see a guest's skater strictly as the host sees it. See [server/README.md](../server/README.md) to deploy your own Cloudflare room worker.
 
 Add `--shots=/some/folder` to any windowed run to save a screenshot every second, and `--closeup` with `--demo` to put the camera beside the skater for a look at the model.

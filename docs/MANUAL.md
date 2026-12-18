@@ -153,25 +153,23 @@ Press **H** for help. **V** toggles sound when the arrow layout is in use. Other
 
 ## Online Play
 
-Up to four people play one game, each on their own computer and each with one skater. One of you hosts and the rest join. There is no account, no sign-in and no server: the computers talk straight to each other. Everybody needs the same version of the game.
+Up to four people play one game, each on their own computer and each with one skater. One of you hosts and the rest join. There is no account, no sign-in and no port forwarding. Everybody needs the same version of the game.
 
-**To host:** choose **Play**, **Online Play**, **Host a Game**. The lobby shows a join code such as `8K2M-4QXT`. Read it out or select **Copy Code** and paste it into a message. Pick the clubs, pond, difficulty and rules, wait for your friends to show up on the right, then select **Drop the Puck**.
+**To host:** choose **Play**, **Online Play**, **Host a Game**. The lobby shows a 6-character room code such as `K7M-4NP`. Read it out or select **Copy Code** and paste it into a message. Pick the clubs, pond, difficulty and rules, wait for your friends to show up on the right, then select **Drop the Puck**.
 
-**To join:** choose **Play**, **Online Play**, **Join with a Code**, type the code (or paste it with Cmd+V / Ctrl+V) and select **Connect**. A game hosted on the same Wi-Fi or wired network shows up in the Online Play list by itself, with no code needed. An address works in place of a code as well: `192.168.1.20`, `my.host.name` or `203.0.113.7:24642`.
+**To join:** choose **Play**, **Online Play**, **Join with a Code**, type the code (or paste it with Cmd+V / Ctrl+V) and select **Connect**. A game hosted on the same Wi-Fi or wired network shows up in the Online Play list by itself, with no code needed. A direct address works in place of a room code as well: `192.168.1.20`, `my.host.name` or `203.0.113.7:24642`.
 
 In the lobby everybody picks their own **Side** and **Role**. Two friends on one side play together against the computer or against the others. Empty spots are filled by the computer.
 
-### When friends outside the house cannot connect
+### How connections work
 
-The game asks the host's router to open a port (UPnP). When that works the lobby says **Friends anywhere can join with this code**. When it does not, the lobby says **Works in this house** and names a port number. Then one of these is needed:
+No router changes, UPnP or open ports are required:
 
-- Turn on UPnP in the router's settings and host again.
-- Forward that UDP port (24642 unless the lobby says otherwise) to the host's computer in the router's settings.
-- Let somebody else host. Only the host needs an open port.
+- **Direct first:** the matchmaking room introduces the host and each friend so both routers punch a direct UDP path to each other (`DIRECT` in the lobby) for the lowest possible ping.
+- **Automatic relay fallback:** if a friend is on a mobile hotspot, apartment/fibre CGNAT or strict office firewall that blocks direct UDP, only that friend automatically switches to the WebSocket room relay (`RELAY` in the lobby) after a couple of seconds — everyone still plays in the same game.
+- **Same Wi-Fi / offline:** if the matchmaking service is unreachable, the lobby shows **LOCAL ONLY** and friends on the same network can still join from the Online Play list.
 
-Some internet providers put many homes behind one shared address (common on mobile and some fibre connections). A host on such a connection cannot be reached from outside whatever the router says. Hosting from a different connection is the fix.
-
-Allow the game through the firewall if the Mac or Windows asks the first time you host.
+Allow the game through the firewall if macOS or Windows asks the first time you play online.
 
 ### How an online game plays
 

@@ -1040,19 +1040,24 @@ func _draw_net_lobby() -> void:
 	var names := [str(net.settings.get("home_name", "HOME")), str(net.settings.get("away_name", "AWAY"))]
 	_card(Rect2(x, 282, w, 196), CARD_QUIET, 10, BORDER_SOFT, 1)
 	if net.hosting():
-		_text("JOIN CODE", x + 28, 322, 21, TEAL)
-		_text("PORT %d" % net.port, x + w - 228, 322, 19, BLUE, 200)
+		_text("ROOM CODE", x + 28, 322, 21, TEAL)
+		var badge := "ONLINE" if net.reach == "open" else ("LOCAL ONLY" if net.reach == "lan" else "CONNECTING…")
+		_text(badge, x + w - 248, 322, 19, TEAL if net.reach == "open" else BLUE, 220)
 		_text(net.code if net.code != "" else net.address, x, 410, 84 if net.code != "" else 52, GOLD, w, true)
-		var line := "Asking your router to let friends in…"
+		var line := "Getting a room code…"
 		if net.reach == "open":
-			line = "Friends anywhere can join with this code"
+			line = "Friends anywhere can join with this code — no port forwarding"
 		elif net.reach == "lan":
-			line = "Works in this house. From outside, forward UDP port %d" % net.port
+			line = "Works on this Wi-Fi — online room service unreachable"
 		_text(line, x, 454, 21, ICE if net.reach == "open" else BLUE, w)
 	else:
 		_text("CONNECTED", x + 28, 322, 21, TEAL)
+		var via_tag := "RELAY" if net.via == "relay" else ("DIRECT" if net.via == "direct" else "")
+		var right_tag := via_tag
 		if net.rtt > 0.0:
-			_text("%d ms" % roundi(net.rtt), x + w - 228, 322, 19, BLUE, 200)
+			right_tag = ("%s  •  %d ms" % [via_tag, roundi(net.rtt)]) if via_tag != "" else ("%d ms" % roundi(net.rtt))
+		if right_tag != "":
+			_text(right_tag, x + w - 268, 322, 19, TEAL if net.via == "direct" else BLUE, 240)
 		_text("%s   vs   %s" % names, x, 400, 50, GOLD, w, true)
 		var rules: int = net.settings.get("rules", 0)
 		var level: int = net.settings.get("level", 1)

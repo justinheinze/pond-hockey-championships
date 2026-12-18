@@ -33,11 +33,15 @@ Up to four can share one screen under Play > Local Play.
 PLAYING ONLINE
 
 Play > Online Play. One person chooses Host a Game and reads out the
-code on their screen. Everybody else chooses Join with a Code and types
-it in. Everybody needs this same copy of the game. Mac and Windows play
-together.
+6-character room code on their screen (no port forwarding or router setup
+needed). Everybody else chooses Join with a Code and types it in. A game
+on the same Wi-Fi also shows up in the list automatically. Everybody needs
+this same copy of the game. Mac and Windows play together.
 
-If the host's screen says "Works in this house", friends in other houses
-cannot get in yet. The host's router needs UPnP switched on, or the UDP
-port shown on that screen forwarded to the host's computer. Or let
-somebody else host: only the host needs this.
+
+LICENSES
+
+Pond Hockey Championships — Copyright (c) 2026 Marluni Labs (MIT License).
+Built with Godot Engine — Copyright (c) 2014-present Godot Engine
+contributors; Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur
+(MIT License, https://godotengine.org/license).

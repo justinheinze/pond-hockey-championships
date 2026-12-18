@@ -6,6 +6,35 @@ extends RefCounted
 
 ## No I, L, O or U: they read as 1, 1, 0 and V.
 const LETTERS := "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+const ROOM_LEN := 6
+
+
+## Generate a random 6-character room code (e.g. K7M-4NP) for Cloudflare room matchmaking.
+static func random_room() -> String:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var raw := ""
+	for _i in ROOM_LEN:
+		raw += LETTERS[rng.randi_range(0, LETTERS.length() - 1)]
+	return raw.substr(0, 3) + "-" + raw.substr(3, 3)
+
+
+## Return canonical room code ("XXX-XXX") if `text` is a 6-char room code, else "".
+static func parse_room(text: String) -> String:
+	var tidy := text.strip_edges().to_upper()
+	if tidy == "" or "." in tidy or ":" in tidy:
+		return ""
+	var code := ""
+	for letter in tidy:
+		if letter in "- ":
+			continue
+		code += {"I": "1", "L": "1", "O": "0", "U": "V"}.get(letter, letter)
+	if code.length() != ROOM_LEN:
+		return ""
+	for letter in code:
+		if LETTERS.find(letter) < 0:
+			return ""
+	return code.substr(0, 3) + "-" + code.substr(3, 3)
 
 
 ## The code for an IPv4 address and a port no more than 15 above `base`.
@@ -28,9 +57,13 @@ static func encode(address: String, port: int, base: int) -> String:
 	return text.substr(0, 4) + "-" + text.substr(4)
 
 
-## Where a code or a typed address leads: {"address", "port"}, or empty if it
-## can't be read. Takes  7KQ2-M9XA,  192.168.1.20,  example.net:24650.
+## Where a room code, legacy IP code, or typed address leads:
+## {"room": "XXX-XXX"} for a 6-char room code, or {"address", "port"} for a
+## direct address / 8-char legacy code, or empty if it can't be read.
 static func decode(text: String, base: int) -> Dictionary:
+	var room := parse_room(text)
+	if room != "":
+		return {"room": room}
 	var tidy := text.strip_edges().to_upper()
 	if tidy == "":
 		return {}

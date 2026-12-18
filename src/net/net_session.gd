@@ -7,9 +7,10 @@ extends Node
 ## between snapshots, apart from their own skater, which skates at once from
 ## their own controls and is steered back to where the host says it is.
 ##
-## Machines talk directly (ENet over UDP). The host's router has to let the
-## port through: it is asked to by UPnP, and if it won't, the host forwards
-## the port by hand or everybody plays on one network.
+## Machines talk directly over ENet/UDP whenever routers allow it (coordinated
+## via a tiny Cloudflare Worker room + STUN hole punching, with zero open ports
+## or UPnP). If a guest's router or hotspot blocks direct UDP, only that guest
+## automatically falls back through the same room's WebSocket relay.
 
 ## Seats or settings changed: draw the lobby again.
 signal lobby_changed
@@ -32,6 +33,10 @@ const VERSION := 1
 const PORT := 24642
 const BEACON_PORT := 24641
 const SEATS := 4
+## Default Cloudflare Worker room service URL (overridable via --relay=).
+const DEFAULT_RELAY_URL := "wss://pond-hockey-online.marluni.com"
+const PUNCH_TIMEOUT := 2.4
+var _punch_bytes := PackedByteArray([0x50, 0x48, 0x43, 0x50])
 ## A snapshot every this many physics ticks.
 const SNAP_EVERY := 2
 const UNRELIABLE := MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
@@ -51,15 +56,19 @@ var my_slot := -1
 var in_game := false
 var port := PORT
 ## What friends type to join, and whether it works from outside this network:
-## "checking", "open" (the router opened the port) or "lan".
+## "checking", "open" (online room ready) or "lan" (offline / local network only).
 var code := ""
 var reach := ""
 var address := ""
+## Connection transport for display: "direct", "relay", or "".
+var via := ""
 ## Games heard on this network: {address, port, title, players, seen}.
 var lan_games: Array = []
 ## The local player's skater moves at once instead of waiting for the host.
 var predict := true
-var upnp_allowed := true
+var relay_url := DEFAULT_RELAY_URL
+var stun_allowed := true
+var force_relay := false
 ## For trying a bad connection on one desk: delay, wobble and loss each way.
 var lag_ms := 0
 var jitter_ms := 0
@@ -119,14 +128,21 @@ var _score := Vector2i(-1, -1)
 var _phase := -1
 var _ping_in := 0.0
 
-# Finding each other.
+# Finding each other (Cloudflare room + STUN hole punch + WS relay + LAN beacon).
 var _beacon: PacketPeerUDP
 var _beacon_in := 0.0
 var _ear: PacketPeerUDP
-var _upnp: UPNP
-var _upnp_thread: Thread
-var _old_threads: Array[Thread] = []
-var _mapped := false
+var _room: RoomLink
+var _stun: StunProbe
+var _room_stage := ""         # guest: "stun" | "signal" | "punching" | "direct" | "relay"
+var _room_retries := 0
+var _host_room_ready := false
+var _endpoints_sent := false
+var _client_port := 0
+var _punch_left := 0.0
+var _punch_targets: Array = [] # host: [{gid, targets: [[ip, port]], left, next_at}]
+var _relay_peers := {}        # host: negative peer_id (-gid) -> true
+var _relay_kicks := {}        # host: gid -> seconds until force-kick (like peer_disconnect_later)
 
 
 class Snap:
@@ -179,17 +195,22 @@ func watching() -> bool:
 ## Open a game for friends to join. `me` is this player's seat: {role, look, pro}.
 func host(me: Dictionary) -> Error:
 	leave()
-	_peer = ENetMultiplayerPeer.new()
-	var err := ERR_CANT_CREATE
-	for i in 16:
-		port = PORT + i
-		err = _peer.create_server(port, 8)
-		if err == OK:
-			break
-	if err != OK:
-		_peer = null
-		return err
-	_wire()
+	# Pick a free UDP port. When online room + STUN are active, probe STUN on
+	# this exact port first (typically ~30-80ms), then immediately bind ENet to it.
+	var picked_port := -1
+	var need_stun := relay_url != "" and stun_allowed
+	if need_stun:
+		for i in 16:
+			var probe := StunProbe.new()
+			if probe.start(PORT + i, 1.2) == OK:
+				picked_port = PORT + i
+				_stun = probe
+				break
+	if picked_port < 0:
+		if _open_enet_server() != OK:
+			return ERR_CANT_CREATE
+	else:
+		port = picked_port
 	role = Role.HOST
 	my_slot = 0
 	_joined = true
@@ -197,17 +218,20 @@ func host(me: Dictionary) -> Error:
 	address = _local_address()
 	code = JoinCode.encode(address, port, PORT)
 	reach = "lan"
-	if upnp_allowed:
+	via = ""
+	if relay_url != "":
 		reach = "checking"
-		_upnp_thread = Thread.new()
-		_upnp_thread.start(_open_router.bind(port, _router_try))
+		_room_retries = 0
+		_host_room_ready = false
+		_endpoints_sent = false
+		_start_host_room(JoinCode.random_room())
 	_beacon = PacketPeerUDP.new()
 	_beacon.set_broadcast_enabled(true)
 	_beacon_in = 0.0
 	return OK
 
 
-## Join the game at an address. `failed` or the first `lobby_changed` follows.
+## Join a game directly by IP/hostname and port (LAN or typed address).
 func join(to: String, at_port: int, me: Dictionary) -> Error:
 	leave()
 	_peer = ENetMultiplayerPeer.new()
@@ -217,28 +241,54 @@ func join(to: String, at_port: int, me: Dictionary) -> Error:
 		return err
 	_wire()
 	role = Role.CLIENT
+	via = "direct"
 	_hello = me
 	_seq = 0
 	_waited = 0.0
 	return OK
 
 
+## Join a game via a 6-character Cloudflare room code (direct UDP punch + auto relay fallback).
+func join_room(room_code: String, me: Dictionary) -> Error:
+	leave()
+	if relay_url == "":
+		return ERR_UNAVAILABLE
+	var normalized := JoinCode.parse_room(room_code)
+	if normalized == "":
+		return ERR_INVALID_PARAMETER
+	role = Role.CLIENT
+	code = normalized
+	via = ""
+	_hello = me
+	_seq = 0
+	_waited = 0.0
+	_client_port = 24660 + _dice.randi_range(0, 10000)
+	_room = _make_room_link()
+	var err := _room.open_guest(relay_url, normalized)
+	if err != OK:
+		leave()
+		return err
+	if stun_allowed and not force_relay:
+		_stun = StunProbe.new()
+		if _stun.start(_client_port, 1.0) == OK:
+			_room_stage = "stun"
+		else:
+			_stun = null
+			_room_stage = "signal"
+	else:
+		_room_stage = "signal"
+	return OK
+
+
 func leave() -> void:
-	if _peer != null:
-		_peer.close()
-	_api = null
-	_peer = null
+	_close_enet()
+	if _stun != null:
+		_stun.close()
+		_stun = null
+	if _room != null:
+		_room.close()
+		_room = null
 	_fail = ""
-	_router_try += 1
-	if _upnp_thread != null:
-		_old_threads.append(_upnp_thread)
-		_upnp_thread = null
-	if _mapped and _upnp != null:
-		var closer := Thread.new()
-		closer.start(_close_router.bind(_upnp, port))
-		_old_threads.append(closer)
-	_mapped = false
-	_upnp = null
 	_beacon = null
 	role = Role.OFF
 	seats.clear()
@@ -248,12 +298,49 @@ func leave() -> void:
 	_joined = false
 	code = ""
 	reach = ""
+	via = ""
+	_room_stage = ""
+	_host_room_ready = false
+	_endpoints_sent = false
+	_stun_pub_ep = ""
+	_stun_cone = true
+	_punch_left = 0.0
+	_punch_targets.clear()
+	_relay_peers.clear()
+	_relay_kicks.clear()
 	_pads.clear()
 	_strangers.clear()
 	_outbox.clear()
 	_inbox.clear()
 	_events.clear()
 	_forget_game()
+
+
+func _open_enet_server(fixed_port := -1) -> Error:
+	_close_enet()
+	_peer = ENetMultiplayerPeer.new()
+	var err := ERR_CANT_CREATE
+	if fixed_port > 0:
+		port = fixed_port
+		err = _peer.create_server(port, 8)
+	else:
+		for i in 16:
+			port = PORT + i
+			err = _peer.create_server(port, 8)
+			if err == OK:
+				break
+	if err != OK:
+		_peer = null
+		return err
+	_wire()
+	return OK
+
+
+func _close_enet() -> void:
+	if _peer != null:
+		_peer.close()
+	_api = null
+	_peer = null
 
 
 func _wire() -> void:
@@ -264,9 +351,223 @@ func _wire() -> void:
 	_api.peer_connected.connect(_on_peer_connected)
 	_api.peer_disconnected.connect(_on_peer_disconnected)
 	_api.connected_to_server.connect(_on_connected)
-	_api.connection_failed.connect(_on_refused.bind("Nobody answered at that address"))
+	_api.connection_failed.connect(_on_enet_failed)
 	_api.server_disconnected.connect(_on_host_gone)
 	_api.peer_packet.connect(_on_packet)
+
+
+func _make_room_link() -> RoomLink:
+	var link := RoomLink.new()
+	link.room_ready.connect(_on_room_ready)
+	link.guest_hello.connect(_on_room_guest_hello)
+	link.punch_requested.connect(_on_room_punch)
+	link.relay_peer_joined.connect(_on_relay_peer_joined)
+	link.relay_peer_left.connect(_on_relay_peer_left)
+	link.relay_ready.connect(_on_relay_ready)
+	link.relay_packet.connect(_on_packet)
+	link.host_gone.connect(_on_host_gone)
+	link.room_error.connect(_on_room_error)
+	return link
+
+
+func _start_host_room(room_code: String) -> void:
+	if _room != null:
+		_room.close()
+	_room = _make_room_link()
+	if _room.open_host(relay_url, room_code) != OK:
+		_room = null
+		reach = "lan"
+		lobby_changed.emit()
+
+
+func _try_send_host_endpoints() -> void:
+	if _endpoints_sent or not _host_room_ready or _room == null or _stun != null or _peer == null:
+		return
+	_endpoints_sent = true
+	var pub_ep := ""
+	var cone := true
+	if _stun_pub_ep != "":
+		pub_ep = _stun_pub_ep
+		cone = _stun_cone
+	var lan_ep := "%s:%d" % [address, port]
+	_room.send_endpoints(pub_ep, lan_ep, cone)
+
+
+var _stun_pub_ep := ""
+var _stun_cone := true
+
+
+func _on_room_ready(room_code: String) -> void:
+	if role != Role.HOST:
+		return
+	_host_room_ready = true
+	code = room_code
+	reach = "open"
+	_try_send_host_endpoints()
+	lobby_changed.emit()
+
+
+func _on_room_guest_hello(_gid: int) -> void:
+	if role != Role.CLIENT or _room == null:
+		return
+	_try_send_guest_join()
+
+
+func _try_send_guest_join() -> void:
+	if role != Role.CLIENT or _room == null or _room.gid <= 0 or _stun != null:
+		return
+	if _room_stage in ["punching", "direct", "relay"]:
+		return
+	if force_relay or (_stun_pub_ep != "" and not _stun_cone):
+		_start_relay_fallback()
+		return
+	_room_stage = "signal"
+	var lan_ep := "%s:%d" % [_local_address(), _client_port]
+	_room.send_join(_stun_pub_ep, lan_ep, _stun_cone or not stun_allowed)
+
+
+func _on_room_punch(gid: int, pub_ep: String, lan_ep: String, other_cone: bool, same_net: bool) -> void:
+	var local_relay := relay_url.begins_with("ws://127.0.0.1") or relay_url.begins_with("ws://localhost")
+	if role == Role.HOST:
+		if _punch_targets.size() >= 8:
+			return
+		var targets: Array = []
+		if same_net and lan_ep != "":
+			targets.append(_split_ep(lan_ep, local_relay))
+		if pub_ep != "":
+			targets.append(_split_ep(pub_ep, local_relay))
+		if local_relay and not same_net and pub_ep == "" and lan_ep != "":
+			targets.append(_split_ep(lan_ep, true))
+		var valid: Array = []
+		for t: Array in targets:
+			if t.size() == 2:
+				valid.append(t)
+		if not valid.is_empty():
+			_punch_targets.append({"gid": gid, "targets": valid, "left": PUNCH_TIMEOUT + 0.6, "next_at": 0.0})
+		return
+
+	# Guest: try direct ENet over UDP first, or jump straight to relay if NAT can't punch.
+	if role != Role.CLIENT or _room == null or _room.relayed:
+		return
+	if force_relay or (pub_ep == "" and lan_ep == "") or (not same_net and not other_cone and pub_ep != ""):
+		_start_relay_fallback()
+		return
+	var chosen := lan_ep if (same_net and lan_ep != "") else (pub_ep if pub_ep != "" else (lan_ep if local_relay else ""))
+	var hp := _split_ep(chosen, local_relay)
+	if hp.size() != 2:
+		_start_relay_fallback()
+		return
+	_close_enet()
+	_peer = ENetMultiplayerPeer.new()
+	var err := _peer.create_client(hp[0], hp[1], 0, 0, 0, _client_port)
+	if err != OK:
+		_peer = null
+		_start_relay_fallback()
+		return
+	_wire()
+	_room_stage = "punching"
+	_punch_left = PUNCH_TIMEOUT
+	# Send an immediate UDP punch out through ENet's socket as well.
+	if _peer.host != null:
+		_peer.host.socket_send(hp[0], hp[1], _punch_bytes)
+
+
+func _start_relay_fallback() -> void:
+	if role != Role.CLIENT or _room == null or _room_stage == "relay":
+		return
+	_close_enet()
+	_room_stage = "relay"
+	_punch_left = 0.0
+	_room.send_relay()
+
+
+func _on_relay_peer_joined(gid: int) -> void:
+	if role != Role.HOST or gid < 2:
+		return
+	var pid := -gid
+	_relay_peers[pid] = true
+	_drop_punch(gid)
+	_on_peer_connected(pid)
+
+
+func _on_relay_peer_left(gid: int) -> void:
+	if role != Role.HOST or gid < 2:
+		return
+	var pid := -gid
+	_relay_peers.erase(pid)
+	_relay_kicks.erase(gid)
+	_on_peer_disconnected(pid)
+
+
+func _on_relay_ready(_gid: int) -> void:
+	if role != Role.CLIENT:
+		return
+	via = "relay"
+	_room_stage = "relay"
+	_waited = 0.0
+	_on_connected()
+
+
+func _on_room_error(err_code: String, why: String) -> void:
+	if role == Role.HOST:
+		if err_code == "in_use" and _room_retries < 3:
+			_room_retries += 1
+			_start_host_room(JoinCode.random_room())
+			return
+		# Matchmaking server unreachable — stay alive for local network / direct IP!
+		if _room != null:
+			_room.close()
+			_room = null
+		reach = "lan"
+		code = JoinCode.encode(address, port, PORT)
+		lobby_changed.emit()
+		return
+	if role == Role.CLIENT and _room_stage != "direct":
+		_on_refused(why)
+
+
+func _on_enet_failed() -> void:
+	if role == Role.CLIENT and _room_stage == "punching" and _room != null:
+		_start_relay_fallback()
+		return
+	_on_refused("Nobody answered at that address")
+
+
+func _drop_punch(gid: int) -> void:
+	for i in range(_punch_targets.size() - 1, -1, -1):
+		if _punch_targets[i].gid == gid:
+			_punch_targets.remove_at(i)
+
+
+static func _split_ep(ep: String, allow_loopback := false) -> Array:
+	var colon := ep.rfind(":")
+	if colon <= 0:
+		return []
+	var ip := ep.substr(0, colon)
+	var p_str := ep.substr(colon + 1)
+	if not p_str.is_valid_int():
+		return []
+	var port_num := int(p_str)
+	# Reject privileged ports (<1024), invalid IPv4 octets, 0.x, multicast/reserved (224-255.x),
+	# and loopback unless talking to a local loopback test server.
+	if port_num < 1024 or port_num > 65535:
+		return []
+	var parts := ip.split(".")
+	if parts.size() != 4:
+		return []
+	var octets: Array[int] = []
+	for part in parts:
+		if not part.is_valid_int():
+			return []
+		var n := int(part)
+		if n < 0 or n > 255:
+			return []
+		octets.append(n)
+	if octets[0] == 0 or octets[0] >= 224:
+		return []
+	if octets[0] == 127 and not allow_loopback:
+		return []
+	return [ip, port_num]
 
 
 func _seat(slot: int, peer: int, away: bool, me: Dictionary) -> Dictionary:
@@ -320,11 +621,19 @@ func share_lobby() -> void:
 
 
 func _on_connected() -> void:
+	if role == Role.CLIENT and _room_stage == "punching":
+		via = "direct"
+		_room_stage = "direct"
+		_punch_left = 0.0
+		if _room != null:
+			_room.send_direct_ok()
 	_hello["v"] = VERSION
 	_send_var(Msg.HELLO, _hello, 1)
 
 
 func _on_refused(reason: String) -> void:
+	if _fail != "":
+		return
 	_fail = reason
 	if not _polling:
 		_give_up()
@@ -346,10 +655,11 @@ func _give_up() -> void:
 func _on_peer_connected(id: int) -> void:
 	if role == Role.HOST:
 		_strangers[id] = 0.0
-		var link := _peer.get_peer(id)
-		if link != null:
-			link.set_timeout(0, 4000, 9000)
-	elif id == 1:
+		if id > 0 and _peer != null:
+			var link := _peer.get_peer(id)
+			if link != null:
+				link.set_timeout(0, 4000, 9000)
+	elif id == 1 and _peer != null:
 		var link := _peer.get_peer(1)
 		if link != null:
 			link.set_timeout(0, 4000, 9000)
@@ -371,9 +681,16 @@ func _on_peer_disconnected(id: int) -> void:
 ## Host: say no to somebody, and hang up once they have heard it.
 func _refuse(id: int, why: String) -> void:
 	_send_var(Msg.REFUSE, {"why": why}, id)
-	var link := _peer.get_peer(id)
-	if link != null:
-		link.peer_disconnect_later()
+	if id < 0:
+		# Let Msg.REFUSE flush to the guest before forcing the relay socket closed
+		# (mirrors ENet's peer_disconnect_later).
+		_relay_kicks[-id] = 0.4
+		_relay_peers.erase(id)
+		_strangers.erase(id)
+	elif _peer != null:
+		var link := _peer.get_peer(id)
+		if link != null:
+			link.peer_disconnect_later()
 
 
 func _welcome(id: int, hello: Dictionary) -> void:
@@ -401,18 +718,46 @@ func _welcome(id: int, hello: Dictionary) -> void:
 
 # ------------------------------------------------------------------- the wire --
 
+func _can_send() -> bool:
+	if _api != null and _peer != null and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		return true
+	if _room != null and (_room.relayed or (role == Role.HOST and not _relay_peers.is_empty())):
+		return true
+	return false
+
+
+func _transmit(bytes: PackedByteArray, to: int, mode: int) -> void:
+	if role == Role.CLIENT and _room != null and _room.relayed:
+		_room.send_relay_from_guest(bytes)
+		return
+	if role == Role.HOST:
+		if to < 0:
+			if _room != null and _relay_peers.has(to):
+				_room.send_relay_from_host(-to, bytes)
+			return
+		if to == 0 and _room != null and not _relay_peers.is_empty():
+			_room.send_relay_from_host(0, bytes)
+		if _api != null and _peer != null and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+			if to > 1 or (to == 0 and not _api.get_peers().is_empty()):
+				_api.send_bytes(bytes, to, mode, 1 if mode == UNRELIABLE else 0)
+		return
+	if _api != null and _peer != null and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		_api.send_bytes(bytes, to, mode, 1 if mode == UNRELIABLE else 0)
+
+
 func _send(kind: int, body: PackedByteArray, to: int, mode: int) -> void:
-	if _api == null or _peer == null or _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+	if not _can_send():
 		return
 	var bytes := PackedByteArray([kind])
 	bytes.append_array(body)
 	if lag_ms > 0 or loss > 0.0:
 		if mode == UNRELIABLE and _dice.randf() < loss:
 			return
-		var due := Time.get_ticks_msec() + lag_ms + (_dice.randi_range(0, jitter_ms) if mode == UNRELIABLE else 0)
-		_outbox.append([due, bytes, to, mode])
+		if _outbox.size() < 512:
+			var due := Time.get_ticks_msec() + lag_ms + (_dice.randi_range(0, jitter_ms) if mode == UNRELIABLE else 0)
+			_outbox.append([due, bytes, to, mode])
 		return
-	_api.send_bytes(bytes, to, mode, 1 if mode == UNRELIABLE else 0)
+	_transmit(bytes, to, mode)
 
 
 func _send_var(kind: int, what: Variant, to: int) -> void:
@@ -423,41 +768,46 @@ func _on_packet(from: int, bytes: PackedByteArray) -> void:
 	if bytes.is_empty() or bytes.size() > BIGGEST:
 		return
 	if lag_ms > 0:
-		_inbox.append([Time.get_ticks_msec() + lag_ms, from, bytes])
+		if _inbox.size() < 512:
+			_inbox.append([Time.get_ticks_msec() + lag_ms, from, bytes])
 	else:
 		_read(from, bytes)
 
 
 ## Send what is due, take what has arrived. Every physics tick.
-func poll() -> void:
-	if _api == null:
+func poll(dt := 0.0) -> void:
+	if role == Role.OFF:
 		return
-	# Hold on to both for the length of this call, whatever a packet does.
+	# Hold references across polling so a disconnect callback can't invalidate them mid-step.
 	var api := _api
 	var peer := _peer
+	var room := _room
 	var now := Time.get_ticks_msec()
 	if not _outbox.is_empty():
 		var later: Array = []
 		for item: Array in _outbox:
 			if item[0] <= now:
-				api.send_bytes(item[1], item[2], item[3], 1 if item[3] == UNRELIABLE else 0)
+				_transmit(item[1], item[2], item[3])
 			else:
 				later.append(item)
 		_outbox = later
 	_polling = true
-	api.poll()
+	if room != null:
+		room.poll(dt)
+	if api != null and _fail == "":
+		api.poll()
 	while not _inbox.is_empty() and _inbox[0][0] <= now and _fail == "":
 		var item: Array = _inbox.pop_front()
 		_read(item[1], item[2])
 	_polling = false
 	if _fail != "":
 		_give_up()
-	elif peer.host != null:
+	elif peer != null and peer.host != null:
 		peer.host.flush()
 
 
 func _read(from: int, bytes: PackedByteArray) -> void:
-	if _api == null or _fail != "":
+	if role == Role.OFF or _fail != "":
 		return
 	var kind := bytes[0]
 	var body := bytes.slice(1)
@@ -517,7 +867,10 @@ func _read(from: int, bytes: PackedByteArray) -> void:
 			Msg.EVENTS:
 				var list: Variant = _unpack(body)
 				if list is Array and in_game:
-					for item: Variant in list:
+					for idx in mini((list as Array).size(), 64):
+						if _pending.size() >= 128:
+							break
+						var item: Variant = list[idx]
 						if item is Array and item.size() == 3 and item[0] is int and item[1] is int and item[2] is Array:
 							_pending.append(item)
 			Msg.SNAP:
@@ -532,6 +885,7 @@ func _read(from: int, bytes: PackedByteArray) -> void:
 func _unpack(body: PackedByteArray) -> Variant:
 	if body.size() < 4:
 		return null
+	# Godot 4's bytes_to_var() never deserializes Objects (unlike bytes_to_var_with_objects).
 	return bytes_to_var(body)
 
 
@@ -575,20 +929,56 @@ func _physics_process(dt: float) -> void:
 	if role == Role.OFF:
 		_listen(dt)
 		return
-	poll()
+	# Advance non-blocking STUN probe before handing off the port to ENet.
+	if _stun != null and _stun.poll(dt):
+		_stun_pub_ep = _stun.endpoint()
+		_stun_cone = _stun.cone
+		var probed_port := _stun.local_port
+		_stun = null
+		if role == Role.HOST:
+			if _open_enet_server(probed_port) != OK:
+				_open_enet_server()
+			_try_send_host_endpoints()
+		elif role == Role.CLIENT:
+			_try_send_guest_join()
+	poll(dt)
 	if role == Role.HOST:
+		# Send periodic UDP punch packets to waiting guests.
+		if _peer != null and _peer.host != null and not _punch_targets.is_empty():
+			for i in range(_punch_targets.size() - 1, -1, -1):
+				var entry: Dictionary = _punch_targets[i]
+				entry.left -= dt
+				entry.next_at -= dt
+				if entry.next_at <= 0.0:
+					entry.next_at = 0.15
+					for hp: Array in entry.targets:
+						_peer.host.socket_send(hp[0], hp[1], _punch_bytes)
+				if entry.left <= 0.0:
+					_punch_targets.remove_at(i)
 		_beacon_in -= dt
 		if _beacon_in <= 0.0:
 			_beacon_in = 1.0
 			_shout()
+		# Force-close any refused relayed peers that didn't hang up on their own.
+		for gid: int in _relay_kicks.keys():
+			_relay_kicks[gid] -= dt
+			if _relay_kicks[gid] <= 0.0:
+				_relay_kicks.erase(gid)
+				if _room != null:
+					_room.send_kick(gid)
 		# Anybody who connects and doesn't join is shown the door.
 		for id: int in _strangers.keys():
 			_strangers[id] += dt
 			if _strangers[id] > 6.0:
 				_strangers.erase(id)
-				var link := _peer.get_peer(id)
-				if link != null:
-					link.peer_disconnect_later()
+				if id < 0:
+					if _room != null:
+						_room.send_kick(-id)
+					_relay_peers.erase(id)
+				elif _peer != null:
+					var link := _peer.get_peer(id)
+					if link != null:
+						link.peer_disconnect_later()
 		# Let everybody see everybody's ping while they wait.
 		_ping_shared += dt
 		if _ping_shared > 2.0 and not in_game and seats.size() > 1:
@@ -606,9 +996,14 @@ func _physics_process(dt: float) -> void:
 					pad.advance()
 	elif role == Role.CLIENT:
 		if not _joined:
-			# ENet keeps trying for half a minute. Nobody waits that long.
+			if _room_stage == "punching":
+				_punch_left -= dt
+				if _punch_left <= 0.0:
+					_start_relay_fallback()
+			# Nobody waits forever if neither direct nor relay answers.
 			_waited += dt
-			if _waited > 8.0:
+			var limit := 12.0 if _room != null else 8.0
+			if _waited > limit:
 				_on_refused("Nobody answered at that address")
 				return
 		_ping_in -= dt
@@ -622,10 +1017,6 @@ func _physics_process(dt: float) -> void:
 			_watch(dt)
 	if _peer != null and _peer.host != null:
 		_peer.host.flush()
-	for thread: Thread in _old_threads.duplicate():
-		if not thread.is_alive():
-			thread.wait_to_finish()
-			_old_threads.erase(thread)
 
 
 # -------------------------------------------------------------- the host's game --
@@ -1177,49 +1568,6 @@ func _local_address() -> String:
 	return best if best != "" else "127.0.0.1"
 
 
-## Ask the router to let the port through (runs on its own thread: routers
-## take their time).
-func _open_router(which: int, attempt: int) -> void:
-	var upnp := UPNP.new()
-	var outside := ""
-	if upnp.discover(2000, 2, "InternetGatewayDevice") == UPNP.UPNP_RESULT_SUCCESS:
-		var gate := upnp.get_gateway()
-		if gate != null and gate.is_valid_gateway():
-			if upnp.add_port_mapping(which, which, "Pond Hockey Championships", "UDP", 0) == UPNP.UPNP_RESULT_SUCCESS:
-				outside = upnp.query_external_address()
-				if outside == "":
-					upnp.delete_port_mapping(which, "UDP")
-	_router_answered.call_deferred(which, upnp, outside, attempt)
-
-
-func _router_answered(which: int, upnp: UPNP, outside: String, attempt: int) -> void:
-	if attempt == _router_try and _upnp_thread != null:
-		_upnp_thread.wait_to_finish()
-		_upnp_thread = null
-	if role != Role.HOST or attempt != _router_try:
-		if outside != "":
-			var closer := Thread.new()
-			closer.start(_close_router.bind(upnp, which))
-			_old_threads.append(closer)
-		return
-	if outside != "":
-		_upnp = upnp
-		_mapped = true
-	# A router that is itself behind another (or a carrier's) can open the
-	# port and still not be reachable.
-	if outside != "" and not JoinCode.private(outside):
-		reach = "open"
-		address = outside
-		code = JoinCode.encode(outside, port, PORT)
-	else:
-		reach = "lan"
-	lobby_changed.emit()
-
-
-func _close_router(upnp: UPNP, which: int) -> void:
-	upnp.delete_port_mapping(which, "UDP")
-
-
 ## Host: tell this network there is a game here.
 func _shout() -> void:
 	if _beacon == null:
@@ -1284,6 +1632,3 @@ func _listen(_dt: float) -> void:
 func _exit_tree() -> void:
 	leave()
 	listen(false)
-	for thread in _old_threads:
-		thread.wait_to_finish()
-	_old_threads.clear()
