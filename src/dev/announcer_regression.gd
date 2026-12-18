@@ -24,6 +24,15 @@ func run() -> void:
 
 	# ------------------------------------------- 1. Manifest & Voice bus --
 	check(ann.line_count() >= 100, "manifest loads complete modular broadcast line bank (%d lines)" % ann.line_count())
+	check(ann.rendered_count() == ann.line_count(),
+		"all %d ElevenLabs voice clips are rendered and present (%d found)" % [ann.line_count(), ann.rendered_count()])
+	var all_streams_ok := true
+	for id: String in ann._lines.keys():
+		var st := ann._load_stream(id)
+		if st == null or st.get_length() < 0.5 or (st is AudioStreamMP3 and (st as AudioStreamMP3).loop):
+			all_streams_ok = false
+			break
+	check(all_streams_ok, "every rendered broadcast clip imports cleanly as non-looping AudioStreamMP3 (> 0.5s)")
 	var voice_bus := AudioServer.get_bus_index(BroadcastAnnouncer.VOICE_BUS)
 	check(voice_bus > 0 and AudioServer.get_bus_send(voice_bus) == &"Master",
 		"Voice bus routes straight to Master (bypassing Ice pause/replay filter)")

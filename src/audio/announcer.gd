@@ -135,7 +135,7 @@ func _finish_current() -> void:
 		_current_priority = -1
 		line_finished.emit()
 	else:
-		_gap = 0.18
+		_gap = 0.06
 
 
 func _start_next() -> void:
@@ -167,15 +167,19 @@ func _load_stream(id: String) -> AudioStream:
 	if _stream_cache.has(id):
 		return _stream_cache[id] as AudioStream
 	var stream: AudioStream = null
+	var mp3 := AUDIO_DIR + id + ".mp3"
 	var ogg := AUDIO_DIR + id + ".ogg"
-	if ResourceLoader.exists(ogg):
+	var wav := AUDIO_DIR + id + ".wav"
+	if ResourceLoader.exists(mp3):
+		stream = load(mp3) as AudioStream
+	elif FileAccess.file_exists(mp3):
+		stream = AudioStreamMP3.load_from_file(mp3)
+	elif ResourceLoader.exists(ogg):
 		stream = load(ogg) as AudioStream
 	elif FileAccess.file_exists(ogg):
 		stream = AudioStreamOggVorbis.load_from_file(ogg)
-	else:
-		var wav := AUDIO_DIR + id + ".wav"
-		if ResourceLoader.exists(wav):
-			stream = load(wav) as AudioStream
+	elif ResourceLoader.exists(wav):
+		stream = load(wav) as AudioStream
 	_stream_cache[id] = stream
 	return stream
 
@@ -189,8 +193,10 @@ func line_count() -> int:
 func rendered_count() -> int:
 	var count := 0
 	for id: String in _lines.keys():
+		var mp3 := AUDIO_DIR + id + ".mp3"
 		var ogg := AUDIO_DIR + id + ".ogg"
-		if ResourceLoader.exists(ogg) or FileAccess.file_exists(ogg):
+		if ResourceLoader.exists(mp3) or FileAccess.file_exists(mp3) \
+				or ResourceLoader.exists(ogg) or FileAccess.file_exists(ogg):
 			count += 1
 	return count
 

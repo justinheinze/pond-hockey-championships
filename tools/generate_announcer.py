@@ -2,8 +2,8 @@
 """Batch-generate pre-rendered ElevenLabs .ogg broadcast announcer clips.
 
 Reads audio/announcer/manifest.json and renders each spoken line once at build
-time into audio/announcer/<id>.ogg (44.1 kHz mono Vorbis, loudness-normalized
-to -16 LUFS / -1.5 dBTP via ffmpeg). Shipped Mac/Windows builds bundle the .ogg
+time into audio/announcer/<id>.mp3 (44.1 kHz mono MP3, loudness-normalized
+to -16 LUFS / -1.5 dBTP via ffmpeg). Shipped Mac/Windows builds bundle the .mp3
 files directly — zero API keys shipped, zero runtime latency, zero ongoing cost.
 
 Usage:
@@ -84,20 +84,20 @@ def list_voices(api_key: str) -> None:
         print(f"  {v.get('voice_id')}  {v.get('name', ''):<20}  {desc}")
 
 
-def master_to_ogg(mp3_bytes: bytes, dest_ogg: Path) -> None:
+def master_to_mp3(mp3_bytes: bytes, dest_mp3: Path) -> None:
     with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
         tmp.write(mp3_bytes)
         tmp_path = Path(tmp.name)
     try:
         # Broadcast voice mastering: gentle 80 Hz rumble cut, -16 LUFS loudnorm, -1.5 dBTP ceiling,
-        # 44.1 kHz mono Vorbis q5 (~35-55 KB per line).
+        # 44.1 kHz mono 96 kbps MP3 (~35-55 KB per line, native Godot AudioStreamMP3).
         cmd = [
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-i", str(tmp_path),
             "-ac", "1", "-ar", "44100",
             "-af", "highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=9,aresample=44100",
-            "-c:a", "libvorbis", "-q:a", "5",
-            str(dest_ogg),
+            "-c:a", "libmp3lame", "-b:a", "96k",
+            str(dest_mp3),
         ]
         subprocess.run(cmd, check=True)
     finally:
@@ -126,8 +126,8 @@ def main() -> int:
 
     dave_chars = sum(len(ln["text"]) for ln in lines if ln["speaker"] == "dave")
     gordy_chars = sum(len(ln["text"]) for ln in lines if ln["speaker"] == "gordy")
-    existing = sum(1 for ln in lines if (OUT_DIR / f"{ln['id']}.ogg").exists())
-    to_render = [ln for ln in lines if args.force or not (OUT_DIR / f"{ln['id']}.ogg").exists()]
+    existing = sum(1 for ln in lines if (OUT_DIR / f"{ln['id']}.mp3").exists())
+    to_render = [ln for ln in lines if args.force or not (OUT_DIR / f"{ln['id']}.mp3").exists()]
     pending_chars = sum(len(ln["text"]) for ln in to_render)
 
     if args.dry_run:
@@ -154,7 +154,7 @@ def main() -> int:
         sp_key = ln["speaker"]
         sp = speakers[sp_key]
         voice_id = voice_map[sp_key]
-        dest = OUT_DIR / f"{ln['id']}.ogg"
+        dest = OUT_DIR / f"{ln['id']}.mp3"
         payload = {
             "text": ln["text"],
             "model_id": args.model,
@@ -166,11 +166,11 @@ def main() -> int:
             },
         }
         mp3 = api_request(f"/text-to-speech/{voice_id}?output_format=mp3_44100_128", api_key, payload, accept="audio/mpeg")
-        master_to_ogg(mp3, dest)
+        master_to_mp3(mp3, dest)
         print(f"  [{idx:>3}/{len(to_render)}] {dest.name} ({dest.stat().st_size // 1024} KB) - {sp['name']}: {ln['text'][:55]}")
         time.sleep(0.18)
 
-    print("Done! Run `godot --headless --path . --import` to import the rendered .ogg assets.")
+    print("Done! Run `godot --headless --path . --import` to import the rendered .mp3 assets.")
     return 0
 
 
