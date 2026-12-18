@@ -1,0 +1,452 @@
+extends "res://src/dev/regression.gd"
+## Online play, tested with real connections on one machine: this process
+## hosts, and starts more copies of itself that join over the loopback
+## address and report back what they saw.
+##
+## Run in real time (no --fixed-fps): the copies have to keep the same clock.
+##   godot --headless --path . --script src/dev/online_regression.gd
+
+var role := "host"
+var port := NetSession.PORT
+var out := ""
+var report := {}
+
+
+func _initialize() -> void:
+	Engine.max_fps = 60
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--online-role="):
+			role = arg.trim_prefix("--online-role=")
+		elif arg.begins_with("--port="):
+			port = int(arg.trim_prefix("--port="))
+		elif arg.begins_with("--out="):
+			out = arg.trim_prefix("--out=")
+	super._initialize()
+
+
+func seconds(time: float) -> void:
+	var until := Time.get_ticks_msec() + int(time * 1000.0)
+	while Time.get_ticks_msec() < until:
+		await process_frame
+
+
+## Wait for something to become true. False if it didn't in time.
+func until(what: Callable, time := 10.0) -> bool:
+	var deadline := Time.get_ticks_msec() + int(time * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		if what.call():
+			return true
+		await process_frame
+	return what.call()
+
+
+func file_for(name: String) -> String:
+	return OS.get_user_data_dir().path_join("online_test_%s.json" % name)
+
+
+func start_copy(name: String, extra: Array = []) -> int:
+	var path := file_for(name)
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+	var args := ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--script", "src/dev/online_regression.gd",
+		"--", "--online-role=" + name, "--port=%d" % port, "--out=" + path]
+	args.append_array(extra)
+	return OS.create_process(OS.get_executable_path(), args)
+
+
+func read_report(name: String) -> Dictionary:
+	var path := file_for(name)
+	var text := FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else ""
+	var data: Variant = JSON.parse_string(text) if text != "" else null
+	return data if data is Dictionary else {}
+
+
+func write_report() -> void:
+	var file := FileAccess.open(out, FileAccess.WRITE)
+	if file != null:
+		file.store_string(JSON.stringify(report))
+		file.close()
+
+
+func run() -> void:
+	while current_scene == null:
+		await process_frame
+	game = current_scene
+	await seconds(0.4)
+	if role == "host":
+		await host()
+	else:
+		await guest()
+		write_report()
+		await seconds(0.2)
+		quit(0)
+
+
+# ------------------------------------------------------------------------ pieces --
+
+func pieces() -> void:
+	var code := JoinCode.encode("203.0.113.7", NetSession.PORT + 3, NetSession.PORT)
+	var back := JoinCode.decode(code.to_lower().replace("-", " "), NetSession.PORT)
+	check(code.length() == 9 and back.get("address") == "203.0.113.7" and back.get("port") == NetSession.PORT + 3, "a join code leads back to its address and port")
+	var slips := 0
+	for i in 8:
+		var at := i if i < 4 else i + 1
+		var wrong := code.substr(0, at) + ("7" if code[at] != "7" else "8") + code.substr(at + 1)
+		slips += int(JoinCode.decode(wrong, NetSession.PORT).is_empty())
+	check(slips >= 6, "a mistyped code is nearly always caught (%d of 8)" % slips)
+	check(JoinCode.decode("192.168.1.20", NetSession.PORT) == {"address": "192.168.1.20", "port": NetSession.PORT}
+		and JoinCode.decode("pond.example.net:24650", NetSession.PORT).get("port") == 24650
+		and JoinCode.decode("not a code", NetSession.PORT).is_empty() and JoinCode.decode("", NetSession.PORT).is_empty(), "typed addresses work, nonsense doesn't")
+	check(JoinCode.private("192.168.1.2") and JoinCode.private("10.0.0.9") and JoinCode.private("100.72.1.1")
+		and not JoinCode.private("203.0.113.7"), "home and carrier addresses are told from public ones")
+	check(JoinCode.encode("fe80::1", NetSession.PORT, NetSession.PORT) == "" and JoinCode.encode("1.2.3.4", 80, NetSession.PORT) == "", "what can't go in a code gives none")
+
+	var pad := NetPad.new()
+	pad.receive(1, NetPad.bit("shoot"), Vector2.RIGHT, Vector2.ZERO)
+	pad.receive(1, 0, Vector2.ZERO, Vector2.ZERO)
+	pad.receive(2, NetPad.bit("shoot") | NetPad.bit("hustle"), Vector2.RIGHT, Vector2.ZERO)
+	pad.advance()
+	var first := pad.hit("shoot") and pad.held("shoot") and not pad.held("hustle") and pad.ack == 1
+	pad.advance()
+	var second := not pad.hit("shoot") and pad.held("shoot") and pad.hit("hustle") and pad.ack == 2
+	pad.advance()
+	check(first and second and pad.held("hustle") and pad.ack == 2 and pad.move == Vector2.RIGHT, "controls play back a tick at a time, and hold when a packet is late")
+	pad.receive(3, 0, Vector2.ZERO, Vector2.ZERO)
+	pad.advance()
+	var held_back := pad.held("shoot") and pad.cushion == 2
+	pad.advance()
+	check(held_back and pad.released("shoot") and not pad.held("hustle"), "after a late packet the next is held a tick, then a button let go is let go")
+	for i in 70:
+		pad.advance()
+	pad.receive(9, NetPad.bit("pass"), Vector2.UP, Vector2.ZERO)
+	for i in 70:
+		pad.advance()
+	check(not pad.held("pass") and pad.move == Vector2.ZERO, "a dead connection lets go of everything")
+
+	var s: Skater = Skater.all[0]
+	var buffer := StreamPeerBuffer.new()
+	NetState.write_skater(buffer, s)
+	var size := buffer.get_size()
+	buffer.seek(0)
+	var st := NetState.read_skater(buffer)
+	check(size == 45 and st.pos.distance_to(Vector3(s.global_position.x, 0.0, s.global_position.z)) < 0.002
+		and absf(angle_difference(st.yaw, s.yaw)) < 0.001 and st.vel.distance_to(Vector3(s.velocity.x, 0.0, s.velocity.z)) < 0.01
+		and st.move == int(s.skills.move), "a skater crosses the wire in 45 bytes to the millimetre")
+	check(NetState.num("7", 3) == 3 and NetState.num(7.9, 3) == 7 and NetState.num(INF, 2.0) == 2.0 and NetState.num([], 1) == 1, "numbers off the wire are checked")
+
+
+# -------------------------------------------------------------------------- host --
+
+func host() -> void:
+	pieces()
+	var net: NetSession = game.net
+	var before: Dictionary = game.locker.records.duplicate()
+
+	# Through the menus to a lobby.
+	await tap(KEY_ENTER)
+	for i in 4:
+		await tap(KEY_DOWN)
+	check(str(game.menu.rows[game.menu.index]) == "ONLINE PLAY", "online play is on the play hub")
+	await tap(KEY_ENTER)
+	check(game.menu.page == Clubhouse.Page.ONLINE and game.menu.rows[0] == "HOST A GAME", "the online page")
+	await snap("online_hub")
+	await tap(KEY_DOWN)
+	await tap(KEY_ENTER)
+	check(game.menu.naming(), "the join page takes a typed code")
+	for letter in "12ab":
+		game.menu.typed.emit(letter)
+	await process_frame
+	check(game._join_text == "12AB" and str(game.menu.rows[0]) == "CODE|12AB", "typing fills in the code")
+	await snap("online_join")
+	await tap(KEY_ENTER)
+	check(game.menu.page == Clubhouse.Page.ONLINE and "isn't a code" in game.menu.subtitle and not net.active(), "a bad code is turned down before connecting")
+	await tap(KEY_ESCAPE)
+	check(game._online_view == "hub", "back to the online page")
+	await tap(KEY_UP)
+	await tap(KEY_ENTER)
+	port = net.port
+	check(net.hosting() and game.menu.page == Clubhouse.Page.NET_LOBBY and net.seats.size() == 1, "hosting opens a lobby")
+	var where := JoinCode.decode(net.code, NetSession.PORT)
+	check(where.get("port") == net.port and where.get("address") == net.address and net.reach == "lan", "the lobby's code is for this machine")
+	check("DROP THE PUCK" in game.menu.rows and str(game.menu.rows[0]).begins_with("SIDE|"), "the host's lobby rows")
+
+	# Two friends join.
+	start_copy("friend")
+	start_copy("quitter")
+	check(await until(func() -> bool: return net.seats.size() == 3, 25.0), "two other machines join the lobby")
+	# The friend swaps sides and plays sniper; the other guest touches nothing.
+	var put := {1: net.seat(1).away, 2: net.seat(2).away}
+	check(put[1] != put[2], "guests are shared out between the sides")
+	var sniper := func() -> bool: return net.seat(1).role == SkateSkills.Role.SNIPER or net.seat(2).role == SkateSkills.Role.SNIPER
+	check(await until(sniper, 8.0), "a player picks their role from their own machine")
+	var over: Dictionary = net.seat(1) if net.seat(1).role == SkateSkills.Role.SNIPER else net.seat(2)
+	check(over.away != put[over.slot] and net.seat(3 - over.slot).away == put[3 - over.slot], "and changes sides")
+	await snap("online_lobby")
+	start_copy("late")
+
+	# Arcade rules, so the effects are tested too.
+	while game._rules != 1:
+		game._net_adjust("RULES", 1)
+	game.match_seconds = 90.0
+	game._choose(game.menu.rows.find("DROP THE PUCK"))
+	var roster: LocalRoster = game.roster
+	check(game.mode == game.Mode.GAME and roster.online and roster.players.size() == 3 and net.in_game, "the puck drops for three")
+	var far: LocalPlayer = roster.in_slot(over.slot)
+	var gone: LocalPlayer = roster.in_slot(3 - over.slot)
+	check(far.device == LocalPlayer.REMOTE and far.pad != null and far.skater != null
+		and far.skater.team == (game.away if over.away else game.home)
+		and far.skater.skills.role == SkateSkills.Role.SNIPER, "a remote player is on the side and role they picked")
+	check(roster.me().device == LocalPlayer.SOLO and game.human.team == game.home and game.camera.subject == game.human, "the host plays their own skater")
+	check(not game._counts(), "online games don't count towards trophies")
+	check(await until(func() -> bool: return game.phase == game.Phase.PLAY, 6.0), "face-off")
+
+	# The friend skates up the ice as soon as the puck drops.
+	var from: Vector3 = far.skater.global_position
+	check(await until(func() -> bool: return far.skater != null and absf(far.skater.global_position.x - from.x) > 3.0, 5.0), "a friend's controls move their skater on the host")
+	check(far.pad.ack > 100 and far.pad.queue.size() <= 6, "controls arrive a tick at a time (%d played, %d waiting)" % [far.pad.ack, far.pad.queue.size()])
+
+	# The quitter goes home.
+	check(await until(func() -> bool: return net.seats.size() == 2, 12.0), "somebody leaves in the middle of the game")
+	check(roster.players.size() == 2 and gone not in roster.players and gone.skater == null
+		and game.human != null and roster.me().slot == 0, "the computer takes their skater and the game goes on")
+	check(await until(func() -> bool: return not read_report("late").is_empty(), 12.0)
+		and "under way" in str(read_report("late").get("note")), "nobody joins a game that is under way")
+
+	# A goal, its replay, and a friend skipping it.
+	await until(func() -> bool: return game.phase == game.Phase.PLAY, 5.0)
+	game.puck.place(Vector3(4.0, 0.0, 0.0))
+	await seconds(0.3)
+	game._on_goal(game.home.target_goal)
+	check(game.home.score == 1 and game.phase == game.Phase.GOAL, "a goal")
+	check(await until(func() -> bool: return game.phase == game.Phase.REPLAY, 4.0), "the replay runs on the host")
+	var began := Time.get_ticks_msec()
+	check(await until(func() -> bool: return game.phase == game.Phase.DROP, 3.0) and Time.get_ticks_msec() - began < 2600, "a friend skips the replay for everybody")
+
+	# The host pauses for everybody.
+	await until(func() -> bool: return game.phase == game.Phase.PLAY, 5.0)
+	await tap(KEY_ESCAPE)
+	check(paused and "BACK TO LOBBY" in game.menu.rows and "RESTART GAME" not in game.menu.rows, "the host's pause menu")
+	await seconds(1.0)
+	await tap(KEY_ESCAPE)
+	check(not paused and not game.menu.visible, "and resumes")
+
+	# Full time.
+	await seconds(0.5)
+	game.clock = 0.2
+	check(await until(func() -> bool: return game.menu.page == Clubhouse.Page.RESULTS, 4.0)
+		and game.menu.rows == ["REMATCH", "BACK TO LOBBY"] and not net.in_game, "full time: rematch or lobby")
+	check(game.locker.records == before, "and the records are left alone")
+	await snap("online_results")
+	await seconds(0.6)
+	await tap(KEY_ENTER)
+	check(game.mode == game.Mode.GAME and net.in_game and roster.players.size() == 2 and game.home.score == 0, "rematch")
+	await until(func() -> bool: return game.phase == game.Phase.PLAY, 6.0)
+	await seconds(1.0)
+	await tap(KEY_ESCAPE)
+	game._choose(game.menu.rows.find("BACK TO LOBBY"))
+	check(not paused and game.menu.page == Clubhouse.Page.NET_LOBBY and game.mode == game.Mode.ATTRACT and net.hosting() and not net.in_game, "back to the lobby from the pause menu")
+	await seconds(1.2)
+	check(net.seats.size() == 2, "with the friend still in it")
+	await tap(KEY_ESCAPE)
+	check(not net.active() and game.menu.page == Clubhouse.Page.ONLINE, "the host leaves")
+
+	check(await until(func() -> bool: return not read_report("friend").is_empty(), 15.0), "the friend reports back")
+	var seen := read_report("friend")
+	print("friend: ", seen)
+	check(seen.get("lobby") == true and seen.get("seats") == 3.0, "friend: saw the lobby with three in it")
+	check(seen.get("home") == "LOONS" and seen.get("skaters") == 8.0 and seen.get("arcade") == true, "friend: built the host's game")
+	check(seen.get("mine") == true and seen.get("away") == over.away and seen.get("role") == 1.0, "friend: was given their own skater")
+	check(float(seen.get("moved", 0.0)) > 3.0 and float(seen.get("lag_ms", 999.0)) < 70.0, "friend: their skater moved at once (%s ms)" % seen.get("lag_ms"))
+	check(float(seen.get("snaps", 0.0)) > 300.0 and float(seen.get("events", 0.0)) > 5.0, "friend: snapshots and events kept coming")
+	check(float(seen.get("worst_step", 9.0)) < 0.5 and seen.get("jumps") == 0.0, "friend: nobody jumped about (worst step %s m)" % seen.get("worst_step"))
+	check(seen.get("score") == 1.0 and seen.get("banner") == true and seen.get("replay") == true, "friend: saw the goal, the banner and the replay")
+	check(seen.get("bursts") == true and seen.get("heat") == true, "friend: saw the fireworks and the heat meters")
+	check(seen.get("paused") == true, "friend: was told the host paused")
+	check(seen.get("held_done") == true and float(seen.get("held_moved", 9.0)) < 0.02, "friend: and could not skate off while it was (%s m)" % seen.get("held_moved"))
+	check(seen.get("results") == "LOONS WIN" and seen.get("final") == 1.0 and seen.get("rows") == "LEAVE GAME", "friend: got the result")
+	check(seen.get("starts") == 2.0 and seen.get("lobby_again") == true, "friend: played the rematch and went back to the lobby")
+	check("host left" in str(seen.get("note")), "friend: was told the host left")
+
+	# A bad connection: 70 ms each way, 25 ms of wobble, one packet in twenty lost.
+	check(str(game.menu.rows[game.menu.index]) == "HOST A GAME", "host again")
+	await tap(KEY_ENTER)
+	port = net.port
+	start_copy("laggy", ["--net-lag=70", "--net-jitter=25", "--net-loss=0.05"])
+	check(await until(func() -> bool: return net.seats.size() == 2, 25.0), "a friend on a bad connection joins")
+	game._choose(game.menu.rows.find("DROP THE PUCK"))
+	check(await until(func() -> bool: return not read_report("laggy").is_empty(), 30.0), "and reports back")
+	var rough := read_report("laggy")
+	print("laggy: ", rough)
+	check(float(rough.get("ping", 0.0)) > 120.0, "the connection really was slow (%s ms round trip)" % rough.get("ping"))
+	check(float(rough.get("lag_ms", 999.0)) < 70.0 and float(rough.get("moved", 0.0)) > 3.0, "their own skater still moved at once (%s ms)" % rough.get("lag_ms"))
+	check(rough.get("jumps") == 0.0 and float(rough.get("worst_step", 9.0)) < 0.5, "and nothing jumped (worst step %s m, %s corrections)" % [rough.get("worst_step"), rough.get("corrections")])
+	check(float(rough.get("miss", 9.0)) < 0.05 and float(rough.get("worst_guess", 9.0)) < 0.6, "and its guesses stayed close to the host (%s m at the end, %s m at worst)" % [rough.get("miss"), rough.get("worst_guess")])
+	game._net_leave()
+	await seconds(0.3)
+	# Leave nothing of the test behind in the game's save folder.
+	for name: String in ["friend", "quitter", "late", "laggy"]:
+		if FileAccess.file_exists(file_for(name)):
+			DirAccess.remove_absolute(file_for(name))
+	print("ONLINE failures=", failed)
+	quit(int(failed > 0))
+
+
+# ------------------------------------------------------------------------- guest --
+
+## A copy of the game that joins the host and writes down what it sees.
+func guest() -> void:
+	var net: NetSession = game.net
+	var began := Time.get_ticks_msec()
+	game._join_text = "127.0.0.1:%d" % port
+	game._net_connect()
+	if role == "late":
+		await until(func() -> bool: return game._online_view != "wait", 12.0)
+		report["note"] = game._online_note
+		return
+	report["lobby"] = await until(func() -> bool: return game.menu.page == Clubhouse.Page.NET_LOBBY, 12.0)
+	if role == "quitter":
+		await until(func() -> bool: return net.in_game and game.phase == game.Phase.PLAY, 40.0)
+		await seconds(3.0)
+		game._net_leave()
+		return
+	await until(func() -> bool: return net.seats.size() == (2 if role == "laggy" else 3), 15.0)
+	report["seats"] = net.seats.size()
+	if role == "friend":
+		# Swap sides, and play sniper.
+		await seconds(0.4)
+		var was: bool = net.seat(net.my_slot).away
+		game._net_adjust("SIDE", 1)
+		await until(func() -> bool: return net.seat(net.my_slot).away != was, 4.0)
+		game._net_adjust("ROLE", 1)
+	await until(func() -> bool: return net.in_game, 40.0)
+	report["starts"] = 1
+	report["home"] = game.home.name
+	report["skaters"] = Skater.all.size()
+	report["arcade"] = game.arcade != null
+	await until(func() -> bool: return game.phase == game.Phase.PLAY and game.human != null, 10.0)
+	var me: Skater = game.human
+	report["mine"] = me != null
+	if me == null:
+		return
+	report["away"] = me.team == game.away
+	report["role"] = int(me.skills.role)
+
+	# Skate up the ice, and time how long the skater takes to answer.
+	var from := me.global_position
+	var facing := me.yaw
+	var ahead := "move_left" if me.team == game.away else "move_right"
+	var pressed := Time.get_ticks_msec()
+	Input.action_press(ahead)
+	Input.action_press("hustle")
+	var answered := -1
+	var last := {}
+	var worst := 0.0
+	var until_ms := pressed + 2600
+	while Time.get_ticks_msec() < until_ms:
+		await process_frame
+		if answered < 0 and is_instance_valid(me) and (me.velocity.length() > 0.15 or absf(angle_difference(me.yaw, facing)) > 0.03):
+			answered = Time.get_ticks_msec() - pressed
+		worst = maxf(worst, biggest_step(last))
+	Input.action_release(ahead)
+	Input.action_release("hustle")
+	report["lag_ms"] = answered
+	report["moved"] = absf(me.global_position.x - from.x) if is_instance_valid(me) else 0.0
+	report["ping"] = net.rtt
+
+	if role == "laggy":
+		# Turn about for a while, stop, and see where the host has the skater.
+		for way: String in ["move_down", "move_right", "move_up"]:
+			Input.action_press(way)
+			var turn_until := Time.get_ticks_msec() + 900
+			while Time.get_ticks_msec() < turn_until:
+				await process_frame
+				worst = maxf(worst, biggest_step(last))
+			Input.action_release(way)
+		# Dig in and stop, so that where the skater is doesn't depend on when
+		# it is asked.
+		Input.action_press("brake")
+		await seconds(1.6)
+		Input.action_release("brake")
+		await seconds(1.0)
+		report["miss"] = net.stats.miss
+		var mine := game.human as Skater
+		var index: int = net.index_of(mine)
+		var newest: NetSession.Snap = net._snaps.back() if not net._snaps.is_empty() else null
+		report["apart"] = mine.global_position.distance_to(newest.skaters[index].pos) if newest != null and index >= 0 else 99.0
+		report["speed"] = mine.velocity.length()
+		report["worst_step"] = worst
+		report["worst_guess"] = net.stats.worst
+		report["jumps"] = net.stats.jumps
+		report["corrections"] = net.stats.corrections
+		report["snaps"] = net.stats.snaps
+		write_report()
+		await seconds(0.3)
+		game._net_leave()
+		return
+
+	# Watch the rest of the game go by.
+	var seen := {"banner": false, "replay": false, "paused": false, "bursts": false, "heat": false, "lobby_again": false}
+	var asked := false
+	var replay_at := 0
+	var held_from := Vector3.INF
+	while Time.get_ticks_msec() - began < 90000:
+		await process_frame
+		if net.watching():
+			worst = maxf(worst, biggest_step(last))
+			seen.banner = seen.banner or game.hud._banner.text == "GOAL!"
+			seen.paused = seen.paused or game.hud._banner.text == "PAUSED"
+			# Lean on the stick while the host has the game stopped.
+			var mine: Skater = game.human
+			if net.held and is_instance_valid(mine):
+				if held_from == Vector3.INF:
+					held_from = mine.global_position
+					Input.action_press("move_up")
+				report["held_moved"] = maxf(float(report.get("held_moved", 0.0)), mine.global_position.distance_to(held_from))
+			elif held_from != Vector3.INF and not report.has("held_done"):
+				report["held_done"] = true
+				Input.action_release("move_up")
+			seen.heat = seen.heat or (game.arcade != null and game.arcade.heat(game.away) > 20.0)
+			if game.arcade != null:
+				for child in game.arcade.get_children():
+					seen.bursts = seen.bursts or child is CPUParticles3D
+			if game.home.score > 0 and not report.has("score"):
+				report["score"] = game.home.score
+			if game.phase == game.Phase.REPLAY:
+				if not seen.replay:
+					seen.replay = game._replay.playing
+					replay_at = Time.get_ticks_msec()
+				elif not asked and Time.get_ticks_msec() - replay_at > 600:
+					asked = true
+					await tap(KEY_ENTER)
+		if game.menu.page == Clubhouse.Page.RESULTS and not report.has("results"):
+			report["results"] = game.menu.heading
+			report["final"] = game.home.score
+			report["rows"] = "/".join(game.menu.rows)
+			report["snaps"] = net.stats.snaps
+			report["events"] = net.stats.events
+			report["jumps"] = net.stats.jumps
+			report["corrections"] = net.stats.corrections
+			report["worst_step"] = worst
+		if report.has("results") and net.in_game and report["starts"] == 1:
+			report["starts"] = 2
+		if report["starts"] == 2 and game.menu.page == Clubhouse.Page.NET_LOBBY:
+			seen.lobby_again = true
+		if not net.active():
+			break
+	report.merge(seen)
+	report["note"] = game._online_note
+
+
+## The furthest anything on the ice moved since this was last called, in
+## metres. A skater doing 11 m/s covers under 0.2 m a frame.
+func biggest_step(last: Dictionary) -> float:
+	var worst := 0.0
+	for s in Skater.all:
+		if not is_instance_valid(s) or s.frozen:
+			last.erase(s)
+			continue
+		var at := s.render_position()
+		if last.has(s):
+			worst = maxf(worst, at.distance_to(last[s]))
+		last[s] = at
+	return worst

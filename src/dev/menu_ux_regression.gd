@@ -96,7 +96,7 @@ func run() -> void:
 	await tap(KEY_W)
 	check(menu.index == 0 and menu.rows[menu.index] == "PLAY", "W moves up on menus")
 	await tap(KEY_SPACE)
-	check(menu.page == Clubhouse.Page.PLAY and menu.rows.size() == 5 and menu.rows[0] == "4-ON-4 GAME",
+	check(menu.page == Clubhouse.Page.PLAY and menu.rows.size() == 6 and menu.rows[0] == "4-ON-4 GAME" and menu.rows[4] == "ONLINE PLAY",
 		"Space opens the Play hub")
 	await tap(KEY_SPACE)
 	check(menu.page == Clubhouse.Page.SETUP and menu.rows[2].begins_with("POND|"),

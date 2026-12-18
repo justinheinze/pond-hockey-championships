@@ -46,6 +46,8 @@ var blaze := 0.0
 var rink_half := Vector2(22.0, 11.0)
 
 var _prev_pos := Vector3.ZERO
+## Online: how far the drawn puck is from the real one, eased away.
+var render_offset := Vector3.ZERO
 var _mesh: MeshInstance3D
 var _halo: MeshInstance3D
 var _sink := 0.0
@@ -78,7 +80,11 @@ func _physics_process(dt: float) -> void:
 			_sink = minf(1.0, _sink + dt * 3.0)
 
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	if render_offset != Vector3.ZERO:
+		render_offset *= exp(-16.0 * dt)
+		if render_offset.length_squared() < 0.000004:
+			render_offset = Vector3.ZERO
 	var p := render_position()
 	_update_trail(p)
 	_mesh.global_position = p - Vector3(0.0, _sink * 0.06, 0.0)
@@ -87,7 +93,7 @@ func _process(_dt: float) -> void:
 
 
 func render_position() -> Vector3:
-	return _prev_pos.lerp(global_position, Engine.get_physics_interpolation_fraction())
+	return _prev_pos.lerp(global_position, Engine.get_physics_interpolation_fraction()) + render_offset
 
 
 func attach(skater: Skater) -> void:

@@ -76,6 +76,9 @@ var _ice_mesh: BoxMesh
 var _ice_look: StandardMaterial3D
 # Looks only. Kept apart from the game's own dice so effects never change a result.
 var _dice := RandomNumberGenerator.new()
+## Online: the host calls this with ("burst" / "ring" / "flash", [arguments])
+## for every effect, so the other machines can set off the same one.
+var relay: Callable
 
 
 ## The extra pieces drawn around one skater.
@@ -156,6 +159,14 @@ func heat(team: Team) -> float:
 
 func ready(team: Team) -> bool:
 	return heat(team) >= FULL
+
+
+## Online, on a machine that is only drawing the game: what the host says.
+func set_heat(team: Team, amount: float) -> void:
+	var before: float = _heat.get(team, 0.0)
+	_heat[team] = clampf(amount, 0.0, FULL)
+	if before < FULL - 0.5 and _heat[team] >= FULL - 0.5:
+		charged.emit(team)
 
 
 func add_heat(team: Team, amount: float) -> void:
@@ -405,7 +416,8 @@ func _process(_dt: float) -> void:
 			rig.iced = iced
 			rig.ice.visible = iced
 			if not iced and skater.down <= 0.0:
-				_burst(at + Vector3.UP, TINTS[0], 36, 5.0, 0.6, 0.12)
+				# Every machine sees the ice go for itself: not passed on.
+				burst(at + Vector3.UP, TINTS[0], 36, 5.0, 0.6, 0.12)
 		if iced:
 			rig.ice.global_position = at + Vector3.UP * 0.98
 
@@ -481,6 +493,12 @@ func _fade() -> Gradient:
 
 ## A puff of bits thrown out from a point, then gone.
 func _burst(at: Vector3, color: Color, amount: int, speed: float, life := 0.7, size := 0.1, fall := 9.0) -> void:
+	if relay.is_valid():
+		relay.call("burst", [at, color, amount, speed, life, size, fall])
+	burst(at, color, amount, speed, life, size, fall)
+
+
+func burst(at: Vector3, color: Color, amount: int, speed: float, life := 0.7, size := 0.1, fall := 9.0) -> void:
 	var bits := CPUParticles3D.new()
 	bits.mesh = _flake
 	bits.one_shot = true
@@ -511,27 +529,39 @@ func _ring_mesh(color: Color, width: float) -> MeshInstance3D:
 	look.shader = RING_SHADER
 	look.set_shader_parameter("tint", color)
 	look.set_shader_parameter("width", width)
-	var ring := MeshInstance3D.new()
-	ring.mesh = plane
-	ring.material_override = look
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return ring
+	var hoop := MeshInstance3D.new()
+	hoop.mesh = plane
+	hoop.material_override = look
+	hoop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return hoop
 
 
 ## A ring that spreads across the ice out to `reach` metres and fades.
 func _ring(at: Vector3, color: Color, reach: float, seconds: float) -> void:
-	var ring := _ring_mesh(color, 0.22)
-	ring.position = Vector3(at.x, 0.04, at.z)
-	ring.scale = Vector3.ONE * 0.3
-	add_child(ring)
+	if relay.is_valid():
+		relay.call("ring", [at, color, reach, seconds])
+	ring(at, color, reach, seconds)
+
+
+func ring(at: Vector3, color: Color, reach: float, seconds: float) -> void:
+	var hoop := _ring_mesh(color, 0.22)
+	hoop.position = Vector3(at.x, 0.04, at.z)
+	hoop.scale = Vector3.ONE * 0.3
+	add_child(hoop)
 	var grow := create_tween()
 	grow.set_parallel(true)
-	grow.tween_property(ring, "scale", Vector3.ONE * reach, seconds).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	grow.tween_method(func(v: float) -> void: (ring.material_override as ShaderMaterial).set_shader_parameter("fade", v), 1.0, 0.0, seconds)
-	grow.chain().tween_callback(ring.queue_free)
+	grow.tween_property(hoop, "scale", Vector3.ONE * reach, seconds).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	grow.tween_method(func(v: float) -> void: (hoop.material_override as ShaderMaterial).set_shader_parameter("fade", v), 1.0, 0.0, seconds)
+	grow.chain().tween_callback(hoop.queue_free)
 
 
 func _flash(at: Vector3, color: Color, energy: float) -> void:
+	if relay.is_valid():
+		relay.call("flash", [at, color, energy])
+	flash(at, color, energy)
+
+
+func flash(at: Vector3, color: Color, energy: float) -> void:
 	var lamp := OmniLight3D.new()
 	lamp.light_color = color
 	lamp.light_energy = energy

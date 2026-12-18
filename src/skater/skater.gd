@@ -159,6 +159,20 @@ var _prev_pos := Vector3.ZERO
 var _prev_yaw := 0.0
 var _free_puck: Puck
 
+## Online play. On every machine but the host a skater is a PUPPET, put in
+## place by the host's snapshots and never moving itself, except the one this
+## machine's player controls: that one is PREDICTED, skating here straight away
+## from the player's own controls and steered back to wherever the host says
+## it really is. Only skating is predicted. The puck stays the host's.
+enum Net { NONE, PUPPET, PREDICTED }
+var net_mode := Net.NONE
+## True while the last few ticks are being skated again after a correction.
+var replaying := false
+## How far the drawn skater is from the real one, eased away so a correction
+## never shows as a jump.
+var render_offset := Vector3.ZERO
+var render_turn := 0.0
+
 
 func set_role(role: SkateSkills.Role) -> void:
 	skills.role = role
@@ -219,7 +233,7 @@ func _physics_process(dt: float) -> void:
 	_pickup_cooldown = maxf(0.0, _pickup_cooldown - dt)
 	_poke_cooldown = maxf(0.0, _poke_cooldown - dt)
 	_settle_time = maxf(0.0, _settle_time - dt)
-	if skills.protect and puck != null and absf(stick_input) < 0.2:
+	if net_mode == Net.NONE and skills.protect and puck != null and absf(stick_input) < 0.2:
 		var closest := 4.0
 		stick_input = stick_side
 		for foe in all:
@@ -227,7 +241,8 @@ func _physics_process(dt: float) -> void:
 			if foe.team != team and delta.length() < closest:
 				closest = delta.length()
 				stick_input = -1.0 if delta.dot(facing().cross(Vector3.UP)) > 0 else 1.0
-	deke = move_toward(deke, stick_input if puck != null else 0.0, dt * (12.0 if skills.role == SkateSkills.Role.DANGLER else 8.0))
+	if net_mode == Net.NONE:
+		deke = move_toward(deke, stick_input if puck != null else 0.0, dt * (12.0 if skills.role == SkateSkills.Role.DANGLER else 8.0))
 	if frozen:
 		velocity = Vector3.ZERO
 		thrust = 0.0
@@ -339,7 +354,7 @@ func _physics_process(dt: float) -> void:
 		if intent_hustle and not skills.tired:
 			cadence += 0.12
 		_stride += dt * TAU * cadence * smoothstep(0.02, 0.32, thrust)
-		if floori(_stride / PI) > step_before and thrust > 0.18 and not intent_brake and skills.backstride < 0.5:
+		if floori(_stride / PI) > step_before and thrust > 0.18 and not intent_brake and skills.backstride < 0.5 and not replaying:
 			stride_pushed.emit(clampf(thrust * (1.25 if intent_hustle and not skills.tired else 1.0), 0.2, 1.25))
 
 
@@ -386,7 +401,9 @@ func _physics_process(dt: float) -> void:
 	rotation.y = yaw
 	accel = accel.lerp((velocity - vel) / dt, 1.0 - exp(-12.0 * dt))
 
-	# Stick.
+	# Stick. Online, the stick and the puck are the host's business.
+	if net_mode != Net.NONE:
+		return
 	if _charging:
 		charge = minf(1.0, charge + dt / charge_time)
 	_windup = lerpf(_windup, charge, 1.0 - exp(-18.0 * dt))
@@ -460,7 +477,7 @@ func get_blade_position() -> Vector3:
 
 ## Position and heading smoothed between physics ticks, for drawing.
 func render_position() -> Vector3:
-	return _prev_pos.lerp(global_position, Engine.get_physics_interpolation_fraction())
+	return _prev_pos.lerp(global_position, Engine.get_physics_interpolation_fraction()) + render_offset
 
 
 func render_stride() -> float:
@@ -468,7 +485,19 @@ func render_stride() -> float:
 
 
 func render_yaw() -> float:
-	return lerp_angle(_prev_yaw, yaw, Engine.get_physics_interpolation_fraction())
+	return lerp_angle(_prev_yaw, yaw, Engine.get_physics_interpolation_fraction()) + render_turn
+
+
+## Online: let a correction fade out of the picture. Once a frame.
+func ease_render(dt: float) -> void:
+	if render_offset != Vector3.ZERO:
+		render_offset *= exp(-11.0 * dt)
+		if render_offset.length_squared() < 0.000004:
+			render_offset = Vector3.ZERO
+	if render_turn != 0.0:
+		render_turn *= exp(-11.0 * dt)
+		if absf(render_turn) < 0.002:
+			render_turn = 0.0
 
 
 func is_charging() -> bool:

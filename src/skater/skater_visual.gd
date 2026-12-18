@@ -126,6 +126,7 @@ func _ready() -> void:
 
 
 func _process(dt: float) -> void:
+	skater.ease_render(dt)
 	global_position = skater.render_position()
 	rotation = Vector3(0.0, skater.render_yaw() + spin, 0.0)
 
@@ -394,7 +395,7 @@ func _process(dt: float) -> void:
 	_update_aim_line()
 
 	_ring.visible = skater.is_human
-	_badge.visible = skater.is_human and skater.player.device != LocalPlayer.SOLO
+	_badge.visible = skater.is_human and (skater.player.device != LocalPlayer.SOLO or skater.player.online)
 	if _ring.visible:
 		var color := Color("56ffde") if skater.puck != null else Color.WHITE
 		if _badge.visible:

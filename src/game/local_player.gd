@@ -5,6 +5,8 @@ extends RefCounted
 const SOLO := -1
 const WASD := -2
 const ARROWS := -3
+## A seat played from another machine in an online game.
+const REMOTE := -4
 const COLORS := [Color("56ffe1"), Color("ff9d48"), Color("ff83d4"), Color("9ebaff")]
 const ACTIONS := ["move_left", "move_right", "move_up", "move_down", "shoot", "pass", "flip",
 	"hustle", "brake", "stick_left", "stick_right", "stick_up", "stick_down",
@@ -24,6 +26,15 @@ var away: bool
 var missing := false
 var skater: Skater
 var prefix := ""
+## Online play. Every seat in an online game is `online`. On the host, a seat
+## played from another machine reads its controls from `pad`. `look` is what
+## the player brought from their own locker room.
+var online := false
+var pad: NetPad
+var look: SkaterLook
+## Online: called with (slot, weak, strong, duration) instead of shaking a pad
+## that is plugged into somebody else's computer.
+var rumble_far: Callable
 
 
 func _init(index := 0, source := SOLO, visitors := false) -> void:
@@ -35,6 +46,8 @@ func _init(index := 0, source := SOLO, visitors := false) -> void:
 
 
 func device_label() -> String:
+	if device == REMOTE:
+		return "ONLINE"
 	if device == WASD:
 		return "WASD"
 	if device == ARROWS:
@@ -47,6 +60,8 @@ func badge() -> String:
 
 
 func bind_input() -> void:
+	if device == REMOTE:
+		return
 	if (device == SOLO and not pro) or missing:
 		return
 	unbind_input()
@@ -90,7 +105,7 @@ func bind_input() -> void:
 
 
 func unbind_input() -> void:
-	if prefix == "":
+	if prefix == "" or device == REMOTE:
 		return
 	for action in ACTIONS:
 		var local: String = prefix + action
@@ -117,6 +132,10 @@ func control(next: Skater) -> void:
 
 
 func rumble(weak: float, strong: float, duration: float) -> void:
-	var pad := 0 if device == SOLO else device
-	if pad >= 0 and not missing and pad in Input.get_connected_joypads():
-		Input.start_joy_vibration(pad, weak, strong, duration)
+	if device == REMOTE:
+		if rumble_far.is_valid():
+			rumble_far.call(slot, weak, strong, duration)
+		return
+	var joypad := 0 if device == SOLO else device
+	if joypad >= 0 and not missing and joypad in Input.get_connected_joypads():
+		Input.start_joy_vibration(joypad, weak, strong, duration)

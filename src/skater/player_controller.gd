@@ -14,6 +14,8 @@ var _prefix := ""
 # Seconds since each trigger was squeezed (arcade special).
 var _lt_age := 9.0
 var _rt_age := 9.0
+## The controls of a player on another machine (online play), or null.
+var _pad: NetPad
 @onready var skater: Skater = get_parent() as Skater
 
 
@@ -33,14 +35,20 @@ func reset_buttons() -> void:
 
 
 func held(action: String) -> bool:
+	if _pad != null:
+		return _pad.held(action)
 	return Input.is_action_pressed(_prefix + action)
 
 
 func hit(action: String) -> bool:
+	if _pad != null:
+		return _pad.hit(action)
 	return Input.is_action_just_pressed(_prefix + action)
 
 
 func released(action: String) -> bool:
+	if _pad != null:
+		return _pad.released(action)
 	return Input.is_action_just_released(_prefix + action)
 
 
@@ -49,11 +57,12 @@ func _physics_process(dt: float) -> void:
 		reset_buttons()
 		return
 	_prefix = skater.player.prefix
+	_pad = skater.player.pad
 	var pro := skater.player.pro
 	var skill := skater.skills
 	var mod := held("modifier")
 	var has_puck := skater.puck != null
-	skater.intent_move = Input.get_vector(_prefix + "move_left", _prefix + "move_right", _prefix + "move_up", _prefix + "move_down", 0.2)
+	skater.intent_move = _pad.move if _pad != null else Input.get_vector(_prefix + "move_left", _prefix + "move_right", _prefix + "move_up", _prefix + "move_down", 0.2)
 	skater.intent_hustle = held("hustle") and not mod
 	skater.intent_brake = held("brake") and not mod
 	skater.intent_look = Vector2.ZERO
@@ -62,7 +71,7 @@ func _physics_process(dt: float) -> void:
 	skill.blocking = not has_puck and not mod and (held("guard") or (pro and held("pad_y")))
 	if Engine.get_physics_frames() == skater.control_frame:
 		return
-	var stick := Input.get_vector(_prefix + "stick_left", _prefix + "stick_right", _prefix + "stick_up", _prefix + "stick_down", 0.22)
+	var stick := _pad.stick if _pad != null else Input.get_vector(_prefix + "stick_left", _prefix + "stick_right", _prefix + "stick_up", _prefix + "stick_down", 0.22)
 	if _wait_neutral:
 		_wait_neutral = stick.length() > 0.3
 		stick = Vector2.ZERO

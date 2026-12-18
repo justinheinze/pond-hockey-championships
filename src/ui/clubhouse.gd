@@ -16,11 +16,13 @@ signal mute_requested
 signal fullscreen_requested
 
 var roster: LocalRoster
+## The online session, for the lobby page to draw who is in it.
+var net: NetSession
 
 enum Page {
 	NONE, TITLE, PLAY, PRACTICE, CLUBHOUSE, SETTINGS,
 	SETUP, PAUSE, RESULTS, DRAW, LOBBY, SKILLS, GUIDE,
-	LOCKER, CAREER, TABLE, BUILDER, TROPHIES
+	LOCKER, CAREER, TABLE, BUILDER, TROPHIES, ONLINE, NET_LOBBY
 }
 
 const INK := Color("0a2033")
@@ -41,8 +43,10 @@ const PRIMARY_LABELS := [
 	"PLAY", "DROP THE PUCK", "DRAW BRACKET", "PLAY NOKOMIS CUP",
 	"START CAREER", "CONTINUE", "START DRILL", "RESUME",
 	"REMATCH", "KEEP THIS TEAM", "DONE", "STANDINGS", "NEXT SEASON",
+	"HOST A GAME", "CONNECT",
 ]
-const QUIET_LABELS := ["BACK", "QUIT", "MAIN MENU", "NEW CAREER", "DELETE TEAM"]
+const QUIET_LABELS := ["BACK", "QUIT", "MAIN MENU", "NEW CAREER", "DELETE TEAM",
+	"LEAVE", "LEAVE GAME", "CANCEL", "BACK TO LOBBY", "COPY CODE"]
 
 var page := Page.NONE
 var index := 0
@@ -207,6 +211,12 @@ func _input(event: InputEvent) -> void:
 		return
 	if naming() and event is InputEventKey and event.pressed:
 		var letter := ""
+		if page == Page.ONLINE and event.keycode == KEY_V and event.is_command_or_control_pressed():
+			# A code somebody sent, pasted in.
+			for pasted in DisplayServer.clipboard_get().strip_edges().left(40):
+				typed.emit(pasted)
+			get_viewport().set_input_as_handled()
+			return
 		if event.keycode == KEY_BACKSPACE:
 			letter = "\b"
 		elif event.unicode >= 32 and event.unicode < 127:
@@ -382,6 +392,8 @@ func _long() -> bool:
 
 ## True while the keyboard is spelling a club's name in the Team Builder.
 func naming() -> bool:
+	if page == Page.ONLINE:
+		return index < rows.size() and str(rows[index]).begins_with("CODE|")
 	return page == Page.BUILDER and index < rows.size() and str(rows[index]).begins_with("NAME|")
 
 
@@ -495,6 +507,8 @@ func _draw() -> void:
 		_draw_guide()
 	elif page == Page.LOBBY:
 		_draw_lobby()
+	elif page == Page.NET_LOBBY:
+		_draw_net_lobby()
 	elif page == Page.DRAW:
 		_draw_bracket()
 	elif page == Page.RESULTS:
@@ -538,7 +552,7 @@ func _draw_standard_menu() -> void:
 	for i in rows.size():
 		var pieces: PackedStringArray = str(rows[i]).split("|")
 		var label := pieces[0]
-		var kind := "setting" if pieces.size() > 1 and not _is_quiet_label(label) and not (page in [Page.PLAY, Page.CLUBHOUSE, Page.CAREER] and label in ["CAREER", "TEAM BUILDER", "TROPHY CASE", "CONTINUE"]) else ("quiet" if _is_quiet_label(label) else ("primary" if _is_primary_label(label) else "action"))
+		var kind := "setting" if pieces.size() > 1 and not _is_quiet_label(label) and not (page in [Page.PLAY, Page.CLUBHOUSE, Page.CAREER] and label in ["CAREER", "TEAM BUILDER", "TROPHY CASE", "CONTINUE"]) and not (page == Page.ONLINE and label != "CODE") else ("quiet" if _is_quiet_label(label) else ("primary" if _is_primary_label(label) else "action"))
 		# Visual separation between settings, primary CTA, and quiet/back actions.
 		if prev_kind != "" and ((prev_kind == "setting" and kind in ["primary", "quiet"]) or (prev_kind != "quiet" and kind == "quiet")):
 			cursor_y += 12.0 if compact else 18.0
@@ -562,6 +576,8 @@ func _draw_standard_menu() -> void:
 		guide = "WASD / ↑↓ / Mouse  Choose   •   Enter / Click  Select   •   Esc  Quit"
 	elif page in [Page.SETUP, Page.SKILLS, Page.SETTINGS]:
 		guide = "← → / A D / Click ‹ ›   Change     •     Enter / A   Select     •     Esc / B   Back"
+	elif page == Page.ONLINE and naming():
+		guide = "Type or paste the code     •     Enter   Connect     •     ↑↓   Move     •     Esc   Back"
 	elif page == Page.PAUSE:
 		guide = "↑↓ / Mouse   Choose     •     Enter / A   Select     •     Esc / B   Resume"
 		if roster != null and roster.missing_player() != null:
@@ -584,9 +600,12 @@ func _draw_row(i: int, value: String, x: float, y: float, w: float, h: float, ac
 		(page == Page.CAREER and label in ["CONTINUE", "NEW CAREER"])
 		or (page == Page.PLAY and label == "CAREER")
 		or (page == Page.CLUBHOUSE and label in ["TEAM BUILDER", "TROPHY CASE"])
+		or (page == Page.ONLINE and label != "CODE")
 		or is_armed
 	)
-	var is_setting := pieces.size() > 1 and not is_badge
+	# The join code is typed, not picked.
+	var is_field := page == Page.ONLINE and label == "CODE"
+	var is_setting := pieces.size() > 1 and not is_badge and not is_field
 
 	var fill := CARD
 	var border := BORDER_SOFT
@@ -613,7 +632,12 @@ func _draw_row(i: int, value: String, x: float, y: float, w: float, h: float, ac
 	var right_r := Rect2()
 	var slider_r := Rect2()
 
-	if is_badge:
+	if is_field:
+		var shown := pieces[1] + ("_" if active and Time.get_ticks_msec() % 900 < 520 else "")
+		_card(Rect2(x + w - 430, y + 7, 416, h - 14), Color(INK, 0.3 if active else 0.6), 6)
+		_text(shown if shown != "" else "XXXX-XXXX", x + w - 430, baseline, 30,
+			(INK if active else GOLD) if pieces[1] != "" or active else BORDER, 416)
+	elif is_badge:
 		var badge_color := INK if active else (Color("ff9999") if is_armed else TEAL)
 		_text(pieces[1], x + w - 370, baseline, 24, badge_color, 344)
 	elif is_setting:
@@ -986,6 +1010,76 @@ func _draw_lobby() -> void:
 	_card(_hit_cta, GOLD if ready else Color("214154"), 10, GOLD if ready else BORDER_SOFT, 1)
 	_text("START / ENTER / CLICK     •     GAME SETUP" if ready else "WAITING FOR PLAYERS", 266, 858, 30, INK if ready else BLUE, 1388)
 	_text("B   Leave pad      •      1 / 2   Toggle keyboard players      •      Esc   Back", 230, 952, 24, BLUE, 1460)
+
+
+## The online lobby: what this player can change on the left, the code to
+## hand out and who has turned up on the right.
+func _draw_net_lobby() -> void:
+	_panel_rect = Rect2(120, 60, 1680, 960)
+	_card(_panel_rect, Color(INK, 0.96), 14, BORDER, 1, 22)
+	_box(134, 60, 1652, 6, GOLD)
+	_text(breadcrumb, 180, 118, 22, TEAL)
+	_draw_back_pill(120, 60, 1680)
+	_text(heading, 176, 200, 78, ICE, 0, true)
+	_text(subtitle, 180, 246, 24, BLUE)
+	var y := 282.0
+	var prev := ""
+	for i in rows.size():
+		var label: String = str(rows[i]).split("|")[0]
+		var kind := "setting" if "|" in str(rows[i]) else ("quiet" if _is_quiet_label(label) else ("primary" if _is_primary_label(label) else "action"))
+		if prev == "setting" and kind != "setting":
+			y += 10.0
+		_draw_row(i, str(rows[i]), 176, y, 740, 54, i == index, kind)
+		y += 62.0
+		prev = kind
+	_text("← →   Change     •     Enter / A   Select     •     Esc / B   Leave", 180, 986, 19, BLUE)
+	if net == null or not net.active():
+		return
+	var x := 980.0
+	var w := 760.0
+	var names := [str(net.settings.get("home_name", "HOME")), str(net.settings.get("away_name", "AWAY"))]
+	_card(Rect2(x, 282, w, 196), CARD_QUIET, 10, BORDER_SOFT, 1)
+	if net.hosting():
+		_text("JOIN CODE", x + 28, 322, 21, TEAL)
+		_text("PORT %d" % net.port, x + w - 228, 322, 19, BLUE, 200)
+		_text(net.code if net.code != "" else net.address, x, 410, 84 if net.code != "" else 52, GOLD, w, true)
+		var line := "Asking your router to let friends in…"
+		if net.reach == "open":
+			line = "Friends anywhere can join with this code"
+		elif net.reach == "lan":
+			line = "Works in this house. From outside, forward UDP port %d" % net.port
+		_text(line, x, 454, 21, ICE if net.reach == "open" else BLUE, w)
+	else:
+		_text("CONNECTED", x + 28, 322, 21, TEAL)
+		if net.rtt > 0.0:
+			_text("%d ms" % roundi(net.rtt), x + w - 228, 322, 19, BLUE, 200)
+		_text("%s   vs   %s" % names, x, 400, 50, GOLD, w, true)
+		var rules: int = net.settings.get("rules", 0)
+		var level: int = net.settings.get("level", 1)
+		_text("%s     •     %s     •     %s" % [Pond.title(net.settings.get("pond", 0)), ["POND RULES", "ARCADE"][rules],
+			["ROOKIE", "PRO", "ALL-STAR"][level]], x, 450, 21, BLUE, w)
+	for side in 2:
+		var cx := x + side * 392.0
+		_text(names[side], cx, 540, 34, GOLD, 368, true)
+		var row := 0
+		for entry: Dictionary in net.seats:
+			if int(entry.away) != side or row >= 4:
+				continue
+			var cy := 566.0 + row * 72.0
+			var color: Color = LocalPlayer.COLORS[entry.slot % LocalPlayer.COLORS.size()]
+			_card(Rect2(cx, cy, 368, 62), CARD, 9, color, 2 if entry.slot == net.my_slot else 1)
+			_card(Rect2(cx, cy, 74, 62), color, 9)
+			_text("P%d" % (entry.slot + 1), cx, cy + 42, 29, INK, 74)
+			_text(SkateSkills.ROLES[entry.role], cx + 90, cy + 40, 22, ICE)
+			var tag := "HOST" if entry.slot == 0 else "%d ms" % entry.ping
+			if entry.slot == net.my_slot:
+				tag = "YOU" if entry.slot != 0 else "YOU  •  HOST"
+			_text(tag, cx + 222, cy + 40, 19, color, 134)
+			row += 1
+		for j in range(row, 4):
+			_card(Rect2(cx, 566.0 + j * 72.0, 368, 62), CARD_QUIET, 9, BORDER_SOFT, 1)
+			_text("CPU", cx + 24, 606.0 + j * 72.0, 22, Color("81a1b0"))
+	_text("%d / %d   PLAYERS" % [net.seats.size(), NetSession.SEATS], x, 884, 22, TEAL, w)
 
 
 func _draw_guide() -> void:

@@ -8,6 +8,29 @@ var pro := false
 var solo_role := SkateSkills.Role.TWO_WAY
 var capacity := 4
 var notice := ""
+## Online play: every seat is a person on some machine, and `mine` is which of
+## `players` sits at this one.
+var online := false
+var mine := 0
+
+
+## True when the seats were filled before the game: shared screen or online.
+func seated() -> bool:
+	return local or online
+
+
+## The player at this machine: the first one, except in an online game.
+func me() -> LocalPlayer:
+	if players.is_empty():
+		return null
+	return players[clampi(mine, 0, players.size() - 1)]
+
+
+func in_slot(slot: int) -> LocalPlayer:
+	for player in players:
+		if player.slot == slot:
+			return player
+	return null
 
 
 func find_device(device: int) -> LocalPlayer:
@@ -71,14 +94,14 @@ func side(device: int, away: bool) -> void:
 
 ## True if a person starts the game on this skater.
 func seat_taken(away: bool, index: int) -> bool:
-	if not local:
+	if not seated():
 		return not away and index == 0
 	return index < count_side(away)
 
 
 ## Which player starts the game on this skater, or -1 for the computer.
 func slot_for(away: bool, index: int) -> int:
-	if not local:
+	if not seated():
 		return 0 if not away and index == 0 else -1
 	var seat := 0
 	for player in players:
@@ -90,7 +113,7 @@ func slot_for(away: bool, index: int) -> int:
 
 
 func role_for(away: bool, index: int) -> SkateSkills.Role:
-	if not local and not away and index == 0:
+	if not seated() and not away and index == 0:
 		return solo_role
 	var seat := 0
 	for player in players:
@@ -110,12 +133,14 @@ func cycle_role(device: int, step: int) -> void:
 
 
 func start_game() -> void:
-	if not local:
+	if not seated():
 		var solo := LocalPlayer.new()
 		solo.role = solo_role
 		players.append(solo)
 	for player in players:
-		player.pro = pro
+		# Somebody on another machine keeps the layout they play with there.
+		if player.device != LocalPlayer.REMOTE:
+			player.pro = pro
 		player.bind_input()
 
 
@@ -130,6 +155,8 @@ func clear() -> void:
 		player.unbind_input()
 	players.clear()
 	local = false
+	online = false
+	mine = 0
 	notice = ""
 
 

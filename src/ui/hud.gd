@@ -135,7 +135,16 @@ func set_speed(mps: float) -> void:
 
 
 func set_last_shot(mps: float, skills: SkateSkills) -> void:
-	_shot.text = "%s   %d MPH   •   %s\n%d%% BALANCE" % [skills.shot, roundi(mps * MPH_PER_MPS), skills.aim_result, roundi(skills.accuracy * 100)]
+	_shot.text = shot_text(mps, skills)
+
+
+## Online: the line about a shot, as the host worded it.
+func set_shot_text(text: String) -> void:
+	_shot.text = text
+
+
+func shot_text(mps: float, skills: SkateSkills) -> String:
+	return "%s   %d MPH   •   %s\n%d%% BALANCE" % [skills.shot, roundi(mps * MPH_PER_MPS), skills.aim_result, roundi(skills.accuracy * 100)]
 
 
 func local_shot(player: LocalPlayer, speed: float) -> void:

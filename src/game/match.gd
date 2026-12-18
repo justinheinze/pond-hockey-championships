@@ -1,3 +1,4 @@
+class_name PondMatch
 extends Node3D
 ## Runs the session: the start menu, a 4-on-4 game, and Free Skate practice.
 ##
@@ -17,7 +18,7 @@ const SKATER_SCENE := preload("res://scenes/skater.tscn")
 const FEET_PER_METRE := 3.28084
 const MENU := ["PLAY", "PRACTICE", "CLUBHOUSE", "SETTINGS", "QUIT"]
 const TITLE_NOTES := [
-	"4-on-4 game, Nokomis Cup, Career or Local Play",
+	"4-on-4 game, Nokomis Cup, Career, Local or Online Play",
 	"Free Skate, Skills drills and Field Guide",
 	"Locker Room, Team Builder and Trophy Case",
 	"Choose pond, sound mix and gamepad controls",
@@ -93,6 +94,11 @@ var _replay := GoalReplay.new()
 var _goal_at := Vector3.ZERO
 var _is_demo := false
 var _default_skill := 0.6
+## Online play: the connection, and where the Online Play pages are.
+var net := NetSession.new()
+var _online_view := "hub"   ## "hub", "join" or "wait"
+var _online_note := ""
+var _join_text := ""
 var _exiting := false
 @onready var menu: Clubhouse = $HUD.menu
 
@@ -119,7 +125,7 @@ var away: Team
 var roster := LocalRoster.new()
 # The primary skater remains the subject for practice and demo tools.
 var human: Skater:
-	get: return null if roster.players.is_empty() else roster.players[0].skater
+	get: return null if roster.players.is_empty() else roster.me().skater
 var clock := 0.0
 var overtime := false
 
@@ -171,9 +177,34 @@ func _ready() -> void:
 	puck.lost_in_snow.connect(_on_puck_lost)
 	puck.shot.connect(_on_shot)
 	puck.gained.connect(_on_puck_gained)
+	net.game = self
+	add_child(net)
+	menu.net = net
+	net.lobby_changed.connect(_on_net_lobby_changed)
+	net.failed.connect(_on_net_failed)
+	net.started.connect(_net_started)
+	net.ended.connect(_net_ended)
+	net.back_to_lobby.connect(_net_show_lobby)
+	net.player_left.connect(_on_net_player_left)
+	sound.relay = func(key: String, gain: float, pitch: float, at: Vector3) -> void:
+		net.event(NetSession.Fx.SOUND, [key, gain, pitch, at])
 
 	var args := OS.get_cmdline_user_args()
 	camera.closeup = "--closeup" in args
+	var go_online := ""
+	for arg in args:
+		if arg == "--host" or arg.begins_with("--join="):
+			go_online = arg
+		elif arg.begins_with("--net-lag="):
+			net.lag_ms = clampi(int(arg.trim_prefix("--net-lag=")), 0, 1000)
+		elif arg.begins_with("--net-jitter="):
+			net.jitter_ms = clampi(int(arg.trim_prefix("--net-jitter=")), 0, 500)
+		elif arg.begins_with("--net-loss="):
+			net.loss = clampf(float(arg.trim_prefix("--net-loss=")), 0.0, 0.5)
+		elif arg == "--no-predict":
+			net.predict = false
+		elif arg == "--no-upnp":
+			net.upnp_allowed = false
 	for arg in args:
 		if arg.begins_with("--sim="):
 			_sim_left = float(arg.trim_prefix("--sim="))
@@ -202,6 +233,7 @@ func _ready() -> void:
 	if "--script" in OS.get_cmdline_args() or "--demo" in args or _sim_left > 0.0:
 		locker.path = ""
 		opening_seconds = 0.0
+		net.upnp_allowed = false
 	var pond_given := false
 	for arg in args:
 		pond_given = pond_given or arg.begins_with("--pond=")
@@ -234,6 +266,12 @@ func _ready() -> void:
 		_start(Mode.GAME)
 	else:
 		_start(Mode.ATTRACT)
+		# Straight to a lobby, for trying online play on one desk.
+		if go_online == "--host":
+			_net_host()
+		elif go_online != "":
+			_join_text = go_online.trim_prefix("--join=")
+			_net_connect()
 
 
 # -------------------------------------------------------------- starting a session --
@@ -249,6 +287,8 @@ func _start(new_mode: Mode, with_player: bool = true) -> void:
 	_show_pond(where_to)
 	_all_computer = not with_player or mode == Mode.ATTRACT
 	sound.on_ice = mode not in [Mode.ATTRACT, Mode.LOCKER] and _sim_left < 0
+	# Back from drawing somebody else's game: this machine runs its own again.
+	puck.set_physics_process(true)
 	_clear()
 	menu.close()
 	_stats = {"shots": 0, "passes": 0, "catches": 0, "steals": 0, "lost": 0}
@@ -331,7 +371,7 @@ func _start(new_mode: Mode, with_player: bool = true) -> void:
 			billing = "%s    •    %s" % [where.town.to_upper(), Championship.ROUNDS[_cup.stage]]
 		elif _career != null:
 			billing = "%s    •    %s    •    %s" % [where.town.to_upper(), Career.LEAGUES[_career.league], _career.stage_title()]
-		hud.show_banner(where.name, billing, opening_seconds - 0.7, Hud.ICE)
+		_banner(where.name, billing, opening_seconds - 0.7, Hud.ICE)
 	elif mode == Mode.FREE_SKATE and not _is_demo:
 		hud.show_toast("%s    •    %s" % [scenery.pond.name, scenery.pond.town.to_upper()])
 	_open_wide = false
@@ -371,6 +411,10 @@ func _add_arcade() -> void:
 	arcade.cannon_fired.connect(func(by: Skater) -> void: sound.hit("cannon", 0.54, 1.0, by.global_position if is_instance_valid(by) else Vector3.INF))
 	arcade.popped.connect(func() -> void: sound.hit("boom", 0.16, 2.0))
 	arcade.thump.connect(camera.shake)
+	if net.hosting():
+		arcade.thump.connect(func(amount: float) -> void: net.event(NetSession.Fx.SHAKE, [amount]))
+		arcade.relay = func(kind: String, args: Array) -> void:
+			net.event({"burst": NetSession.Fx.BURST, "ring": NetSession.Fx.RING, "flash": NetSession.Fx.FLASH}[kind], args)
 
 
 func _clear() -> void:
@@ -389,7 +433,7 @@ func _clear() -> void:
 		brain.queue_free()
 	_brains.clear()
 	puck.release()
-	if roster.local:
+	if roster.seated():
 		roster.release_skaters()
 	else:
 		roster.clear()
@@ -411,7 +455,9 @@ func _spawn(team: Team, count: int) -> void:
 	for i in count:
 		var slot := _locker_slot if mode == Mode.LOCKER else roster.slot_for(team == away, i)
 		if slot >= 0 and not _all_computer:
-			people[i] = locker.look(slot).copy()
+			# Online, everybody brings the look from their own locker room.
+			var guest := roster.in_slot(slot) if roster.online else null
+			people[i] = (guest.look if guest != null and guest.look != null else locker.look(slot)).copy()
 			spare.erase(people[i].number)
 	for i in count:
 		var skater := SKATER_SCENE.instantiate() as Skater
@@ -436,7 +482,7 @@ func _spawn(team: Team, count: int) -> void:
 			skater.stick_side = -1.0 if i % 3 == 1 else 1.0
 			skater.look = SkaterLook.random(team.club_index * 16 + i)
 			skater.look.shoots = int(skater.stick_side < 0.0)
-			skater.number = spare.pop_front()
+			skater.number = spare.pop_front() if not spare.is_empty() else 30 + i
 		_skater_root.add_child(skater)
 		team.skaters.append(skater)
 		skater.pass_made.connect(_on_pass.bind(skater))
@@ -447,8 +493,14 @@ func _spawn(team: Team, count: int) -> void:
 		skater.shot_blocked.connect(func(speed: float) -> void: sound.shot_block(speed, skater.global_position))
 		skater.caught_puck.connect(func(speed: float, was_pass: bool) -> void: sound.catch_puck(speed, was_pass, skater.global_position))
 		skater.puck_bobbled.connect(func(speed: float) -> void: sound.stick_clack(clampf(0.28 + speed * 0.01, 0.28, 0.48), skater.global_position))
-		skater.stride_pushed.connect(func(power: float) -> void: sound.stride(power, skater == sound.observer or skater.is_human, skater.global_position))
+		skater.stride_pushed.connect(_on_stride.bind(skater))
 		(skater.get_node("Controller") as PlayerController).switch_requested.connect(_switch_skater.bind(skater))
+
+
+func _on_stride(power: float, skater: Skater) -> void:
+	# Online, the loud skates are this machine's player's, not everybody's.
+	var close := skater == sound.observer or (skater.is_human and not roster.online)
+	sound.stride(power, close, skater.global_position)
 
 
 func _add_brain(team: Team, foes: Team) -> void:
@@ -467,6 +519,15 @@ func _add_brain(team: Team, foes: Team) -> void:
 # ------------------------------------------------------------------- the game loop --
 
 func _physics_process(dt: float) -> void:
+	# A machine that is drawing the host's game runs none of its own.
+	if net.watching():
+		return
+	_game_tick(dt)
+	if net.hosting() and net.in_game:
+		net.host_after_tick()
+
+
+func _game_tick(dt: float) -> void:
 	if training != null:
 		training.advance(dt)
 		return
@@ -482,7 +543,7 @@ func _physics_process(dt: float) -> void:
 				_new_puck_in -= dt
 				if _new_puck_in < 0.0:
 					puck.place(_new_puck_at)
-					_replay.recording = mode == Mode.GAME and human != null
+					_record(true)
 					if _new_puck_for != null:
 						puck.reserve_for(_new_puck_for, 2.5)
 				return
@@ -534,7 +595,7 @@ func _process(dt: float) -> void:
 
 ## Line both teams up around centre ice with the puck dead on the dot.
 func _face_off() -> void:
-	_replay.reset()
+	_record(false)
 	_shot_speed = 0.0
 	phase = Phase.DROP
 	_phase_time = 1.3
@@ -558,7 +619,7 @@ func _face_off() -> void:
 
 func _drop_puck() -> void:
 	phase = Phase.PLAY
-	_replay.recording = mode == Mode.GAME and human != null
+	_record(true)
 	puck.place(Vector3.ZERO)
 	# A dropped puck never lands dead: it skips off a little way, so neither
 	# centre is handed the draw.
@@ -574,7 +635,7 @@ func _time_up() -> void:
 	if home.score == away.score:
 		overtime = true
 		if mode != Mode.ATTRACT:
-			hud.show_banner("OVERTIME", "Next goal wins", 1.6, Hud.ICE)
+			_banner("OVERTIME", "Next goal wins", 1.6, Hud.ICE)
 	else:
 		_finish()
 
@@ -602,6 +663,9 @@ func _finish() -> void:
 		clock = match_seconds
 		return
 	var label := "OVERTIME" if overtime else "FINAL SCORE"
+	if roster.online:
+		_net_results(winner.name + " WIN", label)
+		return
 	var had := Trophies.won(locker.records)
 	if _cup != null:
 		label = Championship.ROUNDS[_cup.stage] + "    /    " + label
@@ -632,7 +696,7 @@ func _finish() -> void:
 ## True for games that go towards the trophies: a person or a team of people
 ## against the computer.
 func _counts() -> bool:
-	return mode == Mode.GAME and not _all_computer and _sim_left < 0.0 \
+	return mode == Mode.GAME and not _all_computer and _sim_left < 0.0 and not roster.online \
 		and roster.count_side(false) > 0 and roster.count_side(true) == 0
 
 
@@ -684,7 +748,14 @@ func _on_shot(speed: float) -> void:
 	if training != null:
 		training.shot(puck.last_touch)
 	if puck.last_touch.is_human and not _is_demo:
-		if roster.local:
+		if roster.online:
+			# The readout belongs on the shooter's own screen.
+			var who := puck.last_touch.player
+			if who == roster.me():
+				hud.set_last_shot(speed, puck.last_touch.skills)
+			else:
+				net.event(NetSession.Fx.SHOT, [who.slot, hud.shot_text(speed, puck.last_touch.skills)])
+		elif roster.local:
 			hud.local_shot(puck.last_touch.player, speed)
 		else:
 			hud.set_last_shot(speed, puck.last_touch.skills)
@@ -731,8 +802,9 @@ func _on_goal(goal: Goal) -> void:
 		elif cannon:
 			shout = "CANNON GOAL!"
 	if mode != Mode.ATTRACT:
-		hud.show_banner(shout, detail, 1.55, scorers.color if mode != Mode.FREE_SKATE else Hud.GOLD)
+		_banner(shout, detail, 1.55, scorers.color if mode != Mode.FREE_SKATE else Hud.GOLD)
 	_goal_at = goal.global_position
+	net.event(NetSession.Fx.GOAL, [_goal_at])
 	if _replay.recording:
 		_replay.capture()
 		_replay.recording = false
@@ -778,7 +850,7 @@ func _on_puck_lost() -> void:
 		return
 	if phase != Phase.PLAY:
 		return
-	_replay.reset()
+	_record(false)
 	sound.hit("bank", 0.62, 0.86, puck.global_position)
 	_stats["lost"] += 1
 	var half := rink.half_extents()
@@ -796,9 +868,9 @@ func _on_puck_lost() -> void:
 	var culprit := puck.last_touch
 	if culprit != null and culprit.team != null:
 		_new_puck_for = away if culprit.team == home else home
-		hud.show_toast("IN THE SNOW    %s PUCK" % _new_puck_for.name)
+		_toast("IN THE SNOW    %s PUCK" % _new_puck_for.name)
 	else:
-		hud.show_toast("IN THE SNOW")
+		_toast("IN THE SNOW")
 
 
 func _on_puck_gained(carrier: Skater) -> void:
@@ -852,7 +924,14 @@ func _on_big_hit(_victim: Skater, by: Skater) -> void:
 
 
 func _on_heat_full(team: Team) -> void:
-	sound.hit("power", 0.2, 1.5)
+	# A machine drawing the host's game is sent the sound; the words are for
+	# whoever is on that team at this one.
+	if not net.watching():
+		sound.hit("power", 0.2, 1.5)
+	if roster.online:
+		if human != null and human.team == team:
+			hud.show_toast("%s READY    LT + RT  /  X" % Arcade.NAMES[human.skills.role])
+		return
 	if _people_on(team) > 0:
 		hud.show_toast("%s READY    LT + RT  /  X" % ("SPECIAL" if roster.local else Arcade.NAMES[human.skills.role]))
 
@@ -862,7 +941,7 @@ func _on_special(skater: Skater, title: String) -> void:
 	sound.hit("power", 0.42)
 	if skater.skills.role == SkateSkills.Role.TWO_WAY:
 		sound.hit("ice", 0.5, 1.7)
-	hud.show_toast("%s    •    %s" % [skater.team.name, title])
+	_toast("%s    •    %s" % [skater.team.name, title])
 
 
 func _people_on(team: Team) -> int:
@@ -941,11 +1020,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("quit") or event.is_action_pressed("pause_game") or Clubhouse.button(event, JOY_BUTTON_START):
 		_pause()
+	elif net.watching():
+		# The host decides; anybody may ask.
+		if (camera.establishing() or phase == Phase.REPLAY) and Clubhouse.accept(event):
+			net.ask_skip()
 	elif phase == Phase.DROP and camera.establishing() and Clubhouse.accept(event):
-		# Skip the opening shot and get to the face-off.
-		camera.hurry(0.5)
-		_phase_time = minf(_phase_time, 1.0)
-		hud.hide_banner()
+		net_skip()
 	elif phase == Phase.REPLAY and Clubhouse.accept(event):
 		_after_goal()
 	elif training != null and event.is_action_pressed(&"reset_puck"):
@@ -961,6 +1041,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _title() -> void:
 	sound.preview_music = false
+	if net.active():
+		net.leave()
+	net.listen(false)
 	_cup = null
 	_career = null
 	_builder = false
@@ -985,7 +1068,7 @@ func _play_menu(row := _play_index) -> void:
 	var career_row := "CAREER"
 	if locker.career != null:
 		career_row = "CAREER|S%d • %s" % [locker.career.season, locker.career.stage_title()]
-	var options := ["4-ON-4 GAME", "NOKOMIS CUP", career_row, "LOCAL PLAY", "BACK"]
+	var options := ["4-ON-4 GAME", "NOKOMIS CUP", career_row, "LOCAL PLAY", "ONLINE PLAY", "BACK"]
 	_play_index = clampi(row, 0, options.size() - 1)
 	menu.show_page(Clubhouse.Page.PLAY, "PLAY", options, _play_index,
 		"Pick a mode on " + scenery.pond.name, "MAIN    /    PLAY")
@@ -1160,6 +1243,9 @@ func _adjust(row: int, step: int) -> void:
 	if menu.page == Clubhouse.Page.BUILDER:
 		_build(row, step)
 		return
+	if menu.page == Clubhouse.Page.NET_LOBBY:
+		_net_adjust(label, step)
+		return
 	if menu.page == Clubhouse.Page.SKILLS:
 		match label:
 			"DRILL": station = posmod(station + step, SkillsRink.NAMES.size()) as SkillsRink.Drill
@@ -1231,12 +1317,17 @@ func _connection_changed(device: int, connected: bool) -> void:
 
 
 func _pause() -> void:
+	if net.watching():
+		# Only the host can stop the game. This is a menu over the top of it.
+		_show_pause()
+		return
 	for player in roster.players:
 		if player.skater != null:
 			player.skater.cancel_charge()
 			player.skater.skills.reset_input()
 			(player.skater.get_node("Controller") as PlayerController).reset_buttons()
 	get_tree().paused = true
+	net.host_paused()
 	_show_pause()
 
 
@@ -1257,6 +1348,14 @@ func _show_pause() -> void:
 	var line := "Free Skate" if mode == Mode.FREE_SKATE else "%s  %d    /    %d  %s" % [home.name, home.score, away.score, away.name]
 	if training != null:
 		line = SkillsRink.NAMES[station]
+	if net.watching():
+		menu.show_page(Clubhouse.Page.PAUSE, "GAME MENU", ["RESUME", "LEAVE GAME"], 0,
+			"The game carries on while this is open", scenery.pond.name + "    /    ONLINE")
+		return
+	if net.hosting():
+		menu.show_page(Clubhouse.Page.PAUSE, "PAUSED", ["RESUME", "FIELD GUIDE", "SETTINGS", "BACK TO LOBBY"],
+			0, line + "    •    Paused for everybody", scenery.pond.name + "    /    PAUSED")
+		return
 	menu.show_page(Clubhouse.Page.PAUSE, "PAUSED",
 		["RESUME", "CHANGE DRILL" if training != null else "RESTART GAME", "FIELD GUIDE", "SETTINGS", "MAIN MENU"],
 		0, line, scenery.pond.name + "    /    PAUSED")
@@ -1542,6 +1641,15 @@ func _dress_club() -> void:
 
 
 func _on_typed(letter: String) -> void:
+	if menu.page == Clubhouse.Page.ONLINE:
+		if letter == "\b":
+			_join_text = _join_text.left(maxi(0, _join_text.length() - 1))
+		elif _join_text.length() < 40 and letter.to_upper() in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.:":
+			_join_text += letter.to_upper()
+		_online_note = ""
+		sound.tick()
+		_join_menu(0)
+		return
 	if not _builder or _build_slot >= locker.clubs.size():
 		return
 	var made := _build_club()
@@ -1634,8 +1742,22 @@ func _choose(row: int) -> void:
 					_career_menu()
 				"LOCAL PLAY":
 					_lobby()
+				"ONLINE PLAY":
+					_online_note = ""
+					_online_menu(0)
 				_:
 					_title()
+		Clubhouse.Page.ONLINE:
+			_online_choose(row, label)
+		Clubhouse.Page.NET_LOBBY:
+			match label:
+				"DROP THE PUCK": _net_drop(true)
+				"COPY CODE":
+					DisplayServer.clipboard_set(net.code)
+					_online_note = "Code copied. Paste it to your friends"
+					_net_lobby(row)
+				"LEAVE": _net_leave()
+				_: _adjust(row, 1)
 		Clubhouse.Page.PRACTICE:
 			_practice_index = row
 			match label:
@@ -1783,7 +1905,11 @@ func _choose(row: int) -> void:
 				_settings_menu(0)
 				return
 			_resume()
-			if roster.missing_player() != null:
+			if label == "LEAVE GAME":
+				_net_leave()
+			elif label == "BACK TO LOBBY":
+				_net_to_lobby()
+			elif roster.missing_player() != null:
 				_title()
 			elif label in ["RESTART GAME", "CHANGE DRILL"]:
 				if training != null:
@@ -1794,7 +1920,14 @@ func _choose(row: int) -> void:
 			elif label == "MAIN MENU":
 				_title()
 		Clubhouse.Page.RESULTS:
-			if _cup != null:
+			if net.active():
+				if label == "REMATCH":
+					_net_drop(false)
+				elif label == "BACK TO LOBBY":
+					_net_to_lobby()
+				else:
+					_net_leave()
+			elif _cup != null:
 				_bracket()
 			elif _career != null:
 				_standings()
@@ -1830,6 +1963,18 @@ func _back() -> void:
 		Clubhouse.Page.LOBBY:
 			roster.local = false
 			_play_menu(3)
+		Clubhouse.Page.ONLINE:
+			if _online_view == "hub":
+				net.listen(false)
+				_play_menu(4)
+			elif _online_view == "join":
+				_online_note = ""
+				_online_menu(1)
+			else:
+				net.leave()
+				_join_menu(0)
+		Clubhouse.Page.NET_LOBBY:
+			_net_leave()
 		Clubhouse.Page.SETUP:
 			if roster.local:
 				_lobby()
@@ -1843,7 +1988,11 @@ func _back() -> void:
 		Clubhouse.Page.TITLE:
 			_quit_game()
 		Clubhouse.Page.RESULTS:
-			if _cup != null:
+			if net.hosting():
+				_net_to_lobby()
+			elif net.active():
+				pass   # LEAVE GAME is there to be chosen
+			elif _cup != null:
 				_bracket()
 			elif _career != null:
 				_standings()
@@ -1879,7 +2028,8 @@ func _refresh_hud() -> void:
 	_show_score()
 	match mode:
 		Mode.ATTRACT:
-			if not menu.visible:
+			# An online lobby puts its own page up over the game behind it.
+			if not menu.visible and not net.active():
 				_title()
 			hud.set_help("")
 			hud.show_readout(false)
@@ -1992,7 +2142,17 @@ func _refresh_tip() -> void:
 			"NOKOMIS CUP": menu.scout = "NOKOMIS CUP|Three-round playoff: two road lakes and the final at Lake Nokomis"
 			"CAREER": menu.scout = "CAREER|Park, City and State leagues with promotion, playoffs and trophies"
 			"LOCAL PLAY": menu.scout = "LOCAL PLAY|2 to 4 players on one screen with gamepads, WASD or arrow keys"
+			"ONLINE PLAY": menu.scout = "ONLINE PLAY|2 to 4 players, each on their own computer. One hosts, the rest join"
 			_: menu.scout = ""
+		menu.queue_redraw()
+		return
+	if menu.page == Clubhouse.Page.ONLINE:
+		match label:
+			"HOST A GAME": menu.scout = "HOST A GAME|Your computer runs the game. Friends join with the code it gives you"
+			"JOIN WITH A CODE": menu.scout = "JOIN WITH A CODE|Type the code your host reads out, or their address"
+			"CODE": menu.scout = "8 LETTERS AND NUMBERS|Or an address like 192.168.1.20   •   Paste works too"
+			"CONNECT": menu.scout = "CONNECT|Join the game at that code"
+			_: menu.scout = "ON THIS NETWORK|A game somebody in the same house is hosting" if "|" in str(menu.rows[menu.index]) else ""
 		menu.queue_redraw()
 		return
 	if menu.page == Clubhouse.Page.PRACTICE:
@@ -2072,7 +2232,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
 		_quit_game()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
-		if not get_tree().paused and not menu.visible and not _is_demo and _sim_left <= 0.0 \
+		if not get_tree().paused and not menu.visible and not _is_demo and _sim_left <= 0.0 and not net.active() \
 				and mode in [Mode.GAME, Mode.FREE_SKATE, Mode.TRAINING] \
 				and phase in [Phase.PLAY, Phase.DROP, Phase.GOAL, Phase.REPLAY]:
 			_pause()
@@ -2082,6 +2242,7 @@ func _quit_game() -> void:
 	if _exiting:
 		return
 	_exiting = true
+	net.leave()
 	sound.shutdown()
 	get_tree().paused = true
 	# Let the mixer retire any active streams before releasing their samples.
@@ -2092,3 +2253,552 @@ func _quit_game() -> void:
 
 func _exit_tree() -> void:
 	roster.clear()
+
+
+# -------------------------------------------------------------------- online play --
+# One machine hosts and plays the game exactly as it plays a local one, with
+# the other players' controls arriving over the wire. Everybody else's machine
+# builds the same skaters and draws what the host sends (see NetSession).
+
+## A banner everybody in an online game sees.
+func _banner(text: String, sub: String, seconds: float, color: Color) -> void:
+	hud.show_banner(text, sub, seconds, color)
+	net.event(NetSession.Fx.BANNER, [text, sub, seconds, color])
+
+
+func _toast(text: String) -> void:
+	hud.show_toast(text)
+	net.event(NetSession.Fx.TOAST, [text])
+
+
+## Start keeping the replay's few seconds, or throw them away.
+func _record(on: bool) -> void:
+	if on:
+		_replay.recording = mode == Mode.GAME and human != null
+	else:
+		_replay.reset()
+	net.event(NetSession.Fx.REC, [on])
+
+
+## What this machine's player brings to an online game.
+func _net_me() -> Dictionary:
+	return {"role": int(roster.solo_role), "look": locker.look(0).to_dict(), "pro": roster.pro}
+
+
+func _online_menu(row := 0) -> void:
+	get_tree().paused = false
+	if net.active():
+		net.leave()
+	roster.clear()
+	if mode != Mode.ATTRACT:
+		_start(Mode.ATTRACT)
+	if scenery.pond.id != _pond:
+		_show_pond(_pond)
+	net.listen(true)
+	_online_view = "hub"
+	var options := ["HOST A GAME", "JOIN WITH A CODE"]
+	for i in mini(3, net.lan_games.size()):
+		var found: Dictionary = net.lan_games[i]
+		options.append("JOIN %s|%d / %d  •  %s" % [found.title if found.title != "" else "A GAME", found.players,
+			NetSession.SEATS, "PLAYING" if found.playing else "ON THIS NETWORK"])
+	options.append("BACK")
+	menu.show_page(Clubhouse.Page.ONLINE, "ONLINE PLAY", options, clampi(row, 0, options.size() - 1),
+		_online_note if _online_note != "" else "Up to four players, each on their own computer", "PLAY    /    ONLINE PLAY")
+	_refresh_tip()
+
+
+func _join_menu(row := 0) -> void:
+	_online_view = "join"
+	menu.show_page(Clubhouse.Page.ONLINE, "JOIN A GAME", ["CODE|" + _join_text, "CONNECT", "BACK"], row,
+		_online_note if _online_note != "" else "Ask your host for the code on their lobby screen", "ONLINE PLAY    /    JOIN")
+	_refresh_tip()
+
+
+func _online_choose(row: int, label: String) -> void:
+	if _online_view == "hub":
+		if label == "HOST A GAME":
+			_net_host()
+		elif label == "JOIN WITH A CODE":
+			_online_note = ""
+			_join_menu(0)
+		elif label == "BACK":
+			_back()
+		elif row - 2 >= 0 and row - 2 < net.lan_games.size():
+			var found: Dictionary = net.lan_games[row - 2]
+			_join_text = "%s:%d" % [found.address, found.port]
+			_net_connect()
+	elif _online_view == "join" and label != "BACK":
+		_net_connect()
+	else:
+		_back()
+
+
+func _net_connect() -> void:
+	var where := JoinCode.decode(_join_text, NetSession.PORT)
+	if where.is_empty():
+		_online_note = "That isn't a code or an address. Codes look like 7KQ2-M9XA"
+		_join_menu(0)
+		return
+	net.listen(false)
+	if net.join(where.address, where.port, _net_me()) != OK:
+		_online_note = "Couldn't open a connection from this computer"
+		_join_menu(0)
+		return
+	_online_view = "wait"
+	menu.show_page(Clubhouse.Page.ONLINE, "CONNECTING", ["CANCEL"], 0,
+		"Looking for the game at " + _join_text.to_upper(), "ONLINE PLAY    /    JOIN")
+
+
+func _net_host() -> void:
+	net.listen(false)
+	if net.host(_net_me()) != OK:
+		_online_note = "Couldn't open a port for the game on this computer"
+		_online_menu(0)
+		return
+	_online_note = ""
+	_mend_picks()
+	_net_share_settings()
+	_net_lobby(0)
+
+
+## Host: tell everybody what has been picked.
+func _net_share_settings() -> void:
+	net.settings = {"home": _club, "away": _rival, "home_name": Team.title(_club), "away_name": Team.title(_rival),
+		"pond": _pond, "rules": _rules, "level": _difficulty}
+	net.share_lobby()
+
+
+func _net_lobby(row := 0) -> void:
+	var mine := net.seat(net.my_slot)
+	if mine.is_empty():
+		return
+	var names := [str(net.settings.get("home_name", "HOME")), str(net.settings.get("away_name", "AWAY"))]
+	var options := ["SIDE|" + names[int(mine.away)], "ROLE|" + SkateSkills.ROLES[mine.role]]
+	if net.hosting():
+		options.append_array(["HOME|" + Team.title(_club), "AWAY|" + Team.title(_rival), "POND|" + scenery.pond.name,
+			"DIFFICULTY|" + LEVELS[_difficulty], "RULES|" + RULES[_rules], "DROP THE PUCK"])
+		if net.code != "":
+			options.append("COPY CODE")
+	options.append("LEAVE")
+	var line := _online_note
+	if line == "":
+		line = "Friends join with the code on the right" if net.hosting() else "Waiting for the host to drop the puck"
+	menu.show_page(Clubhouse.Page.NET_LOBBY, "ONLINE LOBBY", options, clampi(row, 0, options.size() - 1), line,
+		"PLAY    /    ONLINE PLAY")
+	if not net.hosting():
+		# Wait on the pond the game will be played on.
+		var where: int = net.settings.get("pond", _pond)
+		if scenery.pond.id != where:
+			_show_pond(where)
+
+
+func _net_adjust(label: String, step: int) -> void:
+	var mine := net.seat(net.my_slot)
+	if mine.is_empty():
+		return
+	_online_note = ""
+	match label:
+		"SIDE":
+			net.set_seat(not mine.away, mine.role)
+		"ROLE":
+			roster.solo_role = posmod(mine.role + step, SkateSkills.ROLES.size()) as SkateSkills.Role
+			net.set_seat(mine.away, roster.solo_role)
+		_:
+			if not net.hosting():
+				return
+			match label:
+				"HOME":
+					_club = posmod(_club + step, Team.total())
+					if _club == _rival:
+						_rival = posmod(_rival + step, Team.total())
+				"AWAY":
+					_rival = posmod(_rival + step, Team.total())
+					if _rival == _club:
+						_rival = posmod(_rival + step, Team.total())
+				"POND":
+					_pond = posmod(_pond + step, Pond.COUNT)
+					locker.pond = _pond
+					locker.save()
+					_show_pond(_pond)
+				"DIFFICULTY":
+					_difficulty = posmod(_difficulty + step, LEVELS.size())
+				"RULES":
+					_rules = posmod(_rules + step, RULES.size())
+					locker.rules = _rules
+					locker.save()
+				_:
+					return
+			_net_share_settings()
+
+
+func _on_net_lobby_changed() -> void:
+	if not net.active():
+		# A game on this network came or went.
+		if menu.page == Clubhouse.Page.ONLINE and _online_view == "hub":
+			_online_menu(menu.index)
+		return
+	if menu.page == Clubhouse.Page.NET_LOBBY:
+		_net_lobby(menu.index)
+	elif menu.page == Clubhouse.Page.ONLINE and _online_view == "wait" and net.my_slot >= 0:
+		_online_note = ""
+		_net_lobby(0)
+
+
+func _on_net_failed(reason: String) -> void:
+	get_tree().paused = false
+	_online_note = reason
+	if menu.page == Clubhouse.Page.ONLINE and _online_view == "wait":
+		_join_menu(0)
+	else:
+		_online_menu(0)
+
+
+func _net_leave(note := "") -> void:
+	_online_note = note
+	_online_menu(0)
+
+
+func _on_net_player_left(slot: int) -> void:
+	var player := roster.in_slot(slot) if roster.online else null
+	if player == null:
+		return
+	var mine := roster.me()
+	player.control(null)
+	roster.players.erase(player)
+	roster.mine = maxi(0, roster.players.find(mine))
+	_sync_focus()
+	if net.hosting() and mode == Mode.GAME and phase != Phase.FINAL:
+		_toast("%s LEFT    •    The computer takes over" % player.badge())
+
+
+func _net_rumble(slot: int, weak: float, strong: float, duration: float) -> void:
+	net.event(NetSession.Fx.RUMBLE, [slot, weak, strong, duration])
+
+
+## Host: drop the puck with whoever is in the lobby.
+func _net_drop(first: bool) -> void:
+	if not net.hosting():
+		return
+	get_tree().paused = false
+	roster.clear()
+	roster.online = true
+	var list := net.seats.duplicate()
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.slot < b.slot)
+	for entry: Dictionary in list:
+		var mine: bool = entry.slot == net.my_slot
+		var player := LocalPlayer.new(entry.slot, LocalPlayer.SOLO if mine else LocalPlayer.REMOTE, entry.away)
+		player.role = entry.role as SkateSkills.Role
+		player.look = SkaterLook.from_dict(entry.look)
+		player.online = true
+		if mine:
+			roster.mine = roster.players.size()
+		else:
+			player.pro = entry.pro
+			player.pad = net.pad_for(entry.slot)
+			player.rumble_far = _net_rumble
+		roster.players.append(player)
+	ai_skill = [0.18, _default_skill, 0.94][_difficulty]
+	_cup = null
+	_career = null
+	_open_wide = first
+	net.prepare()
+	_start(Mode.GAME)
+	net.begin(_net_def())
+
+
+## Host: everything another machine needs to put the same game on its ice.
+func _net_def() -> Dictionary:
+	var teams := []
+	for team: Team in [home, away]:
+		var list := []
+		for s in team.skaters:
+			list.append({"role": int(s.skills.role), "number": s.number, "side": s.stick_side,
+				"toque": s.toque_color, "look": s.look.to_dict()})
+		teams.append({"name": team.name, "color": team.color, "jersey": team.jersey, "trim": team.trim,
+			"sock": team.sock, "kit": team.kit, "club": team.club_index, "skaters": list})
+	var seats := []
+	for player in roster.players:
+		seats.append({"slot": player.slot, "away": player.away})
+	return {"pond": int(scenery.pond.id), "rules": _game_rules(), "teams": teams, "seats": seats,
+		"open": opening_seconds if camera.establishing() else 0.0}
+
+
+## Not the host: the host dropped the puck. Put its game on this ice.
+func _net_started(def: Dictionary) -> void:
+	var teams: Variant = def.get("teams")
+	var seats: Variant = def.get("seats")
+	if not (teams is Array) or teams.size() != 2 or not (seats is Array):
+		_net_leave("The host sent a game this version can't read")
+		return
+	get_tree().paused = false
+	mode = Mode.GAME
+	_cup = null
+	_career = null
+	_builder = false
+	_show_pond(posmod(NetState.num(def.get("pond"), 0), Pond.COUNT))
+	_all_computer = false
+	sound.on_ice = true
+	roster.clear()
+	_clear()
+	menu.close()
+	_shot_speed = 0.0
+	roster.online = true
+	for item: Variant in seats:
+		if not (item is Dictionary) or roster.players.size() >= NetSession.SEATS:
+			continue
+		var slot := clampi(NetState.num(item.get("slot"), 0), 0, NetSession.SEATS - 1)
+		if roster.in_slot(slot) != null:
+			continue
+		var mine := slot == net.my_slot
+		var player := LocalPlayer.new(slot, LocalPlayer.SOLO if mine else LocalPlayer.REMOTE, item.get("away") == true)
+		player.online = true
+		if mine:
+			roster.mine = roster.players.size()
+			player.pro = roster.pro
+		roster.players.append(player)
+	home = _net_team(teams[0])
+	away = _net_team(teams[1])
+	home.attack_dir = 1.0
+	home.target_goal = rink.goals[1]
+	home.own_goal = rink.goals[0]
+	away.attack_dir = -1.0
+	away.target_goal = rink.goals[0]
+	away.own_goal = rink.goals[1]
+	overtime = false
+	clock = match_seconds
+	rink.marks.clear()
+	_net_spawn(home, teams[0])
+	_net_spawn(away, teams[1])
+	if NetState.num(def.get("rules"), 0) == 1:
+		_add_arcade()
+		arcade.set_physics_process(false)
+	# Nothing here moves by itself: the host says where everything is.
+	puck.set_physics_process(false)
+	puck.hold(Vector3.ZERO)
+	rink.set_goals_armed(false)
+	phase = Phase.DROP
+	var me := roster.in_slot(net.my_slot)
+	if me != null:
+		me.bind_input()
+	net.adopt()
+	_sync_focus()
+	_replay.setup(camera, puck)
+	camera.showcase = null
+	camera.follow(puck, human)
+	_refresh_hud()
+	hud.show_readout(me != null)
+	var open := clampf(float(NetState.num(def.get("open"), 0.0)), 0.0, 8.0)
+	if open > 0.0:
+		camera.establish(open)
+
+
+func _net_team(data: Variant) -> Team:
+	var team := Team.new()
+	var d: Dictionary = data if data is Dictionary else {}
+	team.name = _net_text(d.get("name"), 14).to_upper()
+	if team.name == "":
+		team.name = "TEAM"
+	team.color = _net_color(d.get("color"), Color("b5192a"))
+	team.jersey = _net_color(d.get("jersey"), team.color)
+	team.trim = _net_color(d.get("trim"), Color.WHITE)
+	team.sock = _net_color(d.get("sock"), team.jersey)
+	team.toques = [team.trim, team.color, Color.WHITE, Color("192840")]
+	team.kit = clampi(NetState.num(d.get("kit"), 0), 0, Team.KITS.size() - 1)
+	team.club_index = maxi(0, NetState.num(d.get("club"), 0))
+	return team
+
+
+func _net_spawn(team: Team, data: Variant) -> void:
+	var list: Variant = data.get("skaters") if data is Dictionary else null
+	var count := clampi(list.size(), 1, 6) if list is Array else team_size
+	for i in count:
+		var item: Dictionary = list[i] if list is Array and i < list.size() and list[i] is Dictionary else {}
+		var look: Variant = item.get("look")
+		var skater := SKATER_SCENE.instantiate() as Skater
+		skater.name = "%s%d" % ["Away" if team == away else "Home", i + 1]
+		skater.team = team
+		skater.set_role(clampi(NetState.num(item.get("role"), 0), 0, SkateSkills.ROLES.size() - 1) as SkateSkills.Role)
+		skater.jersey_color = team.jersey
+		skater.trim_color = team.trim
+		skater.sock_color = team.sock
+		skater.toque_color = _net_color(item.get("toque"), team.toques[i % team.toques.size()])
+		skater.kit = team.kit
+		skater.look = SkaterLook.from_dict(look if look is Dictionary else {})
+		skater.number = clampi(NetState.num(item.get("number"), 0), 0, 99)
+		skater.stick_side = -1.0 if float(NetState.num(item.get("side"), 1.0)) < 0.0 else 1.0
+		skater.net_mode = Skater.Net.PUPPET
+		_skater_root.add_child(skater)
+		skater.set_physics_process(false)
+		(skater.get_node("Controller") as PlayerController).set_physics_process(false)
+		team.skaters.append(skater)
+		skater.stride_pushed.connect(_on_stride.bind(skater))
+
+
+## Text from another machine, cut to length and with nothing odd in it.
+func _net_text(value: Variant, limit: int, lines := false) -> String:
+	var out := ""
+	if value is String:
+		for letter: String in (value as String).left(limit * 2):
+			var code := letter.unicode_at(0)
+			if (code >= 32 and code != 127) or (lines and letter == "\n"):
+				out += letter
+	return out.left(limit)
+
+
+func _net_color(value: Variant, fallback: Color) -> Color:
+	return value if value is Color else fallback
+
+
+## Host: a player on another machine asked to skip the opening or the replay.
+## Also what the host's own button does for the opening.
+func net_skip() -> void:
+	if phase == Phase.DROP and camera.establishing():
+		camera.hurry(0.5)
+		_phase_time = minf(_phase_time, 1.0)
+		hud.hide_banner()
+		net.event(NetSession.Fx.HIDE_BANNER, [])
+	elif phase == Phase.REPLAY and net.hosting():
+		_after_goal()
+
+
+## Not the host: who is on which skater changed.
+func net_control(_player: LocalPlayer) -> void:
+	_sync_focus()
+
+
+func net_score(goals_home: int, goals_away: int) -> void:
+	home.score = goals_home
+	away.score = goals_away
+	_show_score()
+
+
+func net_phase(next: int) -> void:
+	var before := phase
+	phase = clampi(next, 0, Phase.size() - 1) as Phase
+	if before == Phase.REPLAY and phase != Phase.REPLAY:
+		_replay.stop()
+		_refresh_hud()
+		hud.show_readout(human != null)
+	if phase == Phase.REPLAY and before != Phase.REPLAY and _replay.start(_goal_at):
+		hud.replay_hint()
+
+
+## Not the host: something happened on the host's ice that a snapshot can't
+## show. Everything in `a` came off the wire, so nothing about it is assumed.
+func net_event(kind: int, a: Array) -> void:
+	match kind:
+		NetSession.Fx.SOUND:
+			if a.size() == 4 and a[0] is String and a[1] is float and a[2] is float and a[3] is Vector3:
+				sound.hit_far(a[0], a[1], a[2], a[3])
+		NetSession.Fx.BANNER:
+			if a.size() == 4 and a[2] is float and a[3] is Color:
+				hud.show_banner(_net_text(a[0], 40), _net_text(a[1], 110), clampf(a[2], -1.0, 12.0), a[3])
+		NetSession.Fx.TOAST:
+			if a.size() == 1:
+				hud.show_toast(_net_text(a[0], 110))
+		NetSession.Fx.HIDE_BANNER:
+			hud.hide_banner()
+			if camera.establishing():
+				camera.hurry(0.5)
+		NetSession.Fx.BURST:
+			if arcade != null and a.size() == 7 and a[0] is Vector3 and a[1] is Color and a[2] is int \
+					and a[3] is float and a[4] is float and a[5] is float and a[6] is float and (a[0] as Vector3).is_finite():
+				arcade.burst(a[0], a[1], clampi(a[2], 1, 160), clampf(a[3], 0.0, 20.0), clampf(a[4], 0.1, 3.0),
+					clampf(a[5], 0.01, 1.0), clampf(a[6], 0.0, 30.0))
+		NetSession.Fx.RING:
+			if arcade != null and a.size() == 4 and a[0] is Vector3 and a[1] is Color and a[2] is float \
+					and a[3] is float and (a[0] as Vector3).is_finite():
+				arcade.ring(a[0], a[1], clampf(a[2], 0.1, 12.0), clampf(a[3], 0.1, 3.0))
+		NetSession.Fx.FLASH:
+			if arcade != null and a.size() == 3 and a[0] is Vector3 and a[1] is Color and a[2] is float \
+					and (a[0] as Vector3).is_finite():
+				arcade.flash(a[0], a[1], clampf(a[2], 0.0, 10.0))
+		NetSession.Fx.SHAKE:
+			if a.size() == 1 and a[0] is float:
+				camera.shake(a[0])
+		NetSession.Fx.NOTE:
+			var who := net.skater_at(a[0]) if a.size() == 3 and a[0] is int and a[2] is float else null
+			if who != null:
+				who.skills.note = _net_text(a[1], 30)
+				who.skills.note_time = clampf(a[2], 0.0, 4.0)
+		NetSession.Fx.GOAL:
+			if a.size() == 1 and a[0] is Vector3 and (a[0] as Vector3).is_finite():
+				_goal_at = a[0]
+				if _replay.recording:
+					_replay.capture()
+					_replay.recording = false
+		NetSession.Fx.SHOT:
+			if a.size() == 2 and a[0] is int and a[0] == net.my_slot:
+				hud.set_shot_text(_net_text(a[1], 90, true))
+		NetSession.Fx.RUMBLE:
+			var me := roster.in_slot(net.my_slot)
+			if me != null and a.size() == 4 and a[0] is int and a[0] == net.my_slot \
+					and a[1] is float and a[2] is float and a[3] is float:
+				me.rumble(clampf(a[1], 0.0, 1.0), clampf(a[2], 0.0, 1.0), clampf(a[3], 0.0, 1.0))
+		NetSession.Fx.PAUSE:
+			var stopped: bool = a.size() == 1 and a[0] == true
+			net.hold(stopped)
+			if stopped:
+				hud.show_banner("PAUSED", "The host has stopped the game", -1.0, Hud.ICE)
+			else:
+				hud.hide_banner()
+		NetSession.Fx.REC:
+			if a.size() == 1 and a[0] == true:
+				_replay.recording = true
+			elif not _replay.playing:
+				_replay.reset()
+
+
+## Host: the final horn in an online game.
+func _net_results(title: String, label: String) -> void:
+	var sides := []
+	for team: Team in [home, away]:
+		sides.append({"score": team.score, "shots": team.shots, "passes": team.passes,
+			"completed": team.completed, "steals": team.steals, "possession": team.possession})
+	net.finish({"title": title, "label": label, "teams": sides})
+	hud.show_play(false)
+	menu.home = home
+	menu.away = away
+	menu.show_page(Clubhouse.Page.RESULTS, title, ["REMATCH", "BACK TO LOBBY"], 0, label)
+
+
+## Not the host: the final horn, with the host's numbers.
+func _net_ended(result: Dictionary) -> void:
+	phase = Phase.FINAL
+	_replay.stop()
+	roster.release_skaters()
+	_sync_focus()
+	hud.clear_messages()
+	hud.show_play(false)
+	var sides: Variant = result.get("teams")
+	for i in 2:
+		var team: Team = [home, away][i]
+		var d: Dictionary = sides[i] if sides is Array and sides.size() == 2 and sides[i] is Dictionary else {}
+		team.score = clampi(NetState.num(d.get("score"), team.score), 0, 255)
+		team.shots = clampi(NetState.num(d.get("shots"), 0), 0, 999)
+		team.passes = clampi(NetState.num(d.get("passes"), 0), 0, 999)
+		team.completed = clampi(NetState.num(d.get("completed"), 0), 0, 999)
+		team.steals = clampi(NetState.num(d.get("steals"), 0), 0, 999)
+		team.possession = clampf(float(NetState.num(d.get("possession"), 0.0)), 0.0, 9999.0)
+	_show_score()
+	menu.home = home
+	menu.away = away
+	var title := _net_text(result.get("title"), 30)
+	menu.show_page(Clubhouse.Page.RESULTS, title if title != "" else "FINAL", ["LEAVE GAME"], 0,
+		_net_text(result.get("label"), 40) + "    •    Waiting for the host")
+
+
+## Host: everybody back to the lobby.
+func _net_to_lobby() -> void:
+	if not net.hosting():
+		return
+	net.to_lobby()
+	_net_show_lobby()
+
+
+func _net_show_lobby() -> void:
+	get_tree().paused = false
+	roster.clear()
+	_start(Mode.ATTRACT)
+	_online_note = ""
+	_net_lobby(0)

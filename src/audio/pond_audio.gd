@@ -128,6 +128,9 @@ var _last_variant := {}
 var _last_play_ms := {}
 var _scraping := {}
 var _rng := RandomNumberGenerator.new()
+## Online: the host calls this with (key, gain, pitch, at) for every sound the
+## other machines have to be told about.
+var relay: Callable
 
 
 func _ready() -> void:
@@ -175,7 +178,7 @@ func _process(dt: float) -> void:
 		_distant_in -= dt
 		if _distant_in <= 0.0:
 			_distant_in = _rng.randf_range(15.0, 36.0)
-			hit(distant, _rng.randf_range(0.11, 0.21), _rng.randf_range(0.92, 1.08))
+			hit(distant, _rng.randf_range(0.11, 0.21), _rng.randf_range(0.92, 1.08), Vector3.INF, 0, false)
 
 	# Skate blade glide bed + hard hockey-stop triggers across the ice.
 	var edge_gain := 0.0
@@ -200,7 +203,7 @@ func _process(dt: float) -> void:
 				var dist := s.global_position.distance_to(focus_pos)
 				if s == focus or s.is_human or dist < 11.0:
 					var stop_gain := (0.24 if (s == focus or s.is_human) else 0.11) * clampf(s.velocity.length() / 9.5, 0.5, 1.1)
-					hit("stop", stop_gain, _rng.randf_range(0.92, 1.08), s.global_position, 260 if (s == focus or s.is_human) else 380)
+					hit("stop", stop_gain, _rng.randf_range(0.92, 1.08), s.global_position, 260 if (s == focus or s.is_human) else 380, false)
 			_scraping[id] = is_stopping
 			if s != focus:
 				var d := s.global_position.distance_to(focus_pos)
@@ -248,15 +251,29 @@ func _rate_ok(key: String, min_ms: int) -> bool:
 	return true
 
 
-func hit(effect: String, gain := 0.55, pitch := 1.0, at := Vector3.INF, min_ms := 0) -> void:
-	if _pool.is_empty() or muted:
-		return
+## `far` is false for sounds every machine in an online game makes for itself
+## from what it sees: strides, stops and the lake in the distance.
+func hit(effect: String, gain := 0.55, pitch := 1.0, at := Vector3.INF, min_ms := 0, far := true) -> void:
 	var key: String = ALIASES.get(effect, effect)
 	if not FX.has(key):
 		return
 	if not on_ice and key != "tick":
 		return
 	if not _rate_ok(key, min_ms):
+		return
+	if far and relay.is_valid() and key != "tick":
+		relay.call(key, gain, pitch, at)
+	_play(key, gain, pitch, at)
+
+
+## Online, on a machine that is drawing the host's game: a sound made there.
+func hit_far(key: String, gain: float, pitch: float, at: Vector3) -> void:
+	if FX.has(key) and on_ice:
+		_play(key, clampf(gain, 0.0, 1.0), clampf(pitch, 0.4, 2.5), at)
+
+
+func _play(key: String, gain: float, pitch: float, at: Vector3) -> void:
+	if _pool.is_empty() or muted:
 		return
 	var cat_gain := ambience_volume if key in AMBIENT_FX else sfx_volume
 	var final_gain := gain * cat_gain
@@ -354,7 +371,7 @@ func stride(power: float, is_focus: bool, at := Vector3.INF) -> void:
 	if not is_focus and at != Vector3.INF and at.distance_to(focus_pos) > 10.0:
 		return
 	var gain := (0.18 if is_focus else 0.065) * clampf(power, 0.35, 1.0)
-	hit("stride", gain, 0.92 + power * 0.16, at, 115 if is_focus else 220)
+	hit("stride", gain, 0.92 + power * 0.16, at, 115 if is_focus else 220, false)
 
 
 func bank(speed: float, wood: bool, at := Vector3.INF) -> void:
