@@ -17,6 +17,8 @@ var pond: Pond
 var _rng := RandomNumberGenerator.new()
 var _flurries: CPUParticles3D
 var _pine: ArrayMesh
+var _fire_lights: Array = []
+var _crowds: Array = []
 
 ## Snow starts this high, over a patch this far in front of the camera.
 const SNOW_CEILING := 13.0
@@ -40,6 +42,8 @@ func show_pond(which: int) -> void:
 		remove_child(child)
 		child.queue_free()
 	_flurries = null
+	_fire_lights.clear()
+	_crowds.clear()
 	pond = Pond.named(which)
 	_rng.seed = 612
 	_build_sky_and_light()
@@ -63,6 +67,24 @@ func _process(_dt: float) -> void:
 		ahead.y = 0.0
 		var over := cam.global_position + ahead.normalized() * SNOW_AHEAD
 		_flurries.global_position = Vector3(over.x, SNOW_CEILING, over.z)
+	if not _fire_lights.is_empty():
+		var t := Time.get_ticks_msec() * 0.001
+		for item: Dictionary in _fire_lights:
+			var light: OmniLight3D = item.light
+			if not is_instance_valid(light):
+				continue
+			var ph: float = item.phase
+			var flick := 1.0 + 0.16 * sin(t * 7.3 + ph) + 0.09 * sin(t * 17.1 + ph * 2.3) + 0.05 * cos(t * 29.0 + ph)
+			light.light_energy = item.base * flick
+			var warm := clampf(0.5 + 0.5 * sin(t * 9.1 + ph * 1.4), 0.0, 1.0)
+			light.light_color = Color("ff8028").lerp(Color("ffaa4c"), warm)
+			light.position = (item.origin as Vector3) + Vector3(sin(t * 6.2 + ph) * 0.025, cos(t * 8.7 + ph) * 0.02, 0.0)
+
+
+func cheer_goal(duration := 2.6, strength := 1.0) -> void:
+	for crowd: Node in _crowds:
+		if is_instance_valid(crowd) and crowd.has_method("trigger_cheer"):
+			crowd.trigger_cheer(duration, strength)
 
 
 # ------------------------------------------------------------------ the six ponds --
@@ -638,6 +660,7 @@ func _scatter(node_name: String, mesh: Mesh, count: int, area: Rect2, blocked: C
 func _crowd(add := true) -> Node3D:
 	var crowd := preload("res://src/rink/crowd.gd").new()
 	crowd.name = "Crowd"
+	_crowds.append(crowd)
 	if add:
 		add_child(crowd)
 	return crowd
@@ -704,6 +727,10 @@ func _fire_pit(pit: Vector3) -> void:
 	light.light_energy = 6.0
 	light.omni_range = 5.5
 	add_child(light)
+	_fire_lights.append({
+		"light": light, "base": 6.0, "phase": _fire_lights.size() * 2.17 + pit.x * 0.13,
+		"origin": light.position,
+	})
 
 
 ## Three boards on the far bank. The middle one names the pond.

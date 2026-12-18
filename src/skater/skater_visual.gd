@@ -16,10 +16,12 @@ extends Node3D
 const MODEL := preload("res://art/models/skater.glb")
 const RING_SHADER := preload("res://shaders/puck_halo.gdshader")
 const AIM_SHADER := preload("res://shaders/aim_sight.gdshader")
+const BREATH_SHADER := preload("res://shaders/breath_puff.gdshader")
 
 static var _target_frame := -1
 static var _pass_targets := {}
 static var _incoming_target: Skater = null
+static var _breath_mesh: QuadMesh
 
 # Joint layout. Must match art/blender/build_skater.py.
 const THIGH := 0.44
@@ -80,6 +82,8 @@ var _action := Label3D.new()
 var _block_pose := 0.0
 var _hip_turn := 0.0
 var _spray: CPUParticles3D
+var _breath_puffs: Array = []   # [{node, pos, vel, age, life, peak}]
+var _breath_cd := 0.8
 var _cheer := 0.0
 var _cheer_time := 0.0
 var _stride := 0.0
@@ -126,6 +130,7 @@ func _ready() -> void:
 	scale = Vector3.ONE * visual_scale
 	_marks = get_tree().get_first_node_in_group(&"ice_marks") as IceMarks
 	_puck = get_tree().get_first_node_in_group(&"puck") as Puck
+	_breath_cd = 0.35 + float(posmod(skater.number * 7 + int(absf(skater.global_position.x) * 3.0), 11)) * 0.18
 	_build()
 	global_position = skater.global_position
 	for i in 2:
@@ -399,6 +404,7 @@ func _process(dt: float) -> void:
 	_update_stick_and_arms(dt, stick_x, weight, speed, _stop_turn * 0.35 + _hip_turn * 0.3, shot_prof, celly, celly_t)
 	_apply_down()
 	_update_spray(speed)
+	_update_breath(dt, skill)
 	_update_aim_line()
 	_update_ring(skill)
 
@@ -901,6 +907,43 @@ func _update_spray(speed: float) -> void:
 			_spray.spread = 18.0 + 26.0 * skater.scrape
 
 
+func _update_breath(dt: float, skill: SkateSkills) -> void:
+	var step := minf(dt, 0.05)
+	if skater.down <= 0.0 and skater.iced <= 0.0 and is_instance_valid(_head):
+		var effort := clampf(1.0 - skill.energy, 0.0, 1.0) + (0.45 if skill.tired or skater.intent_hustle else 0.0)
+		_breath_cd -= step * (1.0 + effort * 0.85)
+		if _breath_cd <= 0.0:
+			_breath_cd = lerpf(2.35, 1.15, clampf(effort, 0.0, 1.0))
+			for puff: Dictionary in _breath_puffs:
+				if puff.age >= puff.life:
+					var fwd := _head.global_basis.z.normalized()
+					puff.pos = _head.global_position + fwd * 0.17 + Vector3(0.0, -0.02, 0.0)
+					puff.vel = skater.velocity * 0.30 + fwd * 0.78 + Vector3(0.0, 0.34, 0.0)
+					puff.age = 0.0
+					puff.life = lerpf(0.72, 0.96, clampf(effort, 0.0, 1.0))
+					puff.peak = lerpf(0.32, 0.48, clampf(effort, 0.0, 1.0))
+					break
+	for puff: Dictionary in _breath_puffs:
+		var node: MeshInstance3D = puff.node
+		if puff.age >= puff.life:
+			node.visible = false
+			continue
+		puff.age += step
+		if puff.age >= puff.life:
+			node.visible = false
+			continue
+		var vel: Vector3 = puff.vel * exp(-2.8 * step) + Vector3(0.0, 0.34 * step, 0.0)
+		puff.vel = vel
+		puff.pos = (puff.pos as Vector3) + vel * step
+		var t := clampf(puff.age / puff.life, 0.0, 1.0)
+		var sz := lerpf(0.11, 0.38, sqrt(t))
+		node.visible = true
+		node.global_position = puff.pos
+		node.scale = Vector3(sz, sz, sz)
+		var alpha := sin(PI * clampf(t * 1.15, 0.0, 1.0)) * (1.0 - t) * float(puff.peak)
+		node.set_instance_shader_parameter(&"puff_alpha", alpha)
+
+
 func _update_aim_line() -> void:
 	_aim_line.visible = skater.is_human and skater.is_charging() and skater.puck != null
 	if not _aim_line.visible:
@@ -1084,6 +1127,21 @@ func _build() -> void:
 	_spray.position = Vector3(0.0, 0.08, 0.0)
 	add_child(_spray)
 
+	if _breath_mesh == null:
+		_breath_mesh = QuadMesh.new()
+		_breath_mesh.size = Vector2.ONE
+		var bmat := ShaderMaterial.new()
+		bmat.shader = BREATH_SHADER
+		_breath_mesh.material = bmat
+	for i in 3:
+		var puff := MeshInstance3D.new()
+		puff.mesh = _breath_mesh
+		puff.top_level = true
+		puff.visible = false
+		puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(puff)
+		_breath_puffs.append({"node": puff, "pos": Vector3.ZERO, "vel": Vector3.ZERO, "age": 1.0, "life": 1.0, "peak": 0.35})
+
 
 func _adopt(parts: Dictionary, part_name: String, parent: Node3D) -> Node3D:
 	var part := parts.get(part_name) as MeshInstance3D
@@ -1162,3 +1220,6 @@ func set_replay(active: bool) -> void:
 	_ring.visible = false
 	_aim_line.visible = false
 	_spray.emitting = false
+	for puff: Dictionary in _breath_puffs:
+		puff.age = puff.life
+		(puff.node as MeshInstance3D).visible = false

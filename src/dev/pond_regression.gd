@@ -270,5 +270,37 @@ func run() -> void:
 	check(game.mode == game.Mode.ATTRACT and game.menu.page == Clubhouse.Page.TITLE and scenery.pond.id == Pond.Id.GULL
 		and game._pond == Pond.Id.GULL, "after the cup the menu is back at the chosen pond")
 
+	# ------------------------------------ Pass 3 living pond & winter realism --
+	game._show_pond(Pond.Id.NOKOMIS)
+	await frames(4)
+	check(scenery._crowds.size() == 1 and scenery._crowds[0].multimesh.use_custom_data,
+		"crowd uses per-instance GPU custom data for swaying and goal cheers")
+	scenery.cheer_goal(1.0, 1.0)
+	await frames(8)
+	var crowd_cheer := float(scenery._crowds[0]._mat.get_shader_parameter(&"cheer"))
+	check(crowd_cheer > 0.35, "scoring a goal drives crowd GPU cheer animation")
+	check(scenery._fire_lights.size() >= 2, "bonfire pits register animated firelights")
+	var f_light: OmniLight3D = scenery._fire_lights[0].light
+	var e0 := f_light.light_energy
+	await frames(10)
+	var e1 := f_light.light_energy
+	check(absf(e1 - e0) > 0.005, "bonfire lights flicker organically across frames")
+	var goal_wood := rink.goals[0]._wood
+	check(goal_wood.albedo_texture != null and goal_wood.normal_enabled,
+		"wooden pond goals render procedural grain and normal detail")
+	var sample_vis := Skater.all[0].get_node("Visual") as SkaterVisual
+	sample_vis._breath_cd = 0.0
+	await frames(4)
+	var saw_breath := false
+	for puff: Dictionary in sample_vis._breath_puffs:
+		saw_breath = saw_breath or (puff.node as MeshInstance3D).visible
+	check(saw_breath, "skaters emit cold-air winter breath vapor puffs")
+	sample_vis.set_replay(true)
+	var hidden_in_replay := true
+	for puff: Dictionary in sample_vis._breath_puffs:
+		hidden_in_replay = hidden_in_replay and not (puff.node as MeshInstance3D).visible
+	sample_vis.set_replay(false)
+	check(hidden_in_replay, "breath vapor puffs hide cleanly during instant replays")
+
 	print("POND REGRESSION failures=", failed)
 	quit(1 if failed else 0)

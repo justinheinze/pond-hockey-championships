@@ -777,6 +777,8 @@ func _on_puck_banked(speed: float, wood: bool) -> void:
 	var n := puck.last_hit_normal
 	if wood and speed >= 5.0:
 		impact_fx.wood_clang(puck.global_position, n, clampf(speed / 22.0, 0.25, 1.35))
+		if speed >= 13.0:
+			scenery.cheer_goal(0.75, 0.45)
 		if speed >= 10.0 and mode != Mode.ATTRACT:
 			var amt := clampf(speed / 48.0, 0.08, 0.22)
 			camera.shake(amt)
@@ -912,6 +914,7 @@ func _on_goal(goal: Goal) -> void:
 	var cannon := arcade != null and puck.blaze >= 1.0
 	scorers.score += 2 if long else 1
 	sound.goal(goal.global_position)
+	scenery.cheer_goal(2.6, 1.0)
 	var goal_color := scorers.color if mode != Mode.FREE_SKATE else Hud.GOLD
 	impact_fx.goal_pop(goal.global_position, goal.front_normal(), goal_color, arcade == null)
 	if mode != Mode.ATTRACT:
@@ -2903,6 +2906,7 @@ func net_event(kind: int, a: Array) -> void:
 		NetSession.Fx.GOAL:
 			if a.size() == 1 and a[0] is Vector3 and (a[0] as Vector3).is_finite():
 				_goal_at = a[0]
+				scenery.cheer_goal(2.6, 1.0)
 				if _replay.recording:
 					_replay.capture()
 					_replay.recording = false
