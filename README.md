@@ -93,4 +93,6 @@ If the host's lobby says **Works in this house**, friends elsewhere cannot get i
 - [Working on the game](docs/DEVELOPMENT.md): running from source, tuning, the skater model, the test suites and building the downloads.
 - Found a bug or have an idea? [Open an issue](https://github.com/justinheinze/pond-hockey-championships/issues).
 
-Made with [Godot 4.8](https://godotengine.org/). The outdoor hockey sounds are public-domain (CC0) field recordings, credited in [audio/CREDITS.md](audio/CREDITS.md).
+## License
+
+The game and its source are under the [MIT License](LICENSE). The outdoor hockey sounds are public-domain (CC0) field recordings, credited in [audio/CREDITS.md](audio/CREDITS.md). Made with [Godot 4.8](https://godotengine.org/), which is also MIT licensed.
