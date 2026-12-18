@@ -1,7 +1,9 @@
 class_name PondAudio
 extends Node
 ## Authentic outdoor pond hockey audio mixer. Keeps round-robin variant pools
-## for dry open-air Foley, subtle 3D rink positioning, and continuous ice/wind loops.
+## for dry open-air Foley, subtle 3D rink positioning, continuous ice/wind
+## loops, reactive crowd swells & organ stings, pause/slow-mo filtering, and
+## master true-peak headroom limiting (< -0.5 dBTP).
 
 const FX := {
 	"slap": [
@@ -84,12 +86,22 @@ const FX := {
 		preload("res://audio/crowd_1.wav"),
 		preload("res://audio/crowd_2.wav"),
 	],
+	"gasp": [
+		preload("res://audio/gasp_1.wav"),
+		preload("res://audio/gasp_2.wav"),
+	],
+	"organ_sting": [
+		preload("res://audio/organ_sting_1.wav"),
+		preload("res://audio/organ_sting_2.wav"),
+	],
 	"ice": [
 		preload("res://audio/ice_1.wav"),
 		preload("res://audio/ice_2.wav"),
 	],
 	"ship": [preload("res://audio/ship.wav")],
 	"horn": [preload("res://audio/horn.wav")],
+	"buzzer": [preload("res://audio/buzzer.wav")],
+	"countdown": [preload("res://audio/countdown.wav")],
 	"tick": [preload("res://audio/tick.wav")],
 	"power": [preload("res://audio/power.wav")],
 	"cannon": [preload("res://audio/cannon.wav")],
@@ -101,12 +113,20 @@ const ALIASES := {
 }
 
 const AMBIENT_FX := ["ice", "ship"]
+const MUSIC_FX := ["organ_sting"]
+const MASTER_FX := ["tick", "organ_sting", "countdown", "buzzer"]
+const ICE_BUS := &"Ice"
+const FILTER_OPEN_HZ := 20500.0
+const FILTER_PAUSE_HZ := 950.0
+const MASTER_CEILING_DB := -0.8
 
 var on_ice := false
 var muted := false
 var preview_music := false
 var observer: Skater
 var puck: Puck
+## Set by the match during slow-mo instant replays (1.0 in live play).
+var replay_speed := 1.0
 ## Set for each pond: how loud the wind and the crowd are, and a sound that
 ## carries across the lake now and then ("ice", "ship" or nothing).
 var wind_gain := 0.095
@@ -118,6 +138,11 @@ var ambience_volume := 1.0
 var music_volume := 1.0
 
 var _distant_in := 9.0
+var _sting_in := -1.0
+var _ice_bus := -1
+var _ice_filter: AudioEffectLowPassFilter
+var _ice_filter_idx := -1
+var _filter_hz := FILTER_OPEN_HZ
 var _pool: Array[AudioStreamPlayer] = []
 var _spatial: Array[AudioStreamPlayer3D] = []
 var _menu: AudioStreamPlayer
@@ -134,31 +159,72 @@ var relay: Callable
 
 
 func _ready() -> void:
-	# Keep sound sliders audible and smooth while the pause menu is open.
+	# Keep sound sliders, bus filtering, and preview audible while paused.
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_setup_buses()
 	if AudioServer.get_driver_name() == "Dummy" and not OS.has_feature("movie"):
-		set_process(false)
 		return
-	for i in 10:
+	for i in 12:
 		var channel := AudioStreamPlayer.new()
+		channel.bus = ICE_BUS
 		add_child(channel)
 		_pool.append(channel)
 	for i in 16:
 		var channel3d := AudioStreamPlayer3D.new()
+		channel3d.bus = ICE_BUS
 		channel3d.unit_size = 28.0
 		channel3d.max_db = 2.0
 		channel3d.panning_strength = 0.55
 		channel3d.attenuation_filter_cutoff_hz = 16000.0
 		add_child(channel3d)
 		_spatial.append(channel3d)
-	_menu = _loop(preload("res://audio/organ.wav"))
-	_wind = _loop(preload("res://audio/wind.wav"))
-	_edges = _loop(preload("res://audio/edge.wav"))
-	_slide = _loop(preload("res://audio/puck_slide.wav"))
+	_menu = _loop(preload("res://audio/organ.wav"), &"Master")
+	_wind = _loop(preload("res://audio/wind.wav"), ICE_BUS)
+	_edges = _loop(preload("res://audio/edge.wav"), ICE_BUS)
+	_slide = _loop(preload("res://audio/puck_slide.wav"), ICE_BUS)
 
 
-func _loop(stream: AudioStreamWAV) -> AudioStreamPlayer:
+func _setup_buses() -> void:
+	# Master bus limiter ensures zero digital clipping (< -0.5 dBTP) even during peak moments.
+	var has_limiter := false
+	for i in AudioServer.get_bus_effect_count(0):
+		if AudioServer.get_bus_effect(0, i) is AudioEffectHardLimiter:
+			has_limiter = true
+			break
+	if not has_limiter:
+		var limiter := AudioEffectHardLimiter.new()
+		limiter.ceiling_db = MASTER_CEILING_DB
+		limiter.pre_gain_db = 0.0
+		limiter.release = 0.12
+		AudioServer.add_bus_effect(0, limiter)
+
+	# Dedicated "Ice" sub-bus for smooth pause & slow-mo replay low-pass filtering.
+	_ice_bus = AudioServer.get_bus_index(ICE_BUS)
+	if _ice_bus < 0:
+		_ice_bus = AudioServer.bus_count
+		AudioServer.add_bus(_ice_bus)
+		AudioServer.set_bus_name(_ice_bus, ICE_BUS)
+		AudioServer.set_bus_send(_ice_bus, &"Master")
+	_ice_filter = null
+	_ice_filter_idx = -1
+	for i in AudioServer.get_bus_effect_count(_ice_bus):
+		var fx := AudioServer.get_bus_effect(_ice_bus, i)
+		if fx is AudioEffectLowPassFilter:
+			_ice_filter = fx
+			_ice_filter_idx = i
+			break
+	if _ice_filter == null:
+		_ice_filter = AudioEffectLowPassFilter.new()
+		_ice_filter.cutoff_hz = FILTER_OPEN_HZ
+		_ice_filter.resonance = 0.5
+		_ice_filter_idx = AudioServer.get_bus_effect_count(_ice_bus)
+		AudioServer.add_bus_effect(_ice_bus, _ice_filter)
+	AudioServer.set_bus_effect_enabled(_ice_bus, _ice_filter_idx, false)
+
+
+func _loop(stream: AudioStreamWAV, bus_name: StringName) -> AudioStreamPlayer:
 	var player := AudioStreamPlayer.new()
+	player.bus = bus_name
 	add_child(player)
 	player.stream = stream
 	player.volume_db = -70
@@ -166,13 +232,48 @@ func _loop(stream: AudioStreamWAV) -> AudioStreamPlayer:
 	return player
 
 
+func _update_filter(dt: float, paused: bool) -> void:
+	if _ice_bus < 0 or _ice_filter == null:
+		return
+	var target_hz := FILTER_OPEN_HZ
+	if paused and on_ice:
+		target_hz = FILTER_PAUSE_HZ
+	elif replay_speed < 0.99 and on_ice:
+		target_hz = lerpf(1850.0, 7800.0, clampf(replay_speed, 0.2, 1.0))
+	var step := 1.0 - exp(-9.0 * minf(dt, 0.05))
+	_filter_hz = exp(lerpf(log(maxf(_filter_hz, 200.0)), log(target_hz), step))
+	var active := _filter_hz < 19200.0
+	_ice_filter.cutoff_hz = _filter_hz
+	if AudioServer.is_bus_effect_enabled(_ice_bus, _ice_filter_idx) != active:
+		AudioServer.set_bus_effect_enabled(_ice_bus, _ice_filter_idx, active)
+
+
 func _process(dt: float) -> void:
-	var mix := 1.0 - exp(-6.0 * dt)
 	var paused := get_tree().paused
+	_update_filter(dt, paused)
+
+	# Delayed celebratory arena organ sting after a goal horn.
+	if _sting_in >= 0.0:
+		if not on_ice or muted:
+			_sting_in = -1.0
+		elif not paused:
+			_sting_in -= dt
+			if _sting_in <= 0.0:
+				_sting_in = -1.0
+				if music_volume > 0.01:
+					hit("organ_sting", 0.34, 1.0)
+
+	if _menu == null:
+		return
+
+	var mix := 1.0 - exp(-6.0 * dt)
 	var menu_target := 0.0 if muted or (on_ice and not preview_music) else 0.34 * music_volume
 	_menu.volume_linear = lerpf(_menu.volume_linear, menu_target, mix)
-	var wind_target := 0.0 if muted else wind_gain * 1.15 * ambience_volume
+	var wind_duck := 0.58 if (paused and on_ice) else 1.0
+	var wind_target := 0.0 if muted else wind_gain * 1.15 * ambience_volume * wind_duck
 	_wind.volume_linear = lerpf(_wind.volume_linear, wind_target, mix * 0.35)
+	var wind_pitch := lerpf(0.76, 1.0, clampf(replay_speed, 0.25, 1.0)) if (replay_speed < 0.99 and on_ice) else 1.0
+	_wind.pitch_scale = lerpf(_wind.pitch_scale, wind_pitch, mix)
 
 	if distant != "" and on_ice and not muted and not paused:
 		_distant_in -= dt
@@ -275,7 +376,11 @@ func hit_far(key: String, gain: float, pitch: float, at: Vector3) -> void:
 func _play(key: String, gain: float, pitch: float, at: Vector3) -> void:
 	if _pool.is_empty() or muted:
 		return
-	var cat_gain := ambience_volume if key in AMBIENT_FX else sfx_volume
+	var cat_gain := sfx_volume
+	if key in AMBIENT_FX:
+		cat_gain = ambience_volume
+	elif key in MUSIC_FX:
+		cat_gain = music_volume
 	var final_gain := gain * cat_gain
 	if final_gain <= 0.001:
 		return
@@ -292,6 +397,7 @@ func _play(key: String, gain: float, pitch: float, at: Vector3) -> void:
 		return
 	var player := _pool.pop_front() as AudioStreamPlayer
 	_pool.append(player)
+	player.bus = &"Master" if key in MASTER_FX else ICE_BUS
 	player.stream = stream
 	player.volume_linear = final_gain
 	player.pitch_scale = final_pitch
@@ -316,6 +422,7 @@ func audition(category: String) -> void:
 		return
 	var player := _pool.pop_front() as AudioStreamPlayer
 	_pool.append(player)
+	player.bus = &"Master"
 	player.stream = _pick(key)
 	player.volume_linear = final_gain
 	player.pitch_scale = _rng.randf_range(0.97, 1.03)
@@ -324,8 +431,10 @@ func audition(category: String) -> void:
 
 func shot(kind: String, speed: float, at := Vector3.INF) -> void:
 	match kind:
-		"SLAP", "ONE-TIMER":
-			hit("slap", clampf(speed / 44.0, 0.44, 0.78), 1.04 if kind == "ONE-TIMER" else 1.0, at)
+		"ONE-TIMER":
+			hit("slap", clampf(speed / 38.0, 0.54, 0.84), 1.06, at)
+		"SLAP":
+			hit("slap", clampf(speed / 44.0, 0.44, 0.78), 1.0, at)
 		"FLIP":
 			hit("saucer", clampf(speed / 30.0, 0.30, 0.56), 1.08, at)
 		"BACKHAND":
@@ -378,10 +487,30 @@ func bank(speed: float, wood: bool, at := Vector3.INF) -> void:
 	hit("wood" if wood else "bank", clampf(speed / 44.0, 0.16, 0.68), 1.0, at, 45)
 
 
+## Reactive crowd gasp when a hard shot rings off the wooden goal box.
+func near_miss(speed: float, at := Vector3.INF) -> void:
+	if crowd_gain <= 0.05:
+		return
+	hit("gasp", clampf(speed / 34.0, 0.24, 0.44) * crowd_gain, 1.0, at, 1500)
+
+
 func goal(at := Vector3.INF) -> void:
 	hit("goal_box", 0.68, 1.0, at)
-	hit("crowd", 0.42 * crowd_gain)
+	hit("crowd", 0.46 * crowd_gain)
 	hit("horn", 0.28)
+	_sting_in = 0.36
+
+
+## Crisp broadcast countdown pip during the final 10 seconds of regulation.
+func countdown_tick(seconds_left: int) -> void:
+	var pitch := 1.0 + maxf(0.0, float(4 - seconds_left)) * 0.09
+	var gain := 0.26 if seconds_left <= 3 else 0.17
+	hit("countdown", gain, pitch, Vector3.INF, 400)
+
+
+## End-of-regulation / sudden-death buzzer horn.
+func final_buzzer(overtime := false) -> void:
+	hit("buzzer", 0.42, 1.08 if overtime else 0.96, Vector3.INF, 500)
 
 
 func tick() -> void:
@@ -397,6 +526,7 @@ func apply_volumes(sfx: float, ambience: float, music: float) -> void:
 func toggle_mute() -> void:
 	muted = not muted
 	if muted:
+		_sting_in = -1.0
 		for player in _pool:
 			player.stop()
 		for player3d in _spatial:
@@ -405,6 +535,7 @@ func toggle_mute() -> void:
 
 func shutdown() -> void:
 	muted = true
+	_sting_in = -1.0
 	set_process(false)
 	for player in get_children():
 		if player is AudioStreamPlayer or player is AudioStreamPlayer3D:

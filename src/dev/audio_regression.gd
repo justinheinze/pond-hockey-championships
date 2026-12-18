@@ -260,5 +260,64 @@ func run() -> void:
 	game.roster.pro = false
 	game._rules = 0
 
+	# ------------------------------------ Pass 5 broadcast audio & filtering --
+	var has_new_pools := PondAudio.FX.has("gasp") and PondAudio.FX.has("organ_sting") \
+		and PondAudio.FX.has("countdown") and PondAudio.FX.has("buzzer")
+	check(has_new_pools, "reactive broadcast audio pools (gasp, organ_sting, countdown, buzzer) are registered")
+	var limiter_ok := false
+	for i in AudioServer.get_bus_effect_count(0):
+		var fx := AudioServer.get_bus_effect(0, i)
+		if fx is AudioEffectHardLimiter and (fx as AudioEffectHardLimiter).ceiling_db <= -0.5:
+			limiter_ok = true
+	check(limiter_ok, "master bus enforces hard limiter headroom below -0.5 dBTP")
+	var ice_bus := AudioServer.get_bus_index(PondAudio.ICE_BUS)
+	check(ice_bus > 0 and sound._ice_filter != null, "dedicated Ice sub-bus attaches pause/replay low-pass filter")
+
+	# Pause muffles the Ice bus cleanly, resuming opens it back up.
+	game._start(game.Mode.FREE_SKATE)
+	await frames(6)
+	await tap(KEY_ESCAPE)
+	await frames(24)
+	check(paused and sound._ice_filter.cutoff_hz < 3000.0 and AudioServer.is_bus_effect_enabled(ice_bus, sound._ice_filter_idx),
+		"pausing on ice engages warm low-pass filter on the Ice bus")
+	await tap(KEY_ESCAPE)
+	await frames(36)
+	check(not paused and sound._ice_filter.cutoff_hz > 18000.0,
+		"resuming smoothly re-opens the Ice bus filter")
+
+	# Slow-mo instant replay muffles Ice bus live and restores when skipped.
+	game._start(game.Mode.GAME)
+	await frames(8)
+	game._drop_puck()
+	for s in Skater.all:
+		s.frozen = true
+	await frames(16)
+	var goal: Goal = game.home.target_goal
+	p.place(goal.to_global(Vector3(0.05, 0.0, Goal.MOUTH_OFFSET)))
+	p.shoot(-goal.front_normal() * 25.0, game.home.skaters[0])
+	var wait_r := 0
+	while game.phase != game.Phase.REPLAY and wait_r < 170:
+		await process_frame
+		wait_r += 1
+	await frames(32)
+	check(game.phase == game.Phase.REPLAY and sound.replay_speed < 0.95
+		and sound._ice_filter.cutoff_hz < 8000.0 and AudioServer.is_bus_effect_enabled(ice_bus, sound._ice_filter_idx),
+		"slow-mo instant replay muffles Ice bus proportionally to replay speed")
+	await tap(KEY_ENTER)
+	await frames(40)
+	check(sound.replay_speed == 1.0 and sound._ice_filter.cutoff_hz > 18000.0,
+		"ending replay restores open Ice bus bandwidth")
+
+	# Reactive goal organ sting schedules cleanly and countdown ticks fire in final 10s.
+	sound.goal(Vector3.ZERO)
+	check(sound._sting_in > 0.2, "scoring a goal schedules delayed arena organ sting")
+	game._start(game.Mode.GAME)
+	await frames(8)
+	game._drop_puck()
+	game.clock = 5.05
+	game._last_countdown = 11
+	await frames(6)
+	check(game._last_countdown == 5, "final-10s clock fires reactive countdown ticks once per second")
+
 	print("AUDIO REGRESSION failures=", failed)
 	quit(1 if failed else 0)

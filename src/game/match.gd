@@ -97,6 +97,7 @@ var _is_demo := false
 var _in_script := false
 var _hitstop_until_usec := 0
 var _scrape_rumble_cd := {}
+var _last_countdown := 11
 var _default_skill := 0.6
 ## Online play: the connection, and where the Online Play pages are.
 var net := NetSession.new()
@@ -445,6 +446,8 @@ func _clear() -> void:
 	_clear_hitstop()
 	impact_fx.clear()
 	_scrape_rumble_cd.clear()
+	_last_countdown = 11
+	sound.replay_speed = 1.0
 	hud.reset_scores()
 	hud.set_replay_chrome(false)
 	camera.clear_goal_focus()
@@ -581,6 +584,11 @@ func _game_tick(dt: float) -> void:
 				puck.carrier.team.possession += dt
 			if mode != Mode.FREE_SKATE and not overtime:
 				clock -= dt
+				if mode == Mode.GAME and _sim_left < 0.0 and clock > 0.0 and clock <= 10.0:
+					var sec := ceili(clock)
+					if sec < _last_countdown:
+						_last_countdown = sec
+						sound.countdown_tick(sec)
 				if clock <= 0.0:
 					clock = 0.0
 					_time_up()
@@ -616,6 +624,7 @@ func _game_tick(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	_tick_hitstop()
+	sound.replay_speed = _replay.current_speed() if phase == Phase.REPLAY and _replay.playing else 1.0
 	if is_instance_valid(_model):
 		# A slow turntable. It waits a moment after each change so the player
 		# can see what they just picked.
@@ -674,6 +683,8 @@ func _drop_puck() -> void:
 
 
 func _time_up() -> void:
+	if mode != Mode.ATTRACT:
+		sound.final_buzzer(home.score == away.score)
 	if home.score == away.score:
 		overtime = true
 		if mode != Mode.ATTRACT:
@@ -781,6 +792,8 @@ func _on_puck_banked(speed: float, wood: bool) -> void:
 	var n := puck.last_hit_normal
 	if wood and speed >= 5.0:
 		impact_fx.wood_clang(puck.global_position, n, clampf(speed / 22.0, 0.25, 1.35))
+		if speed >= 11.5 and mode != Mode.ATTRACT:
+			sound.near_miss(speed, puck.global_position)
 		if speed >= 13.0:
 			scenery.cheer_goal(0.75, 0.45)
 		if speed >= 10.0 and mode != Mode.ATTRACT:
