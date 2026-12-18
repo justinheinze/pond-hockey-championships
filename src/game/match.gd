@@ -445,6 +445,9 @@ func _clear() -> void:
 	_clear_hitstop()
 	impact_fx.clear()
 	_scrape_rumble_cd.clear()
+	hud.reset_scores()
+	hud.set_replay_chrome(false)
+	camera.clear_goal_focus()
 	if arcade != null:
 		remove_child(arcade)
 		arcade.queue_free()
@@ -634,6 +637,7 @@ func _process(dt: float) -> void:
 ## Line both teams up around centre ice with the puck dead on the dot.
 func _face_off() -> void:
 	_record(false)
+	camera.clear_goal_focus()
 	_shot_speed = 0.0
 	phase = Phase.DROP
 	_phase_time = 1.3
@@ -920,6 +924,7 @@ func _on_goal(goal: Goal) -> void:
 	if mode != Mode.ATTRACT:
 		camera.punch(-goal.front_normal(), 0.28)
 		camera.shake(0.28)
+		camera.focus_goal(goal.global_position, 1.95)
 		if net.hosting() and arcade == null:
 			net.event(NetSession.Fx.SHAKE, [0.28])
 		_hitstop(0.052)
@@ -945,7 +950,19 @@ func _on_goal(goal: Goal) -> void:
 		elif cannon:
 			shout = "CANNON GOAL!"
 	if mode != Mode.ATTRACT:
-		_banner(shout, detail, 1.55, scorers.color if mode != Mode.FREE_SKATE else Hud.GOLD)
+		_banner(shout, detail, 1.55, goal_color)
+		var card_scorer := puck.last_touch
+		var kicker := "%s  •  %s" % [shout.replace("!", ""), scorers.name if mode != Mode.FREE_SKATE else "FREE SKATE"]
+		var num_prefix := ("#%d   •   " % card_scorer.number) if card_scorer != null and card_scorer.number > 0 else ""
+		var card_line: String
+		if puck.state == Puck.State.CARRIED:
+			card_line = "%sWALKED IT IN" % num_prefix
+		elif _shot_speed <= 0.0:
+			card_line = "%sLOOSE PUCK" % num_prefix
+		else:
+			var shot_label := card_scorer.skills.shot if card_scorer != null else "SHOT"
+			card_line = "%s%s   •   %d MPH   •   %d FT" % [num_prefix, shot_label, roundi(_shot_speed * Hud.MPH_PER_MPS), roundi(feet)]
+		hud.show_goal_card(kicker, card_line, goal_color)
 	_goal_at = goal.global_position
 	net.event(NetSession.Fx.GOAL, [_goal_at])
 	if _replay.recording:
@@ -976,6 +993,9 @@ func _on_goal(goal: Goal) -> void:
 
 func _after_goal() -> void:
 	_replay.stop()
+	camera.clear_goal_focus()
+	hud.set_replay_chrome(false)
+	hud.hide_goal_card()
 	if mode == Mode.GAME:
 		_refresh_hud()
 	if mode == Mode.FREE_SKATE:
@@ -2907,6 +2927,7 @@ func net_event(kind: int, a: Array) -> void:
 			if a.size() == 1 and a[0] is Vector3 and (a[0] as Vector3).is_finite():
 				_goal_at = a[0]
 				scenery.cheer_goal(2.6, 1.0)
+				camera.focus_goal(_goal_at, 1.95)
 				if _replay.recording:
 					_replay.capture()
 					_replay.recording = false

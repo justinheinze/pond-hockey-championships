@@ -138,15 +138,27 @@ func run() -> void:
 	for i in 3:
 		await physics_frame
 	check(game.home.score == 1 and game.phase == game.Phase.GOAL, "tying goal before buzzer")
+	check(game.hud._goal_card.visible and not game.hud._readout_box.visible and game.camera._goal_left > 0.5,
+		"goal opens lower-third card, hides corner telemetry, and punches camera in")
 	for i in 40:
 		await process_frame
 	await snap("goal")
 	for i in 86:
 		await process_frame
 	check(game.phase == game.Phase.REPLAY and game._replay.playing, "slow motion replay")
+	check(game.hud._letter_top.visible and game.hud._replay_bug.visible and game.hud._goal_card.visible,
+		"instant replay displays letterbox bars, corner bug, and goal lower-third")
+	check(game._replay._speed_at(game._replay._time - 1.2) > game._replay._speed_at(game._replay._time - 0.25) + 0.3,
+		"replay speed-ramps from brisk setup into dramatic impact slow-mo")
 	await snap("replay")
 	await button(JOY_BUTTON_A)
 	check(game.phase == game.Phase.DROP and game.camera.is_processing(), "replay skip restores camera")
+	check(not game.hud._letter_top.visible and not game.hud._replay_bug.visible and not game.hud._goal_card.visible,
+		"leaving replay cleanly dismisses letterbox, corner bug, and goal card")
+	game.hud.set_clock(7.4, false)
+	check("." in game.hud._clock.text, "clutch final-10s scorebug displays tenths of a second")
+	game.hud.set_clock(0.0, true)
+	check(game.hud._clock.text == "OT", "overtime scorebug displays OT indicator")
 	for i in 92:
 		await process_frame
 	check(game.overtime, "next goal wins")

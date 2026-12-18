@@ -31,6 +31,10 @@ var _opening_length := 1.0
 var _shake := 0.0
 var _punch_pos := Vector2.ZERO
 var _punch_vel := Vector2.ZERO
+var _goal_focus := Vector3.ZERO
+var _goal_left := 0.0
+var _goal_zoom := 0.0
+var _rush_fov := 0.0
 
 
 func _ready() -> void:
@@ -43,9 +47,22 @@ func _ready() -> void:
 func follow(new_puck: Puck, new_subject: Skater) -> void:
 	puck = new_puck
 	subject = new_subject
+	clear_goal_focus()
 	if subject != null:
 		_focus = subject.global_position
 	_place()
+
+
+## Lean in toward the scoring mouth and tighten broadcast FOV during goal celly.
+func focus_goal(at: Vector3, seconds := 1.95) -> void:
+	_goal_focus = Vector3(at.x, 0.0, at.z)
+	_goal_left = maxf(seconds, 0.0)
+
+
+func clear_goal_focus() -> void:
+	_goal_left = 0.0
+	_goal_zoom = 0.0
+	_rush_fov = 0.0
 
 
 ## Open on a low, wide look across the rink at the far shore, then rise to
@@ -93,6 +110,8 @@ func punch(world_dir: Vector3, amount: float) -> void:
 
 func _process(dt: float) -> void:
 	_opening_left = maxf(0.0, _opening_left - dt)
+	_goal_left = maxf(0.0, _goal_left - dt)
+	_goal_zoom = lerpf(_goal_zoom, 1.0 if _goal_left > 0.0 else 0.0, 1.0 - exp(-4.2 * dt))
 	_shake = maxf(0.0, _shake - dt * 2.6)
 	# Critically damped spring for crisp directional punch settle (~140 ms).
 	var k := 260.0
@@ -131,6 +150,16 @@ func _process(dt: float) -> void:
 		lead *= 0.55
 	elif is_instance_valid(subject):
 		want = want.lerp(subject.render_position(), 0.44)
+	if _goal_left > 0.0:
+		want = want.lerp(_goal_focus, 0.60)
+		lead *= 0.25
+	var rush_target := 0.0
+	if not _shared() and _goal_left <= 0.0 and _opening_left <= 0.0:
+		var runner := puck.carrier if is_instance_valid(puck.carrier) else subject
+		if is_instance_valid(runner) and not runner.frozen:
+			var spd := runner.velocity.length()
+			rush_target = smoothstep(7.4, 11.4, spd) * 2.8
+	_rush_fov = lerpf(_rush_fov, rush_target, 1.0 - exp(-2.8 * dt))
 	want += lead
 	want.y = 0.0
 	_focus = _focus.lerp(want, 1.0 - exp(-follow_speed * dt))
@@ -172,7 +201,8 @@ func _frame() -> void:
 	# Fit the puck and controlled skater inside the safe frame, including the
 	# near boards. Expand immediately on a turnover and ease back into play.
 	var aspect := get_viewport().get_visible_rect().size.aspect()
-	var required := lerpf(35.0, 31.0, smoothstep(8.0, 15.0, absf(x)))
+	var required := lerpf(35.0, 31.0, smoothstep(8.0, 15.0, absf(x))) + _rush_fov - _goal_zoom * 5.2
+	required = clampf(required, 25.0, 42.0)
 	var points := [puck.render_position()]
 	if _shared():
 		for skater in Skater.all:
