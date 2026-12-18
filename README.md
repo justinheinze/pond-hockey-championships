@@ -48,6 +48,7 @@ Download the new zip and replace the old copy. Your skater, career, clubs and tr
 - **Practice.** Free Skate, five skill drills, and a Field Guide to every control.
 - **Locker Room, Team Builder and Trophy Case.** Dress your skater, make up to four clubs of your own, and win fourteen trophies that unlock gear.
 - **Pond Rules or Arcade.** Arcade adds big hits, a heat meter, fire trails and a special move for each of the six skater roles.
+- **A broadcast booth.** Dave and Gordy call the game: an introduction for the mode, the pond and the clubs, goal calls, the last minute, overtime and a recap, with what they say shown on screen. They have their own volume slider in Settings.
 
 Eight clubs each play their own way when the computer runs them: the Frost rush, the Pines trap, the Iron hit.
 
@@ -93,4 +94,4 @@ Everybody needs the same version of the game. Friends connect directly over UDP 
 
 ## License
 
-The game and its source are under the [MIT License](LICENSE). The outdoor hockey sounds are public-domain (CC0) field recordings, credited in [audio/CREDITS.md](audio/CREDITS.md). Made with [Godot 4.8](https://godotengine.org/), which is also MIT licensed.
+The game and its source are under the [MIT License](LICENSE). The outdoor hockey sounds are public-domain (CC0) field recordings, and the announcers' voices are synthesized with ElevenLabs; both are credited in [audio/CREDITS.md](audio/CREDITS.md). Made with [Godot 4.8](https://godotengine.org/), which is also MIT licensed.

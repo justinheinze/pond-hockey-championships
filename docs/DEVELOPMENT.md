@@ -31,8 +31,8 @@ On a Mac, double-clicking **Play.command** in Finder does the same. The launcher
 **Package.command** builds the two zips that go on the [releases page](https://github.com/justinheinze/pond-hockey-championships/releases): a Mac app and a Windows program, each with a short **READ ME FIRST** note. It runs on a Mac. Double-click it or run `./Package.command`, and both zips land in `build/dist`:
 
 ```
-build/dist/Pond-Hockey-Championships-0.13.0-Mac.zip        Apple silicon and Intel
-build/dist/Pond-Hockey-Championships-0.13.0-Windows.zip    64-bit Windows 10 and 11
+build/dist/Pond-Hockey-Championships-0.14.0-Mac.zip        Apple silicon and Intel
+build/dist/Pond-Hockey-Championships-0.14.0-Windows.zip    64-bit Windows 10 and 11
 ```
 
 Mac and Windows copies play online together, and everybody needs a copy from the same build.
@@ -126,10 +126,12 @@ src/rink/        rink.gd, goal.gd, ice_marks.gd (skate cuts), crowd.gd (spectato
                  scenery.gd (builds a pond: sky, lights, trees, snowfall and what is on the bank)
                  landmarks.gd (cabins, fish houses, the lift bridge, Paul and Babe and the other props)
                  kit.gd (small helpers for building props out of boxes and cylinders)
+                 impact_fx.gd (snow, ice and wood chips thrown up by shots, checks and goals)
 src/camera/      broadcast_camera.gd
 src/ui/          hud.gd (scoreboard and banners), field_guide.gd
                  clubhouse.gd (menus, bracket, standings, Team Builder and Trophy Case pages)
 src/audio/       pond_audio.gd (music, ambience and effects)
+                 announcer.gd (the two-voice broadcast booth: which lines to say and when)
 src/net/         net_session.gd (hosting, joining, the lobby, snapshots, events and guessing ahead)
                  net_state.gd (packing skaters and the puck into a snapshot and posing them from one)
                  net_pad.gd (a remote player's controls, as the host hears them)
@@ -141,17 +143,20 @@ server/          worker.js (Cloudflare Worker + SQLite Durable Object), wrangler
 src/dev/         demo_pilot.gd, shot_recorder.gd, regression.gd, local_regression.gd, skills_regression.gd,
                  ai_regression.gd, locker_regression.gd, pond_regression.gd, arcade_regression.gd,
                  career_regression.gd, audio_regression.gd, animation_regression.gd, menu_ux_regression.gd,
-                 online_regression.gd, room_relay_regression.gd, online_film.gd
+                 announcer_regression.gd, online_regression.gd, room_relay_regression.gd, online_film.gd
+tools/           generate_announcer.py (renders the announcers' lines with ElevenLabs; needs your own API key)
 packaging/       the READ ME FIRST notes that go into the Mac and Windows zips
 docs/            the player's manual, this page and the pictures in the README
 shaders/         ice, skate marks, shadows under the blades, rings on the ice, arcade rings,
                  lit windows on the skyline, the northern lights
 art/blender/     skater.blend and the scripts that build and export it
 art/models/      skater.glb (what the game loads)
-audio/           outdoor CC0 hockey Foley WAVs (CREDITS.md), organ/UI cues and build_audio.py
+audio/           outdoor CC0 hockey Foley WAVs (CREDITS.md), organ/UI cues and build_audio.py,
+                 crowd, organ-sting, countdown, buzzer and chime cues from build_broadcast_audio.py
+audio/announcer/ manifest.json (every line the announcers can say) and the rendered clips
 ```
 
-The rink, goals, spectators and everything on the banks of the six ponds are built in Godot. Outdoor hockey Foley, ice, wood-box, snowbank, skate, wind, crowd and horn effects are curated CC0 recordings documented in `audio/CREDITS.md`; `organ.wav`, `tick.wav` and `power.wav` come from `audio/build_audio.py`. The loop settings live in the WAV import files, and Settings volume sliders (`ON-ICE SFX`, `LAKE AMBIENCE`, `CLUBHOUSE MUSIC`) and gamepad layout save alongside locker settings.
+The rink, goals, spectators and everything on the banks of the six ponds are built in Godot. Outdoor hockey Foley, ice, wood-box, snowbank, skate, wind, crowd and horn effects are curated CC0 recordings documented in `audio/CREDITS.md`; `organ.wav`, `tick.wav` and `power.wav` come from `audio/build_audio.py`. The loop settings live in the WAV import files, and Settings volume sliders (`ON-ICE SFX`, `LAKE AMBIENCE`, `CLUBHOUSE MUSIC`, `ANNOUNCERS`) and gamepad layout save alongside locker settings.
 
 Large binary files (`.blend`, `.glb`, `.png`, audio and others listed in `.gitattributes`) are stored with Git LFS.
 
@@ -172,6 +177,7 @@ godot --headless --fixed-fps 60 --path . --script src/dev/career_regression.gd -
 godot --headless --fixed-fps 60 --path . --script src/dev/audio_regression.gd --quit-after 6000
 godot --headless --fixed-fps 60 --path . --script src/dev/animation_regression.gd --quit-after 9000
 godot --headless --fixed-fps 60 --path . --script src/dev/menu_ux_regression.gd --quit-after 3000
+godot --headless --fixed-fps 60 --path . --script src/dev/announcer_regression.gd --quit-after 6000
 ```
 
 The two online suites run in real time, so leave `--fixed-fps` off. `online_regression.gd` tests lobby, puck drop, remote controls, leaving, late refusal, goals, replays, host pause, rematch and a slow/lossy link (`ONLINE failures=0`). `room_relay_regression.gd` spins up `server/dev_relay.mjs` and tests 6-character room codes, STUN decoding, direct UDP hole punching, automatic punch-timeout relay fallback and a mixed 3-player direct + WebSocket-relayed match (`ROOM RELAY REGRESSION failures=0`).
