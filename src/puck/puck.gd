@@ -44,6 +44,8 @@ var reserved_team: Team
 var blaze := 0.0
 ## Half the rink's length and width, set by the match. Beyond it the puck is in the snow.
 var rink_half := Vector2(22.0, 11.0)
+## Surface normal of the last snowbank or goal collision (for impact spray direction).
+var last_hit_normal := Vector3.UP
 
 var _prev_pos := Vector3.ZERO
 ## Online: how far the drawn puck is from the real one, eased away.
@@ -197,6 +199,7 @@ func _tick_free(dt: float) -> void:
 		pass_bank = false
 		var into := velocity.dot(n)
 		if into < -2.0:
+			last_hit_normal = n
 			banked.emit(-into, hit.get_collider() is Goal)
 		if into < 0.0:
 			var along := velocity - n * into

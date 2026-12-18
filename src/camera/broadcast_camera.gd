@@ -29,6 +29,8 @@ var _focus := Vector3.ZERO
 var _opening_left := 0.0
 var _opening_length := 1.0
 var _shake := 0.0
+var _punch_pos := Vector2.ZERO
+var _punch_vel := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -67,17 +69,43 @@ func hurry(seconds: float) -> void:
 		_opening_left = _opening_length * (1.0 - maxf(done, 0.55))
 
 
-## Rattle the picture: 0..1. Used by arcade rules for big hits and specials.
+## Rattle the picture: 0..1. Used for big hits, post clangs, goals and specials.
 func shake(amount: float) -> void:
 	_shake = maxf(_shake, clampf(amount, 0.0, 1.0))
+
+
+## Directional camera recoil impulse in world space (for slapshots, one-timers, goals).
+func punch(world_dir: Vector3, amount: float) -> void:
+	var a := clampf(amount, 0.0, 1.0)
+	if a <= 0.001 or world_dir.length_squared() < 0.0001:
+		return
+	var d := world_dir.normalized()
+	# Project onto camera right/up so the recoil matches screen direction.
+	var sx := d.dot(global_basis.x)
+	var sy := d.dot(global_basis.y) - d.dot(global_basis.z) * 0.25
+	var v := Vector2(sx, sy)
+	if v.length_squared() < 0.0001:
+		v = Vector2(0.0, -1.0)
+	else:
+		v = v.normalized()
+	_punch_vel += v * (a * 3.8)
 
 
 func _process(dt: float) -> void:
 	_opening_left = maxf(0.0, _opening_left - dt)
 	_shake = maxf(0.0, _shake - dt * 2.6)
+	# Critically damped spring for crisp directional punch settle (~140 ms).
+	var k := 260.0
+	var damp := 26.0
+	var acc := -k * _punch_pos - damp * _punch_vel
+	_punch_vel += acc * minf(dt, 0.05)
+	_punch_pos += _punch_vel * minf(dt, 0.05)
+	if _punch_pos.length_squared() < 0.000001 and _punch_vel.length_squared() < 0.00001:
+		_punch_pos = Vector2.ZERO
+		_punch_vel = Vector2.ZERO
 	var rattle := _shake * _shake * 0.22
-	h_offset = sin(Time.get_ticks_msec() * 0.071) * rattle
-	v_offset = cos(Time.get_ticks_msec() * 0.093) * rattle
+	h_offset = sin(Time.get_ticks_msec() * 0.071) * rattle + clampf(_punch_pos.x, -0.35, 0.35)
+	v_offset = cos(Time.get_ticks_msec() * 0.093) * rattle + clampf(_punch_pos.y, -0.25, 0.25)
 	if is_instance_valid(showcase):
 		_place()
 		return

@@ -90,9 +90,13 @@ var _model: Skater         ## the skater on show in the locker room
 var _model_turn := 0.0     ## where the turntable is
 var _model_hold := 0.0     ## seconds it stays put after a change
 var sound := PondAudio.new()
+var impact_fx := ImpactFx.new()
 var _replay := GoalReplay.new()
 var _goal_at := Vector3.ZERO
 var _is_demo := false
+var _in_script := false
+var _hitstop_until_usec := 0
+var _scrape_rumble_cd := {}
 var _default_skill := 0.6
 ## Online play: the connection, and where the Online Play pages are.
 var net := NetSession.new()
@@ -153,7 +157,11 @@ func _ready() -> void:
 	_default_skill = ai_skill
 	add_child(sound)
 	sound.puck = puck
-	puck.banked.connect(func(speed: float, wood: bool) -> void: sound.bank(speed, wood, puck.global_position))
+	add_child(impact_fx)
+	impact_fx.relay = func(kind: String, args: Array) -> void:
+		if net.hosting():
+			net.event({"burst": NetSession.Fx.BURST, "ring": NetSession.Fx.RING, "flash": NetSession.Fx.FLASH}[kind], args)
+	puck.banked.connect(_on_puck_banked)
 	puck.bounced_ice.connect(func(speed: float) -> void: sound.puck_bounce(speed, puck.global_position))
 	get_tree().auto_accept_quit = false
 	menu.roster = roster
@@ -242,7 +250,8 @@ func _ready() -> void:
 			add_child(recorder)
 	# Tests, the demo and the simulator always use the stock looks, and go
 	# straight to the face-off.
-	if "--script" in OS.get_cmdline_args() or "--demo" in args or _sim_left > 0.0:
+	_in_script = "--script" in OS.get_cmdline_args()
+	if _in_script or "--demo" in args or _sim_left > 0.0:
 		locker.path = ""
 		opening_seconds = 0.0
 		if not relay_given:
@@ -433,6 +442,9 @@ func _add_arcade() -> void:
 
 
 func _clear() -> void:
+	_clear_hitstop()
+	impact_fx.clear()
+	_scrape_rumble_cd.clear()
 	if arcade != null:
 		remove_child(arcade)
 		arcade.queue_free()
@@ -503,9 +515,9 @@ func _spawn(team: Team, count: int) -> void:
 		skater.pass_made.connect(_on_pass.bind(skater))
 		skater.stripped.connect(_on_steal)
 		skater.poked.connect(func() -> void: sound.stick_clack(0.24, skater.global_position))
-		skater.stick_lifted.connect(func(victim: Skater) -> void: sound.stick_clack(0.50, victim.global_position))
-		skater.body_bumped.connect(func(victim: Skater, impact: float) -> void: sound.body_bump(impact, victim.global_position))
-		skater.shot_blocked.connect(func(speed: float) -> void: sound.shot_block(speed, skater.global_position))
+		skater.stick_lifted.connect(_on_stick_lifted.bind(skater))
+		skater.body_bumped.connect(_on_body_bumped.bind(skater))
+		skater.shot_blocked.connect(_on_shot_blocked.bind(skater))
 		skater.caught_puck.connect(func(speed: float, was_pass: bool) -> void: sound.catch_puck(speed, was_pass, skater.global_position))
 		skater.puck_bobbled.connect(func(speed: float) -> void: sound.stick_clack(clampf(0.28 + speed * 0.01, 0.28, 0.48), skater.global_position))
 		skater.stride_pushed.connect(_on_stride.bind(skater))
@@ -572,6 +584,16 @@ func _game_tick(dt: float) -> void:
 			for brain in _brains:
 				brain.seconds_left = clock
 				brain.sudden_death = overtime
+			if not _is_demo and _sim_left < 0.0 and not _in_script:
+				for player in roster.players:
+					var s := player.skater
+					if not is_instance_valid(s) or s.frozen:
+						continue
+					var cd := maxf(0.0, float(_scrape_rumble_cd.get(s, 0.0)) - dt)
+					if s.scrape > 0.72 and s.velocity.length() > 5.5 and cd <= 0.0:
+						player.rumble(0.14, 0.06, 0.06)
+						cd = 0.18
+					_scrape_rumble_cd[s] = cd
 		Phase.GOAL, Phase.REPLAY:
 			_phase_time -= dt
 			if _phase_time <= 0.0:
@@ -590,6 +612,7 @@ func _game_tick(dt: float) -> void:
 
 
 func _process(dt: float) -> void:
+	_tick_hitstop()
 	if is_instance_valid(_model):
 		# A slow turntable. It waits a moment after each change so the player
 		# can see what they just picked.
@@ -749,11 +772,100 @@ func _refresh_unlocks() -> void:
 
 # ------------------------------------------------------------------- things happen --
 
+func _on_puck_banked(speed: float, wood: bool) -> void:
+	sound.bank(speed, wood, puck.global_position)
+	var n := puck.last_hit_normal
+	if wood and speed >= 5.0:
+		impact_fx.wood_clang(puck.global_position, n, clampf(speed / 22.0, 0.25, 1.35))
+		if speed >= 10.0 and mode != Mode.ATTRACT:
+			var amt := clampf(speed / 48.0, 0.08, 0.22)
+			camera.shake(amt)
+			if net.hosting():
+				net.event(NetSession.Fx.SHAKE, [amt])
+		if puck.last_shooter != null and puck.last_shooter.is_human and not _is_demo and speed >= 8.0:
+			puck.last_shooter.player.rumble(0.35, 0.22, 0.09)
+	elif not wood and speed >= 6.5:
+		impact_fx.snow_burst(puck.global_position, n, clampf(speed / 22.0, 0.25, 1.25))
+
+
+func _on_stick_lifted(victim: Skater, skater: Skater) -> void:
+	sound.stick_clack(0.50, victim.global_position)
+	if not _is_demo:
+		if skater.is_human:
+			skater.player.rumble(0.16, 0.05, 0.05)
+		if victim.is_human:
+			victim.player.rumble(0.18, 0.08, 0.06)
+
+
+func _on_shot_blocked(speed: float, skater: Skater) -> void:
+	sound.shot_block(speed, skater.global_position)
+	if speed >= 10.0:
+		impact_fx.check_burst(skater.global_position, clampf(speed / 28.0, 0.25, 0.95))
+	if skater.is_human and not _is_demo:
+		skater.player.rumble(0.28, 0.44, 0.11)
+
+
+func _on_body_bumped(victim: Skater, impact: float, skater: Skater) -> void:
+	sound.body_bump(impact, victim.global_position)
+	if impact < 2.2:
+		return
+	var mid := (skater.global_position + victim.global_position) * 0.5
+	impact_fx.check_burst(mid, clampf(impact / 7.5, 0.25, 1.3))
+	if impact >= 3.5 and mode != Mode.ATTRACT:
+		var amt := clampf(impact / 22.0, 0.07, 0.18)
+		camera.shake(amt)
+		if net.hosting():
+			net.event(NetSession.Fx.SHAKE, [amt])
+	if not _is_demo:
+		if skater.is_human:
+			skater.player.rumble(0.22, 0.30, 0.09)
+		if victim.is_human:
+			victim.player.rumble(0.28, 0.38, 0.11)
+
+
+## Brief visual-only impact pause in live offline human play (never touches sim/tests/online).
+func _hitstop(seconds: float) -> void:
+	if seconds <= 0.0 or _in_script or _is_demo or _sim_left > 0.0 or net.active() or mode == Mode.ATTRACT or get_tree().paused:
+		return
+	var until := Time.get_ticks_usec() + int(clampf(seconds, 0.01, 0.07) * 1000000.0)
+	if until > _hitstop_until_usec:
+		_hitstop_until_usec = until
+	Engine.time_scale = 0.08
+
+
+func _tick_hitstop() -> void:
+	if _hitstop_until_usec > 0 and (Time.get_ticks_usec() >= _hitstop_until_usec or get_tree().paused or net.active()):
+		_clear_hitstop()
+
+
+func _clear_hitstop() -> void:
+	_hitstop_until_usec = 0
+	if not is_equal_approx(Engine.time_scale, 1.0):
+		Engine.time_scale = 1.0
+
+
 func _on_shot(speed: float) -> void:
+	var shooter := puck.last_touch
+	var kind := shooter.skills.shot if shooter != null else "WRIST"
 	if arcade == null or puck.blaze < 1.0:
-		var shooter := puck.last_touch
-		var kind := shooter.skills.shot if shooter != null else "WRIST"
 		sound.shot(kind, speed, puck.global_position)
+	var is_one_timer := kind == "ONE-TIMER"
+	var is_slap := kind == "SLAP" or speed >= 26.0
+	var power := clampf((speed - 13.0) / 20.0, 0.0, 1.2)
+	if speed >= 18.0 or is_one_timer:
+		impact_fx.shot_burst(puck.global_position, puck.velocity, power, is_one_timer)
+	if mode != Mode.ATTRACT:
+		if is_one_timer:
+			camera.punch(puck.velocity, 0.26)
+			camera.shake(0.16)
+			if net.hosting():
+				net.event(NetSession.Fx.SHAKE, [0.16])
+			_hitstop(0.036)
+		elif is_slap:
+			camera.punch(puck.velocity, 0.14)
+			camera.shake(0.08)
+			if net.hosting():
+				net.event(NetSession.Fx.SHAKE, [0.08])
 	_shot_speed = speed
 	_shot_from = puck.global_position
 	_stats["shots"] += 1
@@ -774,7 +886,12 @@ func _on_shot(speed: float) -> void:
 			hud.local_shot(puck.last_touch.player, speed)
 		else:
 			hud.set_last_shot(speed, puck.last_touch.skills)
-		puck.last_touch.player.rumble(0.15, 0.36, 0.1)
+		if is_one_timer:
+			puck.last_touch.player.rumble(0.45, 0.78, 0.16)
+		elif is_slap:
+			puck.last_touch.player.rumble(0.26, 0.56, 0.13)
+		else:
+			puck.last_touch.player.rumble(0.12, 0.24, 0.075)
 
 
 func _on_goal(goal: Goal) -> void:
@@ -795,6 +912,14 @@ func _on_goal(goal: Goal) -> void:
 	var cannon := arcade != null and puck.blaze >= 1.0
 	scorers.score += 2 if long else 1
 	sound.goal(goal.global_position)
+	var goal_color := scorers.color if mode != Mode.FREE_SKATE else Hud.GOLD
+	impact_fx.goal_pop(goal.global_position, goal.front_normal(), goal_color, arcade == null)
+	if mode != Mode.ATTRACT:
+		camera.punch(-goal.front_normal(), 0.28)
+		camera.shake(0.28)
+		if net.hosting() and arcade == null:
+			net.event(NetSession.Fx.SHAKE, [0.28])
+		_hitstop(0.052)
 	for player in roster.players:
 		if not _is_demo and player.skater != null and player.skater.team == scorers:
 			player.rumble(0.4, 0.55, 0.24)
@@ -867,6 +992,8 @@ func _on_puck_lost() -> void:
 		return
 	_record(false)
 	sound.hit("bank", 0.62, 0.86, puck.global_position)
+	var inward := -Vector3(puck.global_position.x, 0.0, puck.global_position.z)
+	impact_fx.snow_burst(puck.global_position, inward, 1.15)
 	_stats["lost"] += 1
 	var half := rink.half_extents()
 	var where := puck.global_position
@@ -897,6 +1024,8 @@ func _on_puck_gained(carrier: Skater) -> void:
 		carrier.team.completed += 1
 		if arcade != null:
 			arcade.earn(carrier.team, "pass")
+		if carrier.is_human and not _is_demo:
+			carrier.player.rumble(0.14, 0.08, 0.05)
 	puck.last_shooter = null
 	if mode == Mode.GAME:
 		if not is_instance_valid(carrier.skills.return_to):
@@ -909,6 +1038,8 @@ func _pass_attempt(by: Skater) -> void:
 	_stats["passes"] += 1
 	by.team.passes += 1
 	sound.pass_puck(by.skills.pass_kind, by.global_position)
+	if by.is_human and not _is_demo:
+		by.player.rumble(0.10, 0.05, 0.045)
 
 
 func _on_pass(to: Skater, from: Skater) -> void:
@@ -936,6 +1067,7 @@ func _on_big_hit(_victim: Skater, by: Skater) -> void:
 	if now - _last_boom > 120:
 		_last_boom = now
 		sound.hit("boom", 0.54, 1.0, _victim.global_position if is_instance_valid(_victim) else Vector3.INF)
+		_hitstop(0.045)
 
 
 func _on_heat_full(team: Team) -> void:
@@ -1055,6 +1187,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _title() -> void:
+	_clear_hitstop()
 	sound.preview_music = false
 	if net.active():
 		net.leave()
@@ -1332,6 +1465,7 @@ func _connection_changed(device: int, connected: bool) -> void:
 
 
 func _pause() -> void:
+	_clear_hitstop()
 	if net.watching():
 		# Only the host can stop the game. This is a menu over the top of it.
 		_show_pause()
@@ -2257,6 +2391,7 @@ func _quit_game() -> void:
 	if _exiting:
 		return
 	_exiting = true
+	_clear_hitstop()
 	net.leave()
 	sound.shutdown()
 	get_tree().paused = true
@@ -2267,6 +2402,7 @@ func _quit_game() -> void:
 
 
 func _exit_tree() -> void:
+	_clear_hitstop()
 	roster.clear()
 
 
@@ -2728,18 +2864,34 @@ func net_event(kind: int, a: Array) -> void:
 			if camera.establishing():
 				camera.hurry(0.5)
 		NetSession.Fx.BURST:
-			if arcade != null and a.size() == 7 and a[0] is Vector3 and a[1] is Color and a[2] is int \
+			if a.size() == 7 and a[0] is Vector3 and a[1] is Color and a[2] is int \
 					and a[3] is float and a[4] is float and a[5] is float and a[6] is float and (a[0] as Vector3).is_finite():
-				arcade.burst(a[0], a[1], clampi(a[2], 1, 160), clampf(a[3], 0.0, 20.0), clampf(a[4], 0.1, 3.0),
-					clampf(a[5], 0.01, 1.0), clampf(a[6], 0.0, 30.0))
+				var count := clampi(a[2], 1, 160)
+				var speed := clampf(a[3], 0.0, 20.0)
+				var life := clampf(a[4], 0.1, 3.0)
+				var size := clampf(a[5], 0.01, 1.0)
+				var fall := clampf(a[6], 0.0, 30.0)
+				if arcade != null:
+					arcade.burst(a[0], a[1], count, speed, life, size, fall)
+				elif impact_fx != null:
+					impact_fx.burst(a[0], a[1], count, speed, life, size, fall)
 		NetSession.Fx.RING:
-			if arcade != null and a.size() == 4 and a[0] is Vector3 and a[1] is Color and a[2] is float \
+			if a.size() == 4 and a[0] is Vector3 and a[1] is Color and a[2] is float \
 					and a[3] is float and (a[0] as Vector3).is_finite():
-				arcade.ring(a[0], a[1], clampf(a[2], 0.1, 12.0), clampf(a[3], 0.1, 3.0))
+				var reach := clampf(a[2], 0.1, 12.0)
+				var dur := clampf(a[3], 0.1, 3.0)
+				if arcade != null:
+					arcade.ring(a[0], a[1], reach, dur)
+				elif impact_fx != null:
+					impact_fx.ring(a[0], a[1], reach, dur)
 		NetSession.Fx.FLASH:
-			if arcade != null and a.size() == 3 and a[0] is Vector3 and a[1] is Color and a[2] is float \
+			if a.size() == 3 and a[0] is Vector3 and a[1] is Color and a[2] is float \
 					and (a[0] as Vector3).is_finite():
-				arcade.flash(a[0], a[1], clampf(a[2], 0.0, 10.0))
+				var energy := clampf(a[2], 0.0, 10.0)
+				if arcade != null:
+					arcade.flash(a[0], a[1], energy)
+				elif impact_fx != null:
+					impact_fx.flash(a[0], a[1], energy)
 		NetSession.Fx.SHAKE:
 			if a.size() == 1 and a[0] is float and is_finite(a[0]):
 				camera.shake(clampf(a[0], 0.0, 2.0))

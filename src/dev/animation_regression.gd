@@ -271,6 +271,48 @@ func run() -> void:
 	for s in game.home.skaters:
 		styles[s.celebrate_style] = true
 	check(styles.size() == 4, "all four celebrating teammates perform distinct celebration styles")
+	check(game.impact_fx._chips.size() >= 40 and game.impact_fx._active.size() >= 2,
+		"scoring a goal pops snow chips, frost ring and flash through ImpactFx")
+	check(is_equal_approx(Engine.time_scale, 1.0), "visual hitstop never alters Engine.time_scale during scripted tests")
+
+	# ------------------------------------ Pass 1 impact FX & camera punch --
+	game.impact_fx.clear()
+	seed(4242)
+	var expected_rand := randi()
+	seed(4242)
+	game.impact_fx.snow_burst(Vector3(0.0, 0.0, 12.0), Vector3(0.0, 0.0, -1.0), 1.0)
+	game.impact_fx.wood_clang(Vector3(16.0, 0.15, 0.0), Vector3(-1.0, 0.0, 0.0), 1.1)
+	game.impact_fx.shot_burst(Vector3.ZERO, Vector3(1.0, 0.0, 0.0), 1.0, true)
+	game.impact_fx.check_burst(Vector3(2.0, 0.0, 1.0), 0.9)
+	check(randi() == expected_rand, "ImpactFx never perturbs Godot global RNG")
+	check(game.impact_fx._chips.size() >= 80 and game.impact_fx._active.size() >= 4,
+		"ImpactFx spawns chips, rings and flashes for snow, wood, shots and checks")
+	# Flood beyond MAX_CHIPS / MAX_ACTIVE and verify caps hold and decay cleanly to zero.
+	for i in 30:
+		game.impact_fx.snow_burst(Vector3.ZERO, Vector3.UP, 0.8)
+	check(game.impact_fx._chips.size() <= ImpactFx.MAX_CHIPS and game.impact_fx._active.size() <= ImpactFx.MAX_ACTIVE,
+		"ImpactFx enforces MAX_CHIPS and MAX_ACTIVE budgets")
+	await frames(70)
+	check(game.impact_fx.active_count() == 0, "ImpactFx auto-cleans expired chips, rings and flashes")
+
+	# Pond Rules online net_event fallback routes BURST / RING / FLASH to ImpactFx.
+	game.arcade = null
+	game.net_event(NetSession.Fx.BURST, [Vector3.ZERO, Color.WHITE, 12, 3.0, 0.3, 0.06, 9.5])
+	game.net_event(NetSession.Fx.RING, [Vector3.ZERO, Color.GOLD, 1.4, 0.2])
+	game.net_event(NetSession.Fx.FLASH, [Vector3.ZERO, Color.GOLD, 1.5])
+	check(game.impact_fx._chips.size() == 12 and game.impact_fx._active.size() == 2,
+		"online Pond Rules net_event routes BURST, RING and FLASH to ImpactFx")
+	game.impact_fx.clear()
+
+	# Directional camera spring recoil punches and settles smoothly back to zero.
+	game.camera.shake(0.0)
+	game.camera._shake = 0.0
+	game.camera.punch(Vector3(1.0, 0.0, 0.0), 0.35)
+	await frames(3)
+	var peak_offset := Vector2(game.camera.h_offset, game.camera.v_offset).length()
+	await frames(40)
+	var rest_offset := Vector2(game.camera.h_offset, game.camera.v_offset).length()
+	check(peak_offset > 0.015 and rest_offset < 0.005, "camera punch produces crisp directional recoil and settles to rest")
 
 	print("ANIMATION REGRESSION failures=", failed)
 	quit(1 if failed else 0)
