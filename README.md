@@ -367,15 +367,15 @@ src/ui/          hud.gd (scoreboard and banners), field_guide.gd
 src/audio/       pond_audio.gd (music, ambience and effects)
 src/dev/         demo_pilot.gd, shot_recorder.gd, regression.gd, local_regression.gd, skills_regression.gd,
                  ai_regression.gd, locker_regression.gd, pond_regression.gd, arcade_regression.gd,
-                 career_regression.gd
+                 career_regression.gd, audio_regression.gd, animation_regression.gd
 shaders/         ice, skate marks, shadows under the blades, rings on the ice, arcade rings,
                  lit windows on the skyline, the northern lights
 art/blender/     skater.blend and the scripts that build and export it
 art/models/      skater.glb (what the game loads)
-audio/           original WAVs and build_audio.py
+audio/           outdoor CC0 hockey Foley WAVs (CREDITS.md), organ/UI cues and build_audio.py
 ```
 
-The rink, goals, spectators and everything on the banks of the six ponds are built in Godot. Rebuild the synthesized audio with `python3 audio/build_audio.py`. The loop settings live in the WAV import files.
+The rink, goals, spectators and everything on the banks of the six ponds are built in Godot. Outdoor hockey Foley, ice, wood-box, snowbank, skate, wind, crowd and horn effects are curated CC0 recordings documented in `audio/CREDITS.md`; `organ.wav`, `tick.wav` and `power.wav` come from `audio/build_audio.py`. The loop settings live in the WAV import files, and pause-menu volume sliders (`ON-ICE SFX`, `LAKE AMBIENCE`, `CLUBHOUSE MUSIC`) save alongside locker settings.
 
 Large binary files (`.blend`, `.glb`, `.png`, audio and others listed in `.gitattributes`) are stored with Git LFS.
 
@@ -393,6 +393,8 @@ godot --headless --fixed-fps 60 --path . --script src/dev/locker_regression.gd -
 godot --headless --fixed-fps 60 --path . --script src/dev/pond_regression.gd --quit-after 9000
 godot --headless --fixed-fps 60 --path . --script src/dev/arcade_regression.gd --quit-after 12000
 godot --headless --fixed-fps 60 --path . --script src/dev/career_regression.gd --quit-after 9000
+godot --headless --fixed-fps 60 --path . --script src/dev/audio_regression.gd --quit-after 6000
+godot --headless --fixed-fps 60 --path . --script src/dev/animation_regression.gd --quit-after 9000
 ```
 
 The suites, the demo and the simulator always use the stock looks and start on Lake Nokomis, so they never read or change your saved locker.

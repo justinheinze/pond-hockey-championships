@@ -16,9 +16,18 @@ signal shot_taken(speed: float)
 signal pass_made(to: Skater)
 ## Emitted on the skater who just had the puck poked away.
 signal stripped(by: Skater)
+signal poked
+signal body_bumped(victim: Skater, impact: float)
+signal stick_lifted(victim: Skater)
+signal shot_blocked(speed: float)
+signal caught_puck(speed: float, was_pass: bool)
+signal puck_bobbled(speed: float)
+signal stride_pushed(power: float)
 
 ## Every skater currently on the ice.
 static var all: Array[Skater] = []
+## Isolated match simulation RNG so audio, VFX and UI never perturb gameplay.
+static var sim_rng := RandomNumberGenerator.new()
 
 @export_group("Skating")
 ## Top speed in m/s while skating normally.
@@ -89,6 +98,7 @@ var pose_reset := 0
 var stick_input := 0.0
 var deke := 0.0
 var celebrating := false
+var celebrate_style := 0
 var number := 0
 
 ## The side this skater plays for.
@@ -324,10 +334,13 @@ func _physics_process(dt: float) -> void:
 	if thrust > 0.01:
 		# Quick short steps off the mark, then long strides with a glide in
 		# each one: about three pushes a second starting, 1.5 at a cruise.
+		var step_before := floori(_stride / PI)
 		var cadence := lerpf(1.3, 0.72, smoothstep(0.8, 6.5, speed)) * (0.86 + 0.28 * thrust)
 		if intent_hustle and not skills.tired:
 			cadence += 0.12
 		_stride += dt * TAU * cadence * smoothstep(0.02, 0.32, thrust)
+		if floori(_stride / PI) > step_before and thrust > 0.18 and not intent_brake and skills.backstride < 0.5:
+			stride_pushed.emit(clampf(thrust * (1.25 if intent_hustle and not skills.tired else 1.0), 0.2, 1.25))
 
 
 	# Glide.
@@ -515,6 +528,7 @@ func release_shot(one_timer := false) -> void:
 	if is_human:
 		var bias := -1.0 if velocity.dot(dir.cross(Vector3.UP)) > 0 else 1.0
 		dir = dir.rotated(Vector3.UP, bias * (1.0 - skills.accuracy) * 0.063)
+	skills.shot_side = -1.0 if backhand and not loaded and not one_timer else 1.0
 	skills.shot_follow = 1.0
 	_launch(dir * (speed + maxf(0.0, velocity.dot(dir)) * 0.4))
 	if loaded and Arcade.live != null:
@@ -537,6 +551,8 @@ func pass_puck(power := 0.0, kind := Pass.FLAT) -> void:
 		dir.z += 1.3 if global_position.z >= 0 else -1.3
 		dir = dir.normalized()
 	_follow = 0.6
+	skills.pass_kind = kind
+	skills.pass_follow = 1.0
 	_launch(dir * speed + Vector3.UP * (3.3 if kind == Pass.SAUCER else 0.0), true)
 
 
@@ -544,6 +560,8 @@ func pass_to(mate: Skater, power := 0.0, kind := Pass.FLAT) -> void:
 	if puck == null or mate == null or mate == self or skills.stick_lock > 0:
 		return
 	_follow = 0.6
+	skills.pass_kind = kind
+	skills.pass_follow = 1.0
 	var p := puck
 	var origin := p.global_position
 	var dist := origin.distance_to(mate.global_position)
@@ -619,6 +637,7 @@ func poke() -> void:
 	_poke_time = 0.2
 	_poke_cooldown = 0.5
 	_follow = 1.0
+	poked.emit()
 
 
 ## Called on a skater who has just lost the puck: they can't grab it straight back.
@@ -683,6 +702,8 @@ func flip_puck() -> void:
 		return
 	_follow = 0.8
 	skills.shot = "FLIP"
+	skills.shot_side = 1.0
+	skills.shot_follow = 0.72
 	skills.accuracy = 1.0
 	_launch(aim_direction() * 10.0 + Vector3.UP * 6.5)
 
@@ -780,9 +801,11 @@ func _try_pickup() -> void:
 	if skills.blocking and to_feet < 1.12 and p.velocity.length() > 5 and p.last_touch != self:
 		var normal := (p.global_position - global_position).slide(Vector3.UP).normalized()
 		if normal.length_squared() > 0.5 and p.velocity.dot(normal) < 0:
+			var incoming := p.velocity.length()
 			p.knock_loose(p.velocity.bounce(normal) * 0.37, self)
 			_pickup_cooldown = 0.18
 			skills.notify("BLOCK")
+			shot_blocked.emit(incoming)
 			if team != null:
 				team.count("blocks")
 			if is_human:
@@ -804,9 +827,11 @@ func _try_pickup() -> void:
 	if closing < limit:
 		var action := skills.queued if intended else ""
 		skills.queued = ""
+		skills.catch_recoil = clampf(closing / 16.0, 0.15, 1.0)
 		p.attach(self)
 		_settle_time = 0.28 if intended else 0.4
 		puck_gained.emit()
+		caught_puck.emit(closing, intended)
 		if action == "shot":
 			begin_charge()
 			release_shot(true)
@@ -819,12 +844,15 @@ func _try_pickup() -> void:
 		p.knock_loose(p.velocity * 0.42 + velocity * 0.2, self)
 		_pickup_cooldown = 0.19
 		skills.notify("BOBBLE")
+		puck_bobbled.emit(closing)
 	elif to_feet < 0.45:
 		# Too hot to handle: it glances off the skates.
+		var incoming := p.velocity.length()
 		var away := (p.global_position - global_position)
 		away.y = 0.0
 		p.velocity = p.velocity.bounce(away.normalized()) * 0.35
 		p.last_touch = self
+		shot_blocked.emit(incoming * 0.7)
 
 
 func _try_strip() -> void:
@@ -842,9 +870,9 @@ func _try_strip() -> void:
 	var near_body := flat.distance_to(Vector2(global_position.x, global_position.z)) < 0.9
 	if not near_blade and (not near_body or skills.defend.length() > 0.3):
 		return
-	var scatter := Vector3(randf_range(-0.7, 0.7), 0.0, randf_range(-0.7, 0.7))
+	var scatter := Vector3(sim_rng.randf_range(-0.7, 0.7), 0.0, sim_rng.randf_range(-0.7, 0.7))
 	var dir := (facing() + scatter).normalized()
-	p.knock_loose(dir * randf_range(3.5, 6.0) + velocity * 0.5, self)
+	p.knock_loose(dir * sim_rng.randf_range(3.5, 6.0) + velocity * 0.5, self)
 	victim.lose_puck(0.7)
 	victim.stripped.emit(self)
 	_pickup_cooldown = 0.12

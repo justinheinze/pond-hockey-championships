@@ -163,7 +163,7 @@ func run() -> void:
 	await seconds(0.5)
 	check(rules.ready(us) and not us.tally.has("specials"), "the computer leaves a person's special alone")
 	await tap(KEY_X)
-	check(us.tally.get("specials", 0) == 1 and rules.heat(us) < 5.0 and hud._heat_notes[0].text == "",
+	check(us.tally.get("specials", 0) == 1 and rules.heat(us) < Arcade.HEAT["steal"] + 2.0 and hud._heat_notes[0].text == "",
 		"X fires the special and empties the meter")
 	await snap("arcade_special")
 

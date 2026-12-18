@@ -17,6 +17,10 @@ var looks: Array[SkaterLook] = []
 var pond := 0
 ## Pond rules (0) or arcade (1), as last picked when setting up a game.
 var rules := 0
+## Audio mix levels (0.0 .. 1.0).
+var sfx_volume := 1.0
+var ambience_volume := 1.0
+var music_volume := 1.0
 ## Clubs made in the Team Builder, oldest first. Team.customs points here.
 var clubs: Array = []
 ## The career in progress, if there is one.
@@ -87,6 +91,9 @@ func load_file() -> bool:
 		return false
 	pond = posmod(int(file.get_value("game", "pond", 0)), Pond.COUNT)
 	rules = clampi(int(file.get_value("game", "rules", 0)), 0, 1)
+	sfx_volume = clampf(float(file.get_value("audio", "sfx", 1.0)), 0.0, 1.0)
+	ambience_volume = clampf(float(file.get_value("audio", "ambience", 1.0)), 0.0, 1.0)
+	music_volume = clampf(float(file.get_value("audio", "music", 1.0)), 0.0, 1.0)
 	for slot in SLOTS:
 		var section := "player%d" % (slot + 1)
 		if not file.has_section(section):
@@ -130,6 +137,9 @@ func save() -> bool:
 	var file := ConfigFile.new()
 	file.set_value("game", "pond", pond)
 	file.set_value("game", "rules", rules)
+	file.set_value("audio", "sfx", snappedf(sfx_volume, 0.05))
+	file.set_value("audio", "ambience", snappedf(ambience_volume, 0.05))
+	file.set_value("audio", "music", snappedf(music_volume, 0.05))
 	for slot in SLOTS:
 		var data := looks[slot].to_dict()
 		for key: String in data:

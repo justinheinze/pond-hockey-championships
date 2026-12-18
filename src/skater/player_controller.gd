@@ -74,8 +74,9 @@ func _physics_process(dt: float) -> void:
 		_flick_ready = true
 
 	# Arcade: the special, when the team's meter is full.
-	if Arcade.live != null and _special_pressed(dt) and Arcade.live.use(skater):
+	if Arcade.live != null and _special_pressed(dt, pro) and Arcade.live.use(skater):
 		skater.cancel_charge()
+		skater.intent_brake = false
 		skill.pass_held = false
 		skill.pass_load = 0.0
 		return
@@ -159,10 +160,14 @@ func _physics_process(dt: float) -> void:
 
 
 ## X on the keyboard (6 for the arrow keys), or both triggers squeezed together.
-func _special_pressed(dt: float) -> bool:
+## On Skill Stick both triggers must arrive within 0.22s so holding Vision (LT)
+## and tapping Pass (RT) never misfires. On Classic, squeezing the other trigger
+## while already hustling (RT) or braking (LT) fires straight away.
+func _special_pressed(dt: float, pro: bool) -> bool:
 	_lt_age = 0.0 if hit("pad_lt") else _lt_age + dt
 	_rt_age = 0.0 if hit("pad_rt") else _rt_age + dt
-	var both := held("pad_lt") and held("pad_rt") and minf(_lt_age, _rt_age) == 0.0 and maxf(_lt_age, _rt_age) < 0.22
+	var triggers := held("pad_lt") and held("pad_rt") and minf(_lt_age, _rt_age) == 0.0
+	var both := triggers and (not pro or maxf(_lt_age, _rt_age) < 0.22)
 	return hit("special") or both
 
 

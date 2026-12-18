@@ -8,6 +8,7 @@ signal lost_in_snow
 signal shot(speed: float)
 signal passed(by: Skater)
 signal banked(speed: float, wood: bool)
+signal bounced_ice(speed: float)
 ## Someone picked the puck up (new_carrier is never null).
 signal gained(new_carrier: Skater)
 
@@ -202,6 +203,7 @@ func _tick_free(dt: float) -> void:
 	if global_position.y < REST_Y:
 		global_position.y = REST_Y
 		if velocity.y < -2.0:
+			bounced_ice.emit(-velocity.y)
 			velocity.y = -velocity.y * 0.25
 			velocity.x *= 0.9
 			velocity.z *= 0.9

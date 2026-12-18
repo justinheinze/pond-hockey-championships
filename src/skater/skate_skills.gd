@@ -41,6 +41,11 @@ var cut_time := 0.0
 var queued := ""
 var queue_time := 0.0
 var shot_follow := 0.0
+var shot_side := 1.0
+var pass_kind := -1
+var pass_follow := 0.0
+var catch_recoil := 0.0
+var bump_dir := Vector2.ZERO
 var _side_step := 0.0
 
 
@@ -77,6 +82,11 @@ func reset() -> void:
 	note_time = 0.0
 	note = ""
 	shot_follow = 0.0
+	shot_side = 1.0
+	pass_kind = -1
+	pass_follow = 0.0
+	catch_recoil = 0.0
+	bump_dir = Vector2.ZERO
 
 
 func start(s: Skater, trick: Move) -> void:
@@ -116,6 +126,8 @@ func tick(s: Skater, dt: float) -> void:
 	bump = maxf(0, bump - dt)
 	bumped = maxf(0, bumped - dt)
 	shot_follow = maxf(0, shot_follow - dt * 3.3)
+	pass_follow = maxf(0, pass_follow - dt * 4.0)
+	catch_recoil = maxf(0, catch_recoil - dt * 6.0)
 	cut_time = maxf(0, cut_time - dt)
 	return_time -= dt
 	if return_time <= 0:
@@ -207,6 +219,7 @@ func contact(s: Skater, stick_lift: bool) -> void:
 		best.skills.stick_lock = 0.36
 		best.cancel_charge()
 		notify("STICK LIFT")
+		s.stick_lifted.emit(best)
 	else:
 		var impact := clampf((s.velocity - best.velocity).dot(normal) * 0.38, 0.7, 3.0)
 		if role == Role.GRINDER:
@@ -215,7 +228,10 @@ func contact(s: Skater, stick_lift: bool) -> void:
 			impact *= 0.65
 		best.velocity += normal * impact
 		s.velocity -= normal * impact * 0.55
+		bump_dir = Vector2(normal.x, normal.z)
+		best.skills.bump_dir = Vector2(normal.x, normal.z)
 		best.skills.bumped = 0.28
+		s.body_bumped.emit(best, impact)
 		if best.is_human:
 			best.player.rumble(0.3, 0.25, 0.13)
 		# Arcade: with enough behind it, they go down and the puck comes free.

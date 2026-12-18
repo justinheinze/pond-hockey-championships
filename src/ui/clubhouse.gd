@@ -10,10 +10,12 @@ signal moved
 signal reconnected
 ## A letter typed on the Team Builder's name row. "\b" is backspace.
 signal typed(text: String)
+signal mute_requested
+signal fullscreen_requested
 
 var roster: LocalRoster
 
-enum Page { NONE, TITLE, SETUP, PAUSE, RESULTS, DRAW, LOBBY, SKILLS, GUIDE, LOCKER, CAREER, TABLE, BUILDER, TROPHIES }
+enum Page { NONE, TITLE, SETUP, PAUSE, RESULTS, DRAW, LOBBY, SKILLS, GUIDE, LOCKER, CAREER, TABLE, BUILDER, TROPHIES, SOUND }
 const INK := Color("0a2033")
 const ICE := Color("f2f7f6")
 const GOLD := Color("ffcd50")
@@ -105,6 +107,15 @@ func _input(event: InputEvent) -> void:
 			typed.emit(letter)
 			get_viewport().set_input_as_handled()
 			return
+	var mute_key := KEY_V if roster != null and roster.find_device(LocalPlayer.ARROWS) != null else KEY_M
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == mute_key:
+		mute_requested.emit()
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed(&"toggle_fullscreen"):
+		fullscreen_requested.emit()
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("ui_cancel") or button(event, JOY_BUTTON_B) or (page == Page.PAUSE and (event.is_action_pressed("pause_game") or button(event, JOY_BUTTON_START))):
 		back.emit()
 	elif event.is_action_pressed("ui_up") or event.is_action_pressed("ui_down"):
@@ -199,7 +210,7 @@ func _draw() -> void:
 		var guide := "↑ ↓   Choose       Enter / A   Select       Esc   Quit"
 		if page == Page.TITLE and subtitle != "":
 			guide = subtitle
-		if page in [Page.SETUP, Page.SKILLS, Page.CAREER]:
+		if page in [Page.SETUP, Page.SKILLS, Page.CAREER, Page.SOUND]:
 			guide = "← →   Change       Enter / A   Select       Esc / B   Back"
 		elif page == Page.PAUSE:
 			guide = "↑ ↓   Choose       Enter / A   Select       Esc / B   Resume"

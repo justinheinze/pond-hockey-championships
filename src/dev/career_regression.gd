@@ -322,7 +322,7 @@ func run() -> void:
 	await tap(KEY_ENTER)
 	check(game.mode == game.Mode.GAME and is_equal_approx(game.ai_skill, game._default_skill), "against pros")
 	await tap(KEY_ESCAPE)
-	for i in 3:
+	for i in 4:
 		await tap(KEY_DOWN)
 	await tap(KEY_ENTER)
 	await frames(6)
@@ -431,6 +431,8 @@ func run() -> void:
 	await type("\b\b\b\b\b\b\b\b\b\b\b\bice dogs")
 	await tap(KEY_DOWN)
 	await tap(KEY_RIGHT)
+	if club.town_name() == "Mankato":
+		await tap(KEY_RIGHT)
 	check(row() == "TOWN|" + club.town_name(), "the town changes")
 	club.sweater = 0
 	club.stripe = 1

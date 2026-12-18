@@ -392,21 +392,7 @@ func _process(_dt: float) -> void:
 		var rig := _rig(skater)
 		if rig == null:
 			continue
-		var visual := rig.visual
 		var at := skater.render_position()
-		# A replay sets every pose itself.
-		if visual.is_processing() and skater.down > 0.0:
-			var since := skater.down_length - skater.down
-			var flat := minf(smoothstep(0.0, 0.18, since), smoothstep(0.0, 0.4, skater.down))
-			var axis := Vector3.UP.cross(Vector3(skater.fall.x, 0.0, skater.fall.y))
-			if axis.length() > 0.01:
-				# A skater stands bent forward, so going over backwards takes more
-				# of a turn to lay them out than falling on their face does.
-				var back := -skater.fall.dot(Vector2(sin(skater.yaw), cos(skater.yaw)))
-				var turn := 1.4 + (0.5 if back > 0.0 else 0.22) * back
-				visual.global_basis = Basis(axis.normalized(), flat * turn) * visual.global_basis
-				visual.global_position.y += flat * (0.2 + 0.12 * maxf(0.0, back))
-
 		var ghost := skater.ghost > 0.0
 		if ghost != rig.ghosted:
 			rig.ghosted = ghost

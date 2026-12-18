@@ -162,7 +162,7 @@ func run() -> void:
 	check(game.mode == game.Mode.FREE_SKATE and scenery.pond.id == Pond.Id.GULL and not game.camera.establishing(),
 		"free skate is on the chosen pond with no opening shot")
 	await tap(KEY_ESCAPE)
-	for i in 3:
+	for i in 4:
 		await tap(KEY_DOWN)
 	await tap(KEY_ENTER)
 	check(game.mode == game.Mode.ATTRACT and scenery.pond.id == Pond.Id.GULL and game.menu.page == Clubhouse.Page.TITLE,
@@ -188,7 +188,7 @@ func run() -> void:
 	check(game.phase == game.Phase.PLAY and not game.camera.establishing() and game.camera.fov < wide - 5.0,
 		"the puck drops once the camera is home")
 	await tap(KEY_ESCAPE)
-	for i in 3:
+	for i in 4:
 		await tap(KEY_DOWN)
 	await tap(KEY_ENTER)
 	check(game.menu.page == Clubhouse.Page.TITLE and not game.camera.establishing(), "back to the menu")
@@ -208,7 +208,7 @@ func run() -> void:
 	check(game.mode == game.Mode.GAME and not game.camera.establishing() and game.phase == game.Phase.DROP
 		and game._phase_time < 3.0, "a restart goes straight to the face-off")
 	await tap(KEY_ESCAPE)
-	for i in 3:
+	for i in 4:
 		await tap(KEY_DOWN)
 	await tap(KEY_ENTER)
 

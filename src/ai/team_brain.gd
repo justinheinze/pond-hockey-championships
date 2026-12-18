@@ -67,6 +67,7 @@ var _orders := {}  # Skater -> Order
 var _time := 0.0
 var _think_at := 0.0
 var _half := Vector2(22.0, 11.0)
+var _rng := RandomNumberGenerator.new()
 
 
 func setup(new_team: Team, new_foes: Team, new_puck: Puck, new_rink: Rink) -> void:
@@ -75,6 +76,7 @@ func setup(new_team: Team, new_foes: Team, new_puck: Puck, new_rink: Rink) -> vo
 	puck = new_puck
 	rink = new_rink
 	_half = rink.half_extents()
+	_rng.seed = Skater.sim_rng.randi()
 	if team.style != null:
 		_style = team.style
 
@@ -437,9 +439,9 @@ func _set_job(skater: Skater, job: Job, target: Vector3) -> void:
 			order.decide_at = _time + lerpf(0.55, 0.16, skill)
 	# Weaker skaters are a stride or two out of position.
 	if _time >= order.drift_at:
-		order.drift_at = _time + randf_range(1.5, 3.0)
+		order.drift_at = _time + _rng.randf_range(1.5, 3.0)
 		var loose := lerpf(2.4, 0.0, smoothstep(0.1, 0.8, skill))
-		order.drift = Vector3(randf_range(-loose, loose), 0, randf_range(-loose, loose))
+		order.drift = Vector3(_rng.randf_range(-loose, loose), 0, _rng.randf_range(-loose, loose))
 	# A checker works out their own route every tick. Don't wipe it here.
 	if job != Job.PRESSURE or order.job != job:
 		order.target = target
@@ -578,7 +580,7 @@ func _carry(skater: Skater, order: Order) -> void:
 		if quality > need and not better:
 			var mouth: Vector3 = look.mouth
 			var dist := from.distance_to(mouth)
-			var miss := randfn(0.0, lerpf(0.11, 0.02, skill))
+			var miss := _rng.randfn(0.0, lerpf(0.11, 0.02, skill))
 			order.aim = ((mouth - from).normalized()).rotated(Vector3.UP, miss)
 			order.release_at = _time + lerpf(0.18, 0.5, clampf(dist / _shot_range(), 0.0, 1.0))
 			if heat < 2.0:
@@ -603,7 +605,7 @@ func _carry(skater: Skater, order: Order) -> void:
 		# A defender square in front and closing: try to go through them.
 		if threat != null and heat < 2.6 and _time >= order.deke_at:
 			var ahead := (threat.global_position - pos).normalized().dot(skater.facing()) > 0.6
-			if ahead and randf() < _style.flair * lerpf(0.15, 0.75, skill):
+			if ahead and _rng.randf() < _style.flair * lerpf(0.15, 0.75, skill):
 				order.deke_at = _time + 2.5
 				_deke(skater, threat, right)
 				return
@@ -643,7 +645,7 @@ func _deke(skater: Skater, threat: Skater, right: Vector3) -> void:
 		moves.append(SkateSkills.Move.LEGS)
 	if skill > 0.8 and skater.velocity.length() < 7.0:
 		moves.append(SkateSkills.Move.SPIN)
-	skater.skills.start(skater, moves[randi() % moves.size()])
+	skater.skills.start(skater, moves[_rng.randi() % moves.size()])
 	if skater.skills.move != SkateSkills.Move.NONE:
 		team.count("dekes")
 
@@ -654,7 +656,7 @@ func _make_pass(skater: Skater, option: Dictionary) -> void:
 	# A quick give-and-go when there is ice to skate into.
 	if kind == Skater.Pass.FLAT and _style.passing > 0.55 and skill > 0.45 and not mate.is_human \
 			and float(option.dist) < 9.0 and float(option.quality) < 0.25 and _advance_of(skater.global_position) > -4.0 \
-			and randf() < 0.3:
+			and _rng.randf() < 0.3:
 		kind = Skater.Pass.GIVE_GO
 	skater.pass_to(mate, 0.25 if kind == Skater.Pass.FLAT else 0.4, kind)
 	# Everyone reacts to the pass straight away.
@@ -668,11 +670,11 @@ func _make_pass(skater: Skater, option: Dictionary) -> void:
 	# With a look at the goal, the receiver is told to shoot it first touch.
 	var order := _order(mate)
 	order.one_timer = false
-	if float(option.quality) > 0.22 and kind != Skater.Pass.BANK and randf() < lerpf(0.0, 0.9, skill) * (0.55 + 0.45 * _style.passing):
+	if float(option.quality) > 0.22 and kind != Skater.Pass.BANK and _rng.randf() < lerpf(0.0, 0.9, skill) * (0.55 + 0.45 * _style.passing):
 		var look := _best_shot(mate.global_position + mate.velocity * 0.3)
 		if float(look.quality) > 0.15:
 			var mouth: Vector3 = look.mouth
-			var miss := randfn(0.0, lerpf(0.16, 0.04, skill))
+			var miss := _rng.randfn(0.0, lerpf(0.16, 0.04, skill))
 			order.aim = (mouth - mate.global_position).normalized().rotated(Vector3.UP, miss)
 			order.aim.y = 0.0
 			order.one_timer = true
@@ -705,23 +707,23 @@ func _check(skater: Skater, order: Order, carrier: Skater) -> void:
 		return
 	var p := puck.global_position
 	var gap := skater.global_position.distance_to(carrier.global_position)
-	var wait := lerpf(2.4, 1.0, skill) + randf() * 0.6
+	var wait := lerpf(2.4, 1.0, skill) + _rng.randf() * 0.6
 	# A stick lift takes the shot away from someone winding up.
-	if carrier.is_charging() and gap < 1.55 and randf() < lerpf(0.1, 0.8, skill):
+	if carrier.is_charging() and gap < 1.55 and _rng.randf() < lerpf(0.1, 0.8, skill):
 		skater.skills.contact(skater, true)
 		if skater.skills.lift > 0.0:
 			team.count("lifts")
 			order.poke_at = _time + wait
 			return
 	# Arcade: everybody finishes their checks, and with a run at them.
-	if Arcade.live != null and gap < Arcade.CHECK_REACH and skater.velocity.length() > 3.5 and randf() < 0.3 + _style.physical * 0.5:
+	if Arcade.live != null and gap < Arcade.CHECK_REACH and skater.velocity.length() > 3.5 and _rng.randf() < 0.3 + _style.physical * 0.5:
 		skater.skills.contact(skater, false)
 		if skater.skills.bump > 0.0:
 			team.count("bumps")
 			order.poke_at = _time + wait * 0.6
 			return
 	# Physical teams finish the check with a shoulder.
-	if gap < 1.15 and randf() < _style.physical * 0.6:
+	if gap < 1.15 and _rng.randf() < _style.physical * 0.6:
 		skater.skills.contact(skater, false)
 		if skater.skills.bump > 0.0:
 			team.count("bumps")
@@ -812,7 +814,7 @@ func _block_shot(skater: Skater, order: Order, reach: float) -> bool:
 		return false
 	if not order.reading:
 		order.reading = true
-		order.will_block = randf() < lerpf(0.0, 0.5, skill) * lerpf(0.8, 1.2, _style.physical)
+		order.will_block = _rng.randf() < lerpf(0.0, 0.5, skill) * lerpf(0.8, 1.2, _style.physical)
 	if not order.will_block:
 		return false
 	# Where the puck is going: along its own path once it is away, at the
@@ -963,7 +965,7 @@ func _best_pass(from: Skater, heat: float) -> Dictionary:
 		if plan == Plan.LOCK_DOWN:
 			score -= maxf(0.0, advance) * 0.2
 		# Weaker skaters misjudge what is on.
-		score += randfn(0.0, lerpf(1.1, 0.0, skill))
+		score += _rng.randfn(0.0, lerpf(1.1, 0.0, skill))
 		if score > float(best.score):
 			best = {"mate": mate, "kind": kind, "score": score, "quality": quality, "dist": dist}
 	return best
@@ -989,7 +991,7 @@ func _pass_kind(start: Vector3, mate: Skater) -> int:
 	if _pass_clear(start, mp, pace, 0.0, 1.0):
 		return Skater.Pass.FLAT
 	# Sloppy skaters throw it into traffic anyway.
-	if skill < 0.3 and randf() < 0.25:
+	if skill < 0.3 and _rng.randf() < 0.25:
 		return Skater.Pass.FLAT
 	var edge := _half.y - absf(mp.z)
 	# A saucer flies over the middle of the lane, but a stick at either end

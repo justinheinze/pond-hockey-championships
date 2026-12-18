@@ -128,7 +128,9 @@ func _ready() -> void:
 	print("Pond Hockey ready")
 	_default_skill = ai_skill
 	add_child(sound)
-	puck.banked.connect(sound.bank)
+	sound.puck = puck
+	puck.banked.connect(func(speed: float, wood: bool) -> void: sound.bank(speed, wood, puck.global_position))
+	puck.bounced_ice.connect(func(speed: float) -> void: sound.puck_bounce(speed, puck.global_position))
 	get_tree().auto_accept_quit = false
 	menu.roster = roster
 	roster.capacity = team_size
@@ -141,6 +143,8 @@ func _ready() -> void:
 	menu.adjust.connect(_adjust)
 	menu.back.connect(_back)
 	menu.typed.connect(_on_typed)
+	menu.mute_requested.connect(_toggle_mute)
+	menu.fullscreen_requested.connect(_toggle_fullscreen)
 	puck.passed.connect(_pass_attempt)
 	rink.goal_scored.connect(_on_goal)
 	puck.rink_half = rink.half_extents()
@@ -184,6 +188,7 @@ func _ready() -> void:
 	# A pond named on the command line is for this run only and leaves the
 	# saved one alone.
 	var loaded := locker.load_file()
+	sound.apply_volumes(locker.sfx_volume, locker.ambience_volume, locker.music_volume)
 	Team.customs = locker.clubs
 	_refresh_unlocks()
 	if loaded and "--arcade" not in args:
@@ -212,6 +217,7 @@ func _ready() -> void:
 # -------------------------------------------------------------- starting a session --
 
 func _start(new_mode: Mode, with_player: bool = true) -> void:
+	Skater.sim_rng.seed = 612 if new_mode == Mode.ATTRACT else randi()
 	mode = new_mode
 	var where_to := _pond
 	if mode == Mode.GAME and _cup != null:
@@ -340,8 +346,8 @@ func _add_arcade() -> void:
 	arcade.charged.connect(_on_heat_full)
 	arcade.special_used.connect(_on_special)
 	arcade.big_hit.connect(_on_big_hit)
-	arcade.cannon_fired.connect(func(_by: Skater) -> void: sound.hit("cannon", 0.48))
-	arcade.popped.connect(func() -> void: sound.hit("boom", 0.13, 2.1))
+	arcade.cannon_fired.connect(func(by: Skater) -> void: sound.hit("cannon", 0.54, 1.0, by.global_position if is_instance_valid(by) else Vector3.INF))
+	arcade.popped.connect(func() -> void: sound.hit("boom", 0.16, 2.0))
 	arcade.thump.connect(camera.shake)
 
 
@@ -413,6 +419,13 @@ func _spawn(team: Team, count: int) -> void:
 		team.skaters.append(skater)
 		skater.pass_made.connect(_on_pass.bind(skater))
 		skater.stripped.connect(_on_steal)
+		skater.poked.connect(func() -> void: sound.stick_clack(0.24, skater.global_position))
+		skater.stick_lifted.connect(func(victim: Skater) -> void: sound.stick_clack(0.50, victim.global_position))
+		skater.body_bumped.connect(func(victim: Skater, impact: float) -> void: sound.body_bump(impact, victim.global_position))
+		skater.shot_blocked.connect(func(speed: float) -> void: sound.shot_block(speed, skater.global_position))
+		skater.caught_puck.connect(func(speed: float, was_pass: bool) -> void: sound.catch_puck(speed, was_pass, skater.global_position))
+		skater.puck_bobbled.connect(func(speed: float) -> void: sound.stick_clack(clampf(0.28 + speed * 0.01, 0.28, 0.48), skater.global_position))
+		skater.stride_pushed.connect(func(power: float) -> void: sound.stride(power, skater == sound.observer or skater.is_human, skater.global_position))
 		(skater.get_node("Controller") as PlayerController).switch_requested.connect(_switch_skater.bind(skater))
 
 
@@ -527,7 +540,7 @@ func _drop_puck() -> void:
 	puck.place(Vector3.ZERO)
 	# A dropped puck never lands dead: it skips off a little way, so neither
 	# centre is handed the draw.
-	puck.velocity = Vector3(randf_range(-1.6, 1.6), 0.0, randf_range(-2.2, 2.2))
+	puck.velocity = Vector3(Skater.sim_rng.randf_range(-1.6, 1.6), 0.0, Skater.sim_rng.randf_range(-2.2, 2.2))
 	rink.set_goals_armed(true)
 	for brain in _brains:
 		brain.active = true
@@ -636,7 +649,10 @@ func _refresh_unlocks() -> void:
 # ------------------------------------------------------------------- things happen --
 
 func _on_shot(speed: float) -> void:
-	sound.hit("shot", clampf(speed / 48.0, 0.3, 0.8))
+	if arcade == null or puck.blaze < 1.0:
+		var shooter := puck.last_touch
+		var kind := shooter.skills.shot if shooter != null else "WRIST"
+		sound.shot(kind, speed, puck.global_position)
 	_shot_speed = speed
 	_shot_from = puck.global_position
 	_stats["shots"] += 1
@@ -670,7 +686,7 @@ func _on_goal(goal: Goal) -> void:
 		and puck.last_shooter.team == scorers and _shot_from.x * scorers.attack_dir < 0.0
 	var cannon := arcade != null and puck.blaze >= 1.0
 	scorers.score += 2 if long else 1
-	sound.goal()
+	sound.goal(goal.global_position)
 	for player in roster.players:
 		if not _is_demo and player.skater != null and player.skater.team == scorers:
 			player.rumble(0.4, 0.55, 0.24)
@@ -702,9 +718,18 @@ func _on_goal(goal: Goal) -> void:
 	for brain in _brains:
 		brain.stand_down()
 	if mode == Mode.GAME:
+		var scorer := puck.last_touch
+		var hero_style := posmod(scorers.score + (scorer.number if scorer != null else 0), 4)
+		var mate_slot := 0
 		for s in Skater.all:
 			s.frozen = true
 			s.celebrating = s.team == scorers
+			if s.celebrating:
+				if s == scorer:
+					s.celebrate_style = hero_style
+				else:
+					mate_slot += 1
+					s.celebrate_style = posmod(hero_style + mate_slot, 4)
 	phase = Phase.GOAL
 	_phase_time = 2.4 if mode == Mode.FREE_SKATE else 1.95
 	_show_score()
@@ -732,7 +757,7 @@ func _on_puck_lost() -> void:
 	if phase != Phase.PLAY:
 		return
 	_replay.reset()
-	sound.hit("bank", 0.6, 0.8)
+	sound.hit("bank", 0.62, 0.86, puck.global_position)
 	_stats["lost"] += 1
 	var half := rink.half_extents()
 	var where := puck.global_position
@@ -758,7 +783,6 @@ func _on_puck_gained(carrier: Skater) -> void:
 	if training != null:
 		training.gained(carrier)
 	_shot_speed = 0.0
-	sound.hit("stick", 0.27)
 	if puck.pass_target == carrier:
 		_stats["catches"] += 1
 		carrier.team.completed += 1
@@ -775,7 +799,7 @@ func _pass_attempt(by: Skater) -> void:
 	_shot_speed = 0.0
 	_stats["passes"] += 1
 	by.team.passes += 1
-	sound.hit("stick", 0.44, 0.81)
+	sound.pass_puck(by.skills.pass_kind, by.global_position)
 
 
 func _on_pass(to: Skater, from: Skater) -> void:
@@ -786,7 +810,7 @@ func _on_pass(to: Skater, from: Skater) -> void:
 
 
 func _on_steal(by: Skater) -> void:
-	sound.hit("stick", 0.51, 1.14)
+	sound.stick_clack(0.54, by.global_position)
 	if by.is_human:
 		by.player.rumble(0.3, 0.1, 0.09)
 	by.team.steals += 1
@@ -802,7 +826,7 @@ func _on_big_hit(_victim: Skater, by: Skater) -> void:
 	var now := Time.get_ticks_msec()
 	if now - _last_boom > 120:
 		_last_boom = now
-		sound.hit("boom", 0.42)
+		sound.hit("boom", 0.54, 1.0, _victim.global_position if is_instance_valid(_victim) else Vector3.INF)
 
 
 func _on_heat_full(team: Team) -> void:
@@ -860,20 +884,34 @@ func _sync_focus() -> void:
 
 # ------------------------------------------------------------------------ the menu --
 
+func _mute_key() -> Key:
+	return KEY_V if roster.find_device(LocalPlayer.ARROWS) != null else KEY_M
+
+
+func _toggle_mute() -> void:
+	sound.toggle_mute()
+	hud.show_toast("SOUND OFF" if sound.muted else "SOUND ON")
+	if menu.page == Clubhouse.Page.SOUND:
+		_sound_menu(menu.index)
+
+
+func _toggle_fullscreen() -> void:
+	var window := get_window()
+	var full := window.mode == Window.MODE_FULLSCREEN
+	window.mode = Window.MODE_WINDOWED if full else Window.MODE_FULLSCREEN
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	var mute_key := KEY_V if roster.find_device(LocalPlayer.ARROWS) != null else KEY_M
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == mute_key:
-		sound.toggle_mute()
-		hud.show_toast("SOUND OFF" if sound.muted else "SOUND ON")
-		return
-	if event.is_action_pressed(&"toggle_fullscreen"):
-		var window := get_window()
-		var full := window.mode == Window.MODE_FULLSCREEN
-		window.mode = Window.MODE_WINDOWED if full else Window.MODE_FULLSCREEN
-		return
-	if event.is_action_pressed(&"toggle_help"):
-		hud.toggle_help()
-		return
+	if not menu.naming():
+		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == _mute_key():
+			_toggle_mute()
+			return
+		if event.is_action_pressed(&"toggle_fullscreen"):
+			_toggle_fullscreen()
+			return
+		if event.is_action_pressed(&"toggle_help"):
+			hud.toggle_help()
+			return
 
 	if menu.visible or _is_demo or _sim_left > 0:
 		return
@@ -975,6 +1013,23 @@ func _adjust(row: int, step: int) -> void:
 	if menu.page == Clubhouse.Page.GUIDE:
 		_guide(_guide_page + step)
 		return
+	if menu.page == Clubhouse.Page.SOUND:
+		if row == 0:
+			locker.sfx_volume = clampf(snappedf(locker.sfx_volume + step * 0.1, 0.1), 0.0, 1.0)
+			sound.apply_volumes(locker.sfx_volume, locker.ambience_volume, locker.music_volume)
+			sound.audition("sfx")
+		elif row == 1:
+			locker.ambience_volume = clampf(snappedf(locker.ambience_volume + step * 0.1, 0.1), 0.0, 1.0)
+			sound.apply_volumes(locker.sfx_volume, locker.ambience_volume, locker.music_volume)
+			sound.audition("ambience")
+		elif row == 2:
+			locker.music_volume = clampf(snappedf(locker.music_volume + step * 0.1, 0.1), 0.0, 1.0)
+			sound.apply_volumes(locker.sfx_volume, locker.ambience_volume, locker.music_volume)
+		else:
+			return
+		locker.save()
+		_sound_menu(row)
+		return
 	if menu.page == Clubhouse.Page.TROPHIES:
 		_trophies(_trophy_page + step)
 		return
@@ -1067,6 +1122,7 @@ func _on_reconnect() -> void:
 
 
 func _show_pause() -> void:
+	sound.preview_music = false
 	hud.show_play(false)
 	var missing := roster.missing_player()
 	if missing != null:
@@ -1076,10 +1132,24 @@ func _show_pause() -> void:
 	var line := "Free Skate" if mode == Mode.FREE_SKATE else "%s  %d    /    %d  %s" % [home.name, home.score, away.score, away.name]
 	if training != null:
 		line = SkillsRink.NAMES[station]
-	menu.show_page(Clubhouse.Page.PAUSE, "PAUSED", ["RESUME", "CHANGE DRILL" if training != null else "RESTART GAME", "FIELD GUIDE", "MAIN MENU"], 0, line)
+	menu.show_page(Clubhouse.Page.PAUSE, "PAUSED", ["RESUME", "CHANGE DRILL" if training != null else "RESTART GAME", "FIELD GUIDE", "SOUND", "MAIN MENU"], 0, line)
+
+
+func _sound_menu(row := 0) -> void:
+	sound.preview_music = row == 2
+	var options := [
+		"ON-ICE SFX|%d%%" % roundi(locker.sfx_volume * 100.0),
+		"LAKE AMBIENCE|%d%%" % roundi(locker.ambience_volume * 100.0),
+		"CLUBHOUSE MUSIC|%d%%" % roundi(locker.music_volume * 100.0),
+		"BACK",
+	]
+	var key_label := "V" if _mute_key() == KEY_V else "M"
+	var sub := "Mute all anytime with %s%s" % [key_label, "    •    MUTED" if sound.muted else ""]
+	menu.show_page(Clubhouse.Page.SOUND, "SOUND", options, row, sub)
 
 
 func _resume() -> void:
+	sound.preview_music = false
 	menu.close()
 	get_tree().paused = false
 	hud.show_play(true)
@@ -1515,6 +1585,9 @@ func _choose(row: int) -> void:
 			if row == 2:
 				_guide(0)
 				return
+			if row == 3:
+				_sound_menu(0)
+				return
 			_resume()
 			if roster.missing_player() != null:
 				_title()
@@ -1524,8 +1597,13 @@ func _choose(row: int) -> void:
 					_skills_menu()
 				else:
 					_start(mode)
-			elif row == 3:
+			elif row == 4:
 				_title()
+		Clubhouse.Page.SOUND:
+			if row == 3:
+				_show_pause()
+			else:
+				_adjust(row, 1)
 		Clubhouse.Page.RESULTS:
 			if _cup != null:
 				_bracket()
@@ -1550,6 +1628,8 @@ func _back() -> void:
 				_show_pause()
 			else:
 				_skills_menu(3)
+		Clubhouse.Page.SOUND:
+			_show_pause()
 		Clubhouse.Page.SETUP:
 			if roster.local:
 				_lobby()
@@ -1665,6 +1745,9 @@ func _skills_menu(row := 0) -> void:
 
 
 func _refresh_tip() -> void:
+	if menu.page == Clubhouse.Page.SOUND:
+		sound.preview_music = menu.index == 2
+		return
 	if menu.page == Clubhouse.Page.TITLE:
 		# Say what the pond is like while its row is highlighted.
 		menu.subtitle = "%s    •    %s" % [scenery.pond.town, scenery.pond.blurb] if menu.index == POND_ROW else ""
@@ -1727,6 +1810,11 @@ func _print_sim_report() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
 		_quit_game()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
+		if not get_tree().paused and not menu.visible and not _is_demo and _sim_left <= 0.0 \
+				and mode in [Mode.GAME, Mode.FREE_SKATE, Mode.TRAINING] \
+				and phase in [Phase.PLAY, Phase.DROP, Phase.GOAL, Phase.REPLAY]:
+			_pause()
 
 
 func _quit_game() -> void:
