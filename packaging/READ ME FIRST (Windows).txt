@@ -1,0 +1,38 @@
+POND HOCKEY CHAMPIONSHIPS for Windows
+=====================================
+
+GETTING IT RUNNING (once)
+
+1. Right-click the zip and choose Extract All. Do not run the game from
+   inside the zip.
+
+2. Double-click "Pond Hockey Championships". The first time, Windows says
+   "Windows protected your PC", because the game came from a friend and
+   not from a store. Click More info, then Run anyway.
+
+3. If Windows Firewall asks, tick Private networks and click Allow.
+   Online play needs it.
+
+Needs 64-bit Windows 10 or 11 and a graphics card from roughly the last
+eight years with up-to-date drivers.
+
+
+PLAYING
+
+Keyboard, mouse or any gamepad. Every control is in the game under
+Practice > Field Guide.
+
+Up to four can share one screen under Play > Local Play.
+
+
+PLAYING ONLINE
+
+Play > Online Play. One person chooses Host a Game and reads out the
+code on their screen. Everybody else chooses Join with a Code and types
+it in. Everybody needs this same copy of the game. Mac and Windows play
+together.
+
+If the host's screen says "Works in this house", friends in other houses
+cannot get in yet. The host's router needs UPnP switched on, or the UDP
+port shown on that screen forwarded to the host's computer. Or let
+somebody else host: only the host needs this.
