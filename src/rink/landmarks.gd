@@ -10,6 +10,81 @@ const SNOW := Color(0.93, 0.95, 0.99)
 const TIMBER := Color("48342a")
 const WARM := Color(1.0, 0.76, 0.4)
 
+static var _grain_tex: NoiseTexture2D
+static var _grain_nrm: NoiseTexture2D
+static var _stone_nrm: NoiseTexture2D
+static var _icicle_shared: StandardMaterial3D
+
+
+static func _wood_grain(color: Color, roughness := 0.86, logs := false) -> StandardMaterial3D:
+	if _grain_tex == null:
+		var noise := FastNoiseLite.new()
+		noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		noise.seed = 419
+		noise.frequency = 0.055
+		noise.fractal_octaves = 4
+		_grain_tex = NoiseTexture2D.new()
+		_grain_tex.noise = noise
+		_grain_tex.width = 256
+		_grain_tex.height = 256
+		_grain_tex.seamless = true
+		var ramp := Gradient.new()
+		ramp.colors = PackedColorArray([Color(0.76, 0.74, 0.72), Color(1.0, 0.99, 0.97)])
+		_grain_tex.color_ramp = ramp
+		_grain_nrm = NoiseTexture2D.new()
+		_grain_nrm.noise = noise
+		_grain_nrm.width = 256
+		_grain_nrm.height = 256
+		_grain_nrm.seamless = true
+		_grain_nrm.as_normal_map = true
+		_grain_nrm.bump_strength = 4.5
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.albedo_texture = _grain_tex
+	mat.roughness = roughness
+	mat.normal_enabled = true
+	mat.normal_texture = _grain_nrm
+	mat.normal_scale = 0.85 if logs else 0.55
+	mat.uv1_triplanar = true
+	mat.uv1_scale = Vector3(0.32, 2.2, 0.32) if logs else Vector3(0.45, 3.2, 0.45)
+	return mat
+
+
+static func _brick_mat(color: Color) -> StandardMaterial3D:
+	if _stone_nrm == null:
+		var noise := FastNoiseLite.new()
+		noise.noise_type = FastNoiseLite.TYPE_CELLULAR
+		noise.seed = 733
+		noise.frequency = 0.09
+		_stone_nrm = NoiseTexture2D.new()
+		_stone_nrm.noise = noise
+		_stone_nrm.width = 256
+		_stone_nrm.height = 256
+		_stone_nrm.seamless = true
+		_stone_nrm.as_normal_map = true
+		_stone_nrm.bump_strength = 6.0
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 0.92
+	mat.normal_enabled = true
+	mat.normal_texture = _stone_nrm
+	mat.normal_scale = 0.85
+	mat.uv1_triplanar = true
+	mat.uv1_scale = Vector3.ONE * 1.4
+	return mat
+
+
+static func _icicle_mat() -> StandardMaterial3D:
+	if _icicle_shared == null:
+		_icicle_shared = StandardMaterial3D.new()
+		_icicle_shared.albedo_color = Color(0.84, 0.93, 1.0)
+		_icicle_shared.roughness = 0.08
+		_icicle_shared.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+		_icicle_shared.clearcoat_enabled = true
+		_icicle_shared.clearcoat = 1.0
+		_icicle_shared.clearcoat_roughness = 0.04
+	return _icicle_shared
+
 
 # ------------------------------------------------------------------ trees and rocks --
 
@@ -105,96 +180,192 @@ static func rock_mesh(seed_value: int) -> ArrayMesh:
 
 # ---------------------------------------------------------------------- buildings --
 
-## A cabin with a pitched roof under snow, a door, lit windows and a chimney.
-## Also the warming house on Lake Nokomis.
+## A cabin with a pitched roof under snow, timber porch, shutters, stacked
+## firewood, icicles, lit windows and a stone chimney. Also the Nokomis warming house.
 static func cabin(parent: Node3D, at: Vector3, turn: float, siding: Color, logs := false) -> Node3D:
 	var house := Kit.group(parent, "WarmingHouse", at, turn)
-	var wall := Kit.flat(siding)
+	var wall := _wood_grain(siding, 0.88, logs)
 	var snow := Rink.make_snow_material()
-	var glow := Kit.lit(Color(1.0, 0.8, 0.45), 1.85)
+	var glow := Kit.lit(Color(1.0, 0.81, 0.46), 1.95)
 	glow.emission = Color(1.0, 0.72, 0.35)
-	Kit.add(house, Kit.box(Vector3(6.0, 2.6, 4.0)), Vector3(0.0, 1.3, 0.0), wall)
-	var timber := Kit.flat(TIMBER)
-	var trim := Kit.flat(Color("d6bd92") if not logs else Color("7a5b3e"))
-	var chimney := Kit.flat(Color("653b32") if not logs else Color("6d6f73"))
-	var cut := Kit.flat(siding.darkened(0.42))
-	for row in range(1, 13):
-		Kit.add(house, Kit.box(Vector3(6.0, 0.018 if not logs else 0.035, 0.02)), Vector3(0, row * 0.2, 2.0), cut)
+	var timber := _wood_grain(TIMBER, 0.88, true)
+	var trim := _wood_grain(Color("dfd0b2") if not logs else Color("7e5f42"), 0.82, false)
+	var shutter := _wood_grain(Color("1f342d") if not logs else Color("38261c"), 0.84, false)
+	var chimney := _brick_mat(Color("683e35") if not logs else Color("6a6d72"))
+	var stone := _brick_mat(Color("5d6168"))
+	var cut := Kit.flat(siding.darkened(0.45))
+
+	# Stone foundation plinth and main walls.
+	Kit.add(house, Kit.box(Vector3(6.18, 0.32, 4.18)), Vector3(0.0, 0.16, 0.0), stone)
+	Kit.add(house, Kit.box(Vector3(6.0, 2.55, 4.0)), Vector3(0.0, 1.44, 0.0), wall)
+	for row in range(1, 12):
+		Kit.add(house, Kit.box(Vector3(6.02, 0.018 if not logs else 0.036, 0.024)), Vector3(0, 0.28 + row * 0.21, 2.0), cut)
+
+	# Corner trim boards or protruding interlocking saddle-notched log ends.
+	if logs:
+		var log_end := Kit.cyl(0.11, 0.11, 0.42, 8)
+		var log_cap := _wood_grain(Color("9d7b56"), 0.85, false)
+		for sx: float in [-1.0, 1.0]:
+			for sz: float in [-1.0, 1.0]:
+				for row in 10:
+					var y := 0.40 + row * 0.22
+					var a := Kit.add(house, log_end, Vector3(sx * 3.04, y, sz * 1.94), log_cap)
+					a.rotation.z = PI * 0.5
+					var b := Kit.add(house, log_end, Vector3(sx * 2.94, y + 0.11, sz * 2.04), log_cap)
+					b.rotation.x = PI * 0.5
+		# Exposed gable ridge log & purlins projecting under the eaves.
+		for px: float in [-1.0, 1.0]:
+			Kit.add(house, Kit.cyl(0.10, 0.10, 6.95, 8), Vector3(0.0, 3.30, px * 0.95), timber).rotation.z = PI * 0.5
+		Kit.add(house, Kit.cyl(0.12, 0.12, 7.05, 8), Vector3(0.0, 3.82, 0.0), timber).rotation.z = PI * 0.5
+	else:
+		for sx: float in [-1.0, 1.0]:
+			for sz: float in [-1.0, 1.0]:
+				Kit.add(house, Kit.box(Vector3(0.15, 2.58, 0.15)), Vector3(sx * 2.96, 1.44, sz * 1.96), trim)
+
+	# Pitched timber roof, fascia boards, snow blanket, and hanging icicles.
 	for side: float in [-1.0, 1.0]:
-		Kit.add(house, Kit.box(Vector3(0.12, 2.6, 0.1)), Vector3(side * 2.95, 1.3, 2.0), trim)
-		# Sloping timber eaves with a thicker blanket of snow on top.
 		var slope := side * 0.52
-		var eave := Vector3(0.0, 3.21, side * 1.16)
-		Kit.add(house, Kit.box(Vector3(6.65, 0.18, 2.78)), eave, timber).rotation.x = slope
-		Kit.add(house, Kit.box(Vector3(6.72, 0.2, 2.83)), eave + Vector3.UP * 0.19, snow).rotation.x = slope
-	Kit.add(house, Kit.prism(Vector3(4.0, 1.22, 6.0)), Vector3(0, 3.2, 0), wall).rotation.y = PI / 2
-	Kit.add(house, Kit.box(Vector3(0.5, 1.3, 0.5)), Vector3(1.9, 4.0, -0.6), chimney)
-	Kit.add(house, Kit.box(Vector3(0.62, 0.14, 0.62)), Vector3(1.9, 4.65, -0.6), timber)
-	Kit.add(house, Kit.box(Vector3(0.64, 0.08, 0.64)), Vector3(1.9, 4.76, -0.6), snow)
-	Kit.add(house, Kit.box(Vector3(1.2, 2.14, 0.12)), Vector3(-1.6, 1.07, 2.03), trim)
-	Kit.add(house, Kit.box(Vector3(1.0, 2.04, 0.08)), Vector3(-1.6, 1.02, 2.08), timber)
+		var eave := Vector3(0.0, 3.30, side * 1.18)
+		Kit.add(house, Kit.box(Vector3(6.75, 0.18, 2.84)), eave, timber).rotation.x = slope
+		Kit.add(house, Kit.box(Vector3(6.82, 0.22, 2.88)), eave + Vector3.UP * 0.20, snow).rotation.x = slope
+	# Decorative front & back bargeboards along roof rake.
+	Kit.add(house, Kit.prism(Vector3(4.0, 1.24, 6.0)), Vector3(0, 3.32, 0), wall).rotation.y = PI / 2
+	var icicles: Array = []
+	for k in 13:
+		var ix := -3.0 + k * 0.50 + sin(k * 2.7) * 0.12
+		var ilen := 0.22 + 0.22 * absf(sin(k * 3.9 + 0.7))
+		icicles.append(Transform3D(Basis.from_scale(Vector3(0.028, ilen, 0.028)), Vector3(ix, 2.66 - ilen * 0.45, 2.40)))
+	Kit.copies(house, "Icicles", Kit.cyl(1.0, 0.0, 1.0, 5), icicles, false).material_override = _icicle_mat()
+
+	# Masonry chimney with cap and snow crest.
+	Kit.add(house, Kit.box(Vector3(0.56, 1.45, 0.56)), Vector3(1.9, 4.10, -0.6), chimney)
+	Kit.add(house, Kit.box(Vector3(0.68, 0.14, 0.68)), Vector3(1.9, 4.82, -0.6), stone)
+	Kit.add(house, Kit.box(Vector3(0.68, 0.09, 0.68)), Vector3(1.9, 4.93, -0.6), snow)
+
+	# Front timber entry porch canopy, posts, steps, sconce lantern, and paneled door.
+	Kit.add(house, Kit.box(Vector3(1.95, 0.12, 1.18)), Vector3(-1.6, 2.50, 2.56), timber).rotation.x = 0.24
+	Kit.add(house, Kit.box(Vector3(2.02, 0.14, 1.22)), Vector3(-1.6, 2.62, 2.56), snow).rotation.x = 0.24
+	for side: float in [-1.0, 1.0]:
+		Kit.add(house, Kit.box(Vector3(0.11, 2.28, 0.11)), Vector3(-1.6 + side * 0.84, 1.26, 2.98), timber)
+		var brace := Kit.add(house, Kit.box(Vector3(0.08, 0.42, 0.08)), Vector3(-1.6 + side * 0.72, 2.18, 2.86), timber)
+		brace.rotation = Vector3(-0.6, 0.0, side * 0.55)
+	Kit.add(house, Kit.box(Vector3(1.96, 0.18, 1.05)), Vector3(-1.6, 0.18, 2.52), timber)
+	Kit.add(house, Kit.box(Vector3(1.75, 0.10, 0.36)), Vector3(-1.6, 0.07, 3.16), timber)
+	Kit.add(house, Kit.box(Vector3(1.22, 2.12, 0.12)), Vector3(-1.6, 1.22, 2.03), trim)
+	Kit.add(house, Kit.box(Vector3(1.02, 2.02, 0.08)), Vector3(-1.6, 1.20, 2.08), timber)
+	# Transom window pane & brass doorknob on the front door.
+	Kit.add(house, Kit.box(Vector3(0.76, 0.46, 0.06)), Vector3(-1.6, 1.76, 2.12), glow)
+	Kit.add(house, Kit.ball(0.045, -1.0, 8), Vector3(-1.22, 1.12, 2.15), Kit.flat(Color("d6a84a"), 0.28))
+	# Warm glowing porch sconce above the door frame.
+	Kit.add(house, Kit.box(Vector3(0.14, 0.22, 0.14)), Vector3(-0.88, 1.98, 2.14), Kit.flat(Color("1c1e22"), 0.4))
+	Kit.add(house, Kit.ball(0.065, -1.0, 8), Vector3(-0.88, 1.95, 2.18), Kit.lit(Color(1.0, 0.82, 0.46), 4.2))
+
+	# Six-pane lit windows with wooden shutters and snow-topped sills.
 	for x: float in [0.3, 1.9]:
-		Kit.add(house, Kit.box(Vector3(1.22, 1.02, 0.1)), Vector3(x, 1.6, 2.05), trim)
-		Kit.add(house, Kit.box(Vector3(1.05, 0.85, 0.08)), Vector3(x, 1.6, 2.10), glow)
-		Kit.add(house, Kit.box(Vector3(1.10, 0.056, 0.08)), Vector3(x, 1.6, 2.15), timber)
-		Kit.add(house, Kit.box(Vector3(0.056, 0.90, 0.08)), Vector3(x, 1.6, 2.15), timber)
-		Kit.add(house, Kit.box(Vector3(1.35, 0.09, 0.32)), Vector3(x, 1.1, 2.16), snow)
+		Kit.add(house, Kit.box(Vector3(1.24, 1.04, 0.10)), Vector3(x, 1.66, 2.05), trim)
+		Kit.add(house, Kit.box(Vector3(1.06, 0.86, 0.08)), Vector3(x, 1.66, 2.10), glow)
+		Kit.add(house, Kit.box(Vector3(1.10, 0.05, 0.08)), Vector3(x, 1.66, 2.15), timber)
+		for mx: float in [-0.20, 0.20]:
+			Kit.add(house, Kit.box(Vector3(0.045, 0.88, 0.08)), Vector3(x + mx, 1.66, 2.15), timber)
+		Kit.add(house, Kit.box(Vector3(1.38, 0.09, 0.34)), Vector3(x, 1.15, 2.17), snow)
+		for side: float in [-1.0, 1.0]:
+			Kit.add(house, Kit.box(Vector3(0.28, 0.98, 0.06)), Vector3(x + side * 0.74, 1.66, 2.06), shutter)
+
+	# Stacked split firewood neatly tucked under the right front wall.
+	var fire_bark := _wood_grain(Color("5d402b"), 0.92, true)
+	var fire_split := Kit.flat(Color("c49a6c"), 0.90)
+	Kit.add(house, Kit.box(Vector3(1.12, 0.06, 0.44)), Vector3(1.10, 0.30, 2.24), timber)
+	for row in 3:
+		for col in 5:
+			var lx := 0.68 + col * 0.21 + (row % 2) * 0.07
+			var ly := 0.41 + row * 0.16
+			Kit.add(house, Kit.cyl(0.075, 0.08, 0.38, 6), Vector3(lx, ly, 2.24), fire_bark if (col + row) % 2 == 0 else fire_split).rotation.x = PI * 0.5
+	Kit.add(house, Kit.box(Vector3(1.16, 0.08, 0.46)), Vector3(1.10, 0.86, 2.24), snow)
+
+	# Pair of wooden hockey sticks leaning beside the warming house porch.
+	var stick_wood := _wood_grain(Color("8c5e35"), 0.75, false)
+	var tape := Kit.flat(Color("16181c"), 0.9)
+	for i in 2:
+		var st := Kit.group(house, "PorchStick", Vector3(-2.62 + i * 0.18, 0.28, 2.18))
+		st.rotation = Vector3(-0.22, 0.15 * i, 0.14 - 0.10 * i)
+		Kit.add(st, Kit.box(Vector3(0.032, 1.38, 0.024)), Vector3(0, 0.69, 0), stick_wood)
+		Kit.add(st, Kit.box(Vector3(0.28, 0.065, 0.018)), Vector3(0.12, 0.05, 0), tape).rotation.z = 0.25
 	return house
 
 
-## A big old house on the parkway, with some of its windows lit.
+## A big old house on the parkway, with textured clapboard, porch, shutters and lit windows.
 static func house(parent: Node3D, at: Vector3, turn: float, siding: Color, rng: RandomNumberGenerator) -> Node3D:
 	var home := Kit.group(parent, "House", at, turn)
 	var wide := rng.randf_range(9.0, 13.0)
 	var tall := rng.randf_range(5.6, 7.2)
 	var deep := 8.0
-	var wall := Kit.flat(siding)
-	var roof := Kit.flat(Color("2b2a30"))
+	var wall := _wood_grain(siding, 0.88, false)
+	var roof := Kit.flat(Color("282a31"), 0.88)
+	var trim := Kit.flat(Color("e8e2d6"), 0.82)
+	var shutter := Kit.flat(siding.darkened(0.55), 0.85)
 	var snow := Rink.make_snow_material()
 	var pane := Kit.lit(WARM, 2.3)
-	var dark := Kit.flat(Color("101622"), 0.3)
-	Kit.add(home, Kit.box(Vector3(wide, tall, deep)), Vector3(0, tall * 0.5, 0), wall)
-	Kit.add(home, Kit.prism(Vector3(deep + 0.8, 2.8, wide + 0.8)), Vector3(0, tall + 1.4, 0), roof).rotation.y = PI / 2
+	var dark := Kit.flat(Color("101622"), 0.22)
+	Kit.add(home, Kit.box(Vector3(wide + 0.16, 0.45, deep + 0.16)), Vector3(0, 0.22, 0), _brick_mat(Color("5d6067")))
+	Kit.add(home, Kit.box(Vector3(wide, tall, deep)), Vector3(0, tall * 0.5 + 0.2, 0), wall)
+	Kit.add(home, Kit.prism(Vector3(deep + 0.8, 2.9, wide + 0.8)), Vector3(0, tall + 1.65, 0), roof).rotation.y = PI / 2
 	for side: float in [-1.0, 1.0]:
-		var slab := Kit.add(home, Kit.box(Vector3(wide + 0.7, 0.22, deep * 0.6)), Vector3(0, tall + 1.52, side * deep * 0.27), snow)
+		var slab := Kit.add(home, Kit.box(Vector3(wide + 0.76, 0.24, deep * 0.62)), Vector3(0, tall + 1.76, side * deep * 0.27), snow)
 		slab.rotation.x = side * 0.59
-	Kit.add(home, Kit.box(Vector3(0.9, 2.4, 0.9)), Vector3(wide * 0.28, tall + 2.2, -1.0), Kit.flat(Color("5d3a33")))
+	Kit.add(home, Kit.box(Vector3(0.95, 2.5, 0.95)), Vector3(wide * 0.28, tall + 2.4, -1.0), _brick_mat(Color("5d3a33")))
+	# Covered front porch with columns and warm porch light.
+	var porch_w := minf(wide * 0.55, 5.4)
+	Kit.add(home, Kit.box(Vector3(porch_w, 0.18, 1.8)), Vector3(0, 2.75, deep * 0.5 + 0.9), roof).rotation.x = 0.18
+	Kit.add(home, Kit.box(Vector3(porch_w + 0.1, 0.16, 1.85)), Vector3(0, 2.90, deep * 0.5 + 0.9), snow).rotation.x = 0.18
+	for side: float in [-1.0, 1.0]:
+		Kit.add(home, Kit.box(Vector3(0.18, 2.55, 0.18)), Vector3(side * (porch_w * 0.44), 1.38, deep * 0.5 + 1.65), trim)
+	Kit.add(home, Kit.ball(0.11, -1.0, 8), Vector3(0, 2.55, deep * 0.5 + 1.3), Kit.lit(WARM, 3.6))
 	var columns := int(wide / 2.6)
 	for floor_index in 2:
 		for i in columns:
 			var x := (i - (columns - 1) * 0.5) * 2.5
-			var y := 1.7 + floor_index * (tall - 2.6) * 0.62
+			var y := 1.85 + floor_index * (tall - 2.6) * 0.62
 			if floor_index == 0 and i == columns / 2:
-				Kit.add(home, Kit.box(Vector3(1.2, 2.3, 0.1)), Vector3(x, 1.15, deep * 0.5 + 0.03), Kit.flat(Color("3a1d18")))
+				Kit.add(home, Kit.box(Vector3(1.28, 2.34, 0.1)), Vector3(x, 1.32, deep * 0.5 + 0.03), trim)
+				Kit.add(home, Kit.box(Vector3(1.08, 2.22, 0.1)), Vector3(x, 1.30, deep * 0.5 + 0.06), _wood_grain(Color("3a1d18"), 0.8))
 				continue
-			Kit.add(home, Kit.box(Vector3(1.25, 1.65, 0.08)), Vector3(x, y, deep * 0.5 + 0.02), Kit.flat(Color("e8e2d6")))
-			Kit.add(home, Kit.box(Vector3(1.0, 1.4, 0.08)), Vector3(x, y, deep * 0.5 + 0.05), pane if rng.randf() < 0.62 else dark)
+			Kit.add(home, Kit.box(Vector3(1.28, 1.68, 0.08)), Vector3(x, y, deep * 0.5 + 0.02), trim)
+			Kit.add(home, Kit.box(Vector3(1.04, 1.44, 0.08)), Vector3(x, y, deep * 0.5 + 0.05), pane if rng.randf() < 0.62 else dark)
+			Kit.add(home, Kit.box(Vector3(1.08, 0.06, 0.08)), Vector3(x, y, deep * 0.5 + 0.08), trim)
+			Kit.add(home, Kit.box(Vector3(0.06, 1.48, 0.08)), Vector3(x, y, deep * 0.5 + 0.08), trim)
+			for side: float in [-1.0, 1.0]:
+				Kit.add(home, Kit.box(Vector3(0.28, 1.60, 0.05)), Vector3(x + side * 0.78, y, deep * 0.5 + 0.03), shutter)
 	return home
 
 
-## An ice fishing shack on skids, with a stovepipe and snow on its roof.
+## An ice fishing shack on skids, with wood siding, propane tank, stovepipe and snow.
 static func fish_house(parent: Node3D, at: Vector3, turn: float, paint: Color, rng: RandomNumberGenerator) -> Node3D:
 	var shack := Kit.group(parent, "FishHouse", at, turn)
 	var wide := rng.randf_range(2.3, 3.0)
 	var tall := rng.randf_range(1.95, 2.3)
 	var deep := rng.randf_range(2.8, 3.8)
-	var wall := Kit.flat(paint)
+	var wall := _wood_grain(paint, 0.86, false)
 	var trim := Kit.flat(Color("f1ede2") if paint.get_luminance() < 0.55 else Color("2f3b46"))
-	var dark := Kit.flat(Color("23262b"))
-	var snow := Kit.flat(SNOW, 0.95)
+	var dark := Kit.flat(Color("23262b"), 0.55)
+	var snow := Rink.make_snow_material()
 	for side: float in [-1.0, 1.0]:
-		Kit.add(shack, Kit.box(Vector3(0.14, 0.18, deep + 0.7)), Vector3(side * wide * 0.36, 0.16, 0), dark)
+		Kit.add(shack, Kit.box(Vector3(0.14, 0.18, deep + 0.78)), Vector3(side * wide * 0.36, 0.16, 0), dark)
 		Kit.add(shack, Kit.box(Vector3(0.09, tall, 0.09)), Vector3(side * wide * 0.5, tall * 0.5 + 0.24, deep * 0.5), trim)
 	Kit.add(shack, Kit.box(Vector3(wide, tall, deep)), Vector3(0, tall * 0.5 + 0.24, 0), wall)
-	# A shed roof that tips toward the back, so the snow slides off behind.
 	var tip := 0.13
-	var roof := Kit.add(shack, Kit.box(Vector3(wide + 0.3, 0.09, deep + 0.4)), Vector3(0, tall + 0.4, 0), dark)
+	var roof := Kit.add(shack, Kit.box(Vector3(wide + 0.34, 0.09, deep + 0.44)), Vector3(0, tall + 0.4, 0), dark)
 	roof.rotation.x = -tip
-	Kit.add(shack, Kit.box(Vector3(wide + 0.24, 0.16, deep + 0.3)), Vector3(0, tall + 0.52, 0), snow).rotation.x = -tip
-	Kit.add(shack, Kit.box(Vector3(0.82, 1.7, 0.07)), Vector3(-wide * 0.16, 1.1, deep * 0.5 + 0.02), trim)
-	Kit.add(shack, Kit.box(Vector3(0.7, 1.58, 0.07)), Vector3(-wide * 0.16, 1.08, deep * 0.5 + 0.04), Kit.flat(paint.darkened(0.3)))
-	Kit.add(shack, Kit.box(Vector3(0.6, 0.48, 0.07)), Vector3(wide * 0.26, 1.5, deep * 0.5 + 0.02), trim)
-	Kit.add(shack, Kit.box(Vector3(0.5, 0.38, 0.07)), Vector3(wide * 0.26, 1.5, deep * 0.5 + 0.04), Kit.flat(Color("1c3147"), 0.2))
+	Kit.add(shack, Kit.box(Vector3(wide + 0.26, 0.17, deep + 0.34)), Vector3(0, tall + 0.52, 0), snow).rotation.x = -tip
+	Kit.add(shack, Kit.box(Vector3(0.84, 1.72, 0.07)), Vector3(-wide * 0.16, 1.1, deep * 0.5 + 0.02), trim)
+	Kit.add(shack, Kit.box(Vector3(0.72, 1.60, 0.07)), Vector3(-wide * 0.16, 1.08, deep * 0.5 + 0.04), _wood_grain(paint.darkened(0.32), 0.85))
+	Kit.add(shack, Kit.ball(0.035, -1.0, 6), Vector3(-wide * 0.16 + 0.24, 1.05, deep * 0.5 + 0.09), Kit.flat(Color("c6c9cf"), 0.3))
+	Kit.add(shack, Kit.box(Vector3(0.62, 0.50, 0.07)), Vector3(wide * 0.26, 1.5, deep * 0.5 + 0.02), trim)
+	Kit.add(shack, Kit.box(Vector3(0.52, 0.40, 0.07)), Vector3(wide * 0.26, 1.5, deep * 0.5 + 0.04), Kit.flat(Color("1c3147"), 0.18))
+	Kit.add(shack, Kit.box(Vector3(0.54, 0.035, 0.07)), Vector3(wide * 0.26, 1.5, deep * 0.5 + 0.06), trim)
+	Kit.add(shack, Kit.box(Vector3(0.035, 0.42, 0.07)), Vector3(wide * 0.26, 1.5, deep * 0.5 + 0.06), trim)
+	# White 20-lb propane cylinder strapped outside on the front-right skid.
+	Kit.add(shack, Kit.cyl(0.14, 0.14, 0.48, 10), Vector3(wide * 0.5 + 0.18, 0.48, deep * 0.25), Kit.flat(Color("eceff2"), 0.45))
+	Kit.add(shack, Kit.cyl(0.09, 0.12, 0.09, 8), Vector3(wide * 0.5 + 0.18, 0.76, deep * 0.25), dark)
 	var pipe := Vector3(wide * 0.26, tall + 0.82, -deep * 0.2)
 	Kit.add(shack, Kit.cyl(0.07, 0.07, 0.9, 8), pipe, dark)
 	Kit.add(shack, Kit.cyl(0.02, 0.13, 0.12, 8), pipe + Vector3.UP * 0.5, dark)

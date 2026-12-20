@@ -4,6 +4,9 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 // and trapped bubbles, dark clear pockets, milky frost, snow residue toward
 // the banks, rough painted centre line, and grazing winter sheen.
 
+uniform sampler2D grooves_map : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D seal : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
+uniform float goal_x;
 uniform vec2 rink_half = vec2(22.0, 11.0);
 uniform sampler2D cloud_noise : repeat_enable, filter_linear_mipmap;
 uniform sampler2D crack_noise : repeat_enable, filter_linear_mipmap;
@@ -22,7 +25,7 @@ void fragment() {
 	float cloud = texture(cloud_noise, p * 0.035).r;
 	float fine = texture(cloud_noise, p * 0.21 + vec2(3.7, 1.3)).r;
 	float frost = texture(cloud_noise, p * 1.65).r;
-	float milk = smoothstep(0.24, 0.88, cloud) * 0.39 + fine * 0.23 + frost * 0.13;
+	float milk = clamp(0.12 + cloud * 0.49 + fine * 0.24 + frost * 0.10, 0.0, 1.0);
 	vec3 col = mix(deep_color, milky_color, milk);
 
 	// Slight contrast deepening in clearest glass-ice pockets.
@@ -36,7 +39,13 @@ void fragment() {
 
 	vec2 to_edge = rink_half - abs(p);
 	float edge = min(to_edge.x, to_edge.y);
-	float dust = (1.0 - smoothstep(0.0, 1.6, edge + 0.56 * (frost - 0.5))) * (0.35 + fine * 0.65);
+	// Uneven windrows left along the last pass of the shovel. Keep the
+	// centre lane clear, including the sightline behind each wooden goal.
+	float rim = edge + 0.48*(fine-0.5) + 0.23*(frost-0.5);
+	float ridge = 1.0 - smoothstep(0.015, 0.082, abs(rim - 0.39));
+	float drift = (1.0 - smoothstep(0.0, 1.35, rim))*smoothstep(0.38, 0.75, fine*0.58 + frost*0.42);
+	float dust = clamp((1.0 - smoothstep(0.0, 0.68, rim))*0.72 + drift*0.56 + ridge*0.23, 0.0, 1.0);
+	float shadow = 1.0 - smoothstep(0.0, 0.38, edge);
 	float clarity = clamp((1.0 - dust) * (1.0 - milk * 0.58), 0.0, 1.0);
 
 	// Bend the crack pattern so it doesn't read as a tidy honeycomb.
@@ -66,30 +75,37 @@ void fragment() {
 
 	col = mix(col, vec3(0.90, 0.94, 0.98), dust);
 
-	float stripe = 1.0 - smoothstep(0.10, 0.15, abs(p.x));
-	float ring = 1.0 - smoothstep(0.045, 0.085, abs(length(p) - 3.35));
-	float spot = 1.0 - smoothstep(0.28, 0.33, length(p));
-	float paint = max(max(stripe, spot), ring * 0.7) * (0.5 + fine * 0.45) * (1.0 - dust);
-	col = mix(col, paint_color, paint * 0.8);
-
-	// Older cuts catch a little light below the fresh tracks. Bend two
-	// crossing sets of fine grooves with the broad variations in the ice.
-	vec2 grain = p + 0.29 * bend;
-	vec2 cross_grain = mat2(vec2(0.8, -0.6), vec2(0.6, 0.8)) * grain;
-	float grooves = texture(cloud_noise, vec2(grain.x * 0.11, (grain.y + 0.3 * grain.x) * 4.5)).r;
-	float cuts = texture(cloud_noise, cross_grain * vec2(0.16, 5.2)).r;
-	float scuff = smoothstep(0.61, 0.84, max(grooves, cuts));
-
-	// Grazing-angle winter Fresnel sheen over clear ice lanes.
-	float ndotv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	float fresnel = pow(1.0 - ndotv, 3.6);
-	float clean_ice = clamp(1.0 - dust - scuff * 0.45 - milk * 0.32, 0.0, 1.0);
-	vec3 sheen = vec3(0.10, 0.13, 0.17) * fresnel * clean_ice * 0.45;
-
-	ALBEDO = col + 0.065 * scuff + 0.024 * (frost - 0.5) + sheen;
-	NORMAL_MAP = vec3(0.5 + (vec2(grooves, cuts) - 0.5) * 0.048, 1.0);
-	ROUGHNESS = mix(0.085, 0.58, clamp(scuff * 0.28 + milk * 0.43 + dust + crack * 0.4, 0.0, 1.0));
-	SPECULAR = 0.58;
-	CLEARCOAT = clean_ice * 0.34;
-	CLEARCOAT_ROUGHNESS = 0.15;
+	// Shallow paint under worn ice. Fade the lines into the plowed edges.
+	float wear = (0.43 + fine*0.31 + frost*0.29) * (1.0 - dust);
+	float scuff = texture(cloud_noise, p * vec2(1.8, 5.6)).r;
+	wear *= 0.74 + 0.26 * smoothstep(0.24, 0.58, scuff);
+	float radius = length(p);
+	float stripe = (1.0 - smoothstep(0.085, 0.119, abs(p.x))) * step(3.38, radius);
+	float ring = 1.0 - smoothstep(0.042, 0.074, abs(radius - 3.35));
+	vec2 dot_pos = abs(p) - vec2(goal_x * 0.66, rink_half.y * 0.48);
+	float spot = 1.0 - smoothstep(0.19, 0.225, length(dot_pos));
+	float circle = 1.0 - smoothstep(0.024, 0.058, abs(length(dot_pos) - 2.45));
+	float goal_line = (1.0 - smoothstep(0.028, 0.058, abs(abs(p.x)-goal_x))) * (1.0 - smoothstep(2.3,2.4,abs(p.y)));
+	float paint = max(max(stripe, ring), max(goal_line, max(spot, circle * 0.74)));
+	col = mix(col, paint_color, wear * paint * 0.81);
+	vec4 crest = texture(seal, p / 6.22 + 0.5);
+	col = mix(col, crest.rgb, crest.a * wear * 0.85);
+	// Two independent sets of old cuts break up reflected silhouettes.
+	float line = texture(grooves_map, p / 9.4).r;
+	float scar = texture(grooves_map, mat2(vec2(0.8,-0.6),vec2(0.6,0.8)) * p / 14.0).r;
+	// Stopping lanes just in front of the net get chewed up first.
+	vec2 slot = (abs(p) - vec2(goal_x - 1.65, 0.0)) / vec2(3.15, 3.25);
+	float traffic = 1.0 - smoothstep(0.1, 1.08, length(slot) + 0.34*(fine-0.5));
+	traffic += 0.44 * (1.0 - smoothstep(0.32, 2.9, abs(length(dot_pos)-2.0)));
+	float skate_turns = texture(grooves_map, (p.yx + vec2(2.3, 4.7)) / 5.4).r;
+	float scour = clamp((line + scar) * 2.2 + traffic * (skate_turns * 3.8 + scuff * 0.22), 0.0, 1.0);
+	float clean = (1.0-dust)*(1.0-scour);
+	col = mix(col, vec3(0.91,0.95,0.99), (0.13 + 0.08*traffic)*scour);
+	col *= vec3(1.0) - shadow * vec3(0.31,0.24,0.16);
+	ALBEDO = col + 0.031 * (frost-0.5);
+	NORMAL_MAP = vec3(0.5 + (vec2(fine,frost)-0.5)*0.024 + vec2(line,-scar)*0.095,1.0);
+	ROUGHNESS = clamp(0.105 + 0.12*milk + 0.26*scour + 0.64*dust,0.0,1.0);
+	SPECULAR = 0.54;
+	CLEARCOAT = clean * 0.46;
+	CLEARCOAT_ROUGHNESS = 0.18;
 }

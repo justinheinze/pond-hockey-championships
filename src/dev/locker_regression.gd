@@ -70,7 +70,7 @@ func run() -> void:
 	check(missing.is_empty(), "model has every material the game recolours " + str(missing))
 
 	# ------------------------------------------------------------- the look --
-	var tables := {"hat_colour": SkaterLook.HAT_COLOURS, "hair_colour": SkaterLook.HAIR_COLOURS, "skin": SkaterLook.SKIN_TONES,
+	var tables := {"build": SkaterLook.BUILDS, "eyes": SkaterLook.IRIS, "hat_colour": SkaterLook.HAT_COLOURS, "hair_colour": SkaterLook.HAIR_COLOURS, "skin": SkaterLook.SKIN_TONES,
 		"layer": SkaterLook.HOODS, "gloves": SkaterLook.GLOVES, "stick": SkaterLook.STICKS, "tape": SkaterLook.TAPES,
 		"skates": SkaterLook.SKATES, "hat": SkaterLook.HAT_PARTS}
 	var sized := true
@@ -163,6 +163,68 @@ func run() -> void:
 	var spin_before := visual(doll).spin
 	await frames(150)
 	check(absf(angle_difference(visual(doll).spin, spin_before)) > 0.3, "skater turns to show all sides")
+	var model_rig := visual(doll).rig
+	var fits := true
+	var saved_look := doll.look.copy()
+	check(visual(doll)._exhale_keys.size() == 3 and visual(doll)._blink_key >= 0,
+		"the face and facial hair have matching exhale shapes alongside the blink")
+	check(visual(doll)._cheer_keys.size() == 3 and visual(doll)._grimace_keys.size() == 3
+		and visual(doll)._strain_keys.size() == 3 and visual(doll)._smirk_keys.size() == 3,
+		"face, beard and mustache share cheer, grimace, strain and smirk expressions")
+	var all_crests := true
+	for i in Team.CLUBS.size():
+		all_crests = all_crests and Team.CRESTS.get(Team.CLUBS[i][0]) != null
+	check(all_crests and visual(doll)._shoulder_patches.size() == 2 and not visual(doll)._nameplate.text.is_empty(),
+		"all eight clubs have custom crests, shoulder patches and stitched back nameplates")
+	var skin_mat := visual(doll)._paint["skin"] as ShaderMaterial
+	var jersey_mat := visual(doll)._paint["jersey"] as ShaderMaterial
+	var head_uvs = visual(doll)._face_mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+	check(skin_mat != null and skin_mat.get_shader_parameter(&"detail_map") != null
+		and skin_mat.get_shader_parameter(&"normal_map") != null
+		and head_uvs != null and head_uvs.size() > 1000
+		and skin_mat.get_shader_parameter(&"hair_color") == visual(doll).paint_colour("hair")
+		and jersey_mat != null and jersey_mat.get_shader_parameter(&"weave_tex") != null,
+		"facial PBR textures, skin UVs, hair-synced follicles and dynamic cloth materials are bound")
+	# Equipment PBR textures, half-visor, buffalo-plaid flannel and casual denim/snow pants.
+	var gear_vis := visual(doll)
+	doll.look.hat = SkaterLook.Hat.HELMET
+	doll.look.eyewear = 2
+	doll.look.layer = 5
+	doll.look.bottoms = 1
+	doll.look.stick = 0
+	doll.restyle()
+	var glove_mat := gear_vis._paint["glove"] as ShaderMaterial
+	var shaft_mat := gear_vis._paint["shaft"] as ShaderMaterial
+	var pants_mat := gear_vis._paint["pants"] as ShaderMaterial
+	var wood_ok: bool = shaft_mat != null and shaft_mat.get_shader_parameter(&"gear_tex") == SkaterVisual.GEAR_WOOD
+	var visor_flannel_ok: bool = "visor" in gear_vis.gear_showing() and "flannel" in gear_vis.gear_showing() \
+		and pants_mat != null and pants_mat.get_shader_parameter(&"weave_tex") == SkaterVisual.DENIM_WEAVE
+	doll.look.eyewear = 3
+	doll.look.stick = 1
+	doll.look.bottoms = 0
+	doll.restyle()
+	var carbon_ok: bool = shaft_mat.get_shader_parameter(&"gear_tex") == SkaterVisual.GEAR_CARBON \
+		and pants_mat.get_shader_parameter(&"weave_tex") == SkaterVisual.JERSEY_WEAVE \
+		and gear_vis.paint_colour("visor").a > 0.4
+	check(glove_mat != null and glove_mat.shader == SkaterVisual.GEAR_SHADER and wood_ok and visor_flannel_ok and carbon_ok,
+		"equipment PBR maps, clear/tinted visors, flannels and casual pond-hockey jeans swap cleanly")
+	doll.look = saved_look.copy()
+	doll.restyle()
+	for shape in SkaterLook.count("profile"):
+		doll.look.profile = shape
+		doll.look.build = shape % SkaterLook.BUILDS.size()
+		doll.look.eyes = shape % SkaterLook.IRIS.size()
+		doll.restyle()
+		await frames(5)
+		var face := visual(doll)._face_mesh
+		for j in SkaterLook.count("profile") - 1:
+			fits = fits and face.mesh.get_blend_shape_name(j).to_upper() == SkaterLook.CHOICES.profile[j + 1]
+			fits = fits and is_equal_approx(face.get_blend_shape_value(j), float(j + 1 == shape))
+		fits = fits and visual(doll).paint_colour("iris") == Color(SkaterLook.IRIS[doll.look.eyes])
+		fits = fits and grip_fits(doll) and model_rig.get_bone_global_pose(SkaterRig.HEAD).is_finite()
+	check(fits, "face shapes, builds and eyes update on a live rig without breaking the grip")
+	doll.look = saved_look
+	doll.restyle()
 	await snap("locker")
 
 	await tap(KEY_E)
@@ -177,6 +239,7 @@ func run() -> void:
 	await tap(KEY_RIGHT)
 	await tap(KEY_RIGHT)
 	check(visual(doll).paint_colour("toque") == Color(SkaterLook.HAT_COLOURS[2]), "hat colour repaints the hat")
+	check(game.camera._portrait_mix > 0.95, "Look tab moves in for a portrait")
 	await tap(KEY_Q)
 	check(game.menu.tab_index == 0 and game.menu.rows[0].begins_with("PLAYER|"), "Q switches back to the Player tab")
 	for i in 3:

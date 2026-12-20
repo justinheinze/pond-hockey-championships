@@ -259,6 +259,7 @@ func host() -> void:
 	check(seen.get("lobby") == true and seen.get("seats") == 3.0, "friend: saw the lobby with three in it")
 	check(seen.get("home") == "LOONS" and seen.get("skaters") == 8.0 and seen.get("arcade") == true, "friend: built the host's game")
 	check(seen.get("mine") == true and seen.get("away") == over.away and seen.get("role") == 1.0, "friend: was given their own skater")
+	check(seen.get("up") == true, "friend sees the ice from behind their own team")
 	check(float(seen.get("moved", 0.0)) > 3.0 and float(seen.get("lag_ms", 999.0)) < 70.0, "friend: their skater moved at once (%s ms)" % seen.get("lag_ms"))
 	check(float(seen.get("snaps", 0.0)) > 300.0 and float(seen.get("events", 0.0)) > 5.0, "friend: snapshots and events kept coming")
 	check(float(seen.get("worst_step", 9.0)) < 0.5 and seen.get("jumps") == 0.0, "friend: nobody jumped about (worst step %s m)" % seen.get("worst_step"))
@@ -339,6 +340,11 @@ func guest() -> void:
 	var from := me.global_position
 	var facing := me.yaw
 	var ahead := "move_left" if me.team == game.away else "move_right"
+	# The host stays on the sideline. The friend uses the other camera.
+	if role == "friend":
+		game.camera.view = BroadcastCamera.View.ALWAYS_UP
+		report["up"] = game.camera.orientation() == int(me.team.attack_dir)
+		ahead = "move_up"
 	var pressed := Time.get_ticks_msec()
 	Input.action_press(ahead)
 	Input.action_press("hustle")

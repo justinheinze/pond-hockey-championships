@@ -117,6 +117,14 @@ func _ready() -> void:
 	_wood = _shared_wood
 	_paint = _shared_paint
 
+	# Contact shadow beneath the overhang, also visible on overcast ponds.
+	var shade := Kit.flat(Color("26313e"))
+	shade.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shade.albedo_color.a = 0.58
+	var shadow := PlaneMesh.new()
+	shadow.size = Vector2(DEPTH, WIDTH - 0.01)
+	Kit.add(self, shadow, Vector3(-0.5*DEPTH, 0.003, 0), shade).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 	# A painted strip over each pocket makes the two targets legible from above.
 	for side: float in [-1.0, 1.0]:
 		_detail(Vector3(-0.094, HEIGHT + 0.004, side * MOUTH_OFFSET), Vector3(0.19, 0.008, MOUTH_WIDTH), _paint)
@@ -145,6 +153,20 @@ func _ready() -> void:
 		_plank(Vector3(-PLANK * 0.5, (HEIGHT + MOUTH_HEIGHT) * 0.5, side * MOUTH_OFFSET),
 			Vector3(PLANK + 0.01, HEIGHT - MOUTH_HEIGHT, MOUTH_WIDTH), _paint)                                               # painted lintel over the mouth
 
+	# Puck rubs on the face and the return boards. Keep the mouths open.
+	var rubs := []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7302 + int(position.x * 27)
+	for i in 28:
+		var side := 1.0 if i % 2 == 0 else -1.0
+		var mark := Vector3(0.001, rng.randf_range(0.03, 0.155), rng.randf_range(-0.49, 0.49))
+		if i < 12:
+			mark = Vector3(-DEPTH - 0.001, rng.randf_range(0.09,0.24), side * rng.randf_range(0.43,1.025))
+		var scale_mark := Vector3(0.005, rng.randf_range(0.007,0.022),rng.randf_range(0.03,0.089))
+		rubs.append(Transform3D(Basis(Vector3.RIGHT, rng.randf_range(-0.32,0.32)).scaled_local(scale_mark), mark))
+	var scuffs := Kit.ball(0.5,1.0,6)
+	scuffs.material = _shared_seam
+	Kit.copies(self,"RubberScuffs",scuffs,rubs,false)
 	_build_snow_tuck()
 
 

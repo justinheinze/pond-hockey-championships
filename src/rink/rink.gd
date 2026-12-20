@@ -40,11 +40,11 @@ func set_goals_armed(armed: bool) -> void:
 		goal.armed = armed
 
 
-static var _snow: StandardMaterial3D
+static var _snow: ShaderMaterial
 
 
-## Shared snow material so the banks, the pond and the shore all match.
-static func make_snow_material() -> StandardMaterial3D:
+## Shared snow material so the banks, the pond, goals and roofs all match.
+static func make_snow_material() -> ShaderMaterial:
 	if _snow != null:
 		return _snow
 	var drift := FastNoiseLite.new()
@@ -54,17 +54,19 @@ static func make_snow_material() -> StandardMaterial3D:
 	bumps.noise = drift
 	bumps.seamless = true
 	bumps.as_normal_map = true
-	bumps.bump_strength = 3.0
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.9, 0.93, 0.98)
-	mat.roughness = 0.95
-	mat.normal_enabled = true
-	mat.normal_texture = bumps
-	mat.uv1_triplanar = true
-	mat.uv1_world_triplanar = true
-	mat.uv1_scale = Vector3.ONE * 0.12
+	bumps.bump_strength = 3.2
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/snow.gdshader")
+	mat.set_shader_parameter(&"drift_normal", bumps)
+	mat.set_shader_parameter(&"drift_scale", 0.12)
+	mat.set_shader_parameter(&"sparkle_strength", 0.55)
 	_snow = mat
 	return mat
+
+
+## Adjust snow micro-crystal sparkle strength for sunny vs overcast ponds.
+func set_snow_sparkle(strength: float) -> void:
+	make_snow_material().set_shader_parameter(&"sparkle_strength", strength)
 
 
 ## Each pond has its own ice: clear and dark, or milky under blown snow.
@@ -97,6 +99,9 @@ func _build_ice() -> void:
 	mat.set_shader_parameter(&"rink_half", half_extents())
 	mat.set_shader_parameter(&"cloud_noise", cloud_tex)
 	mat.set_shader_parameter(&"crack_noise", crack_tex)
+	mat.set_shader_parameter(&"grooves_map", preload("res://art/marks/grooves.png"))
+	mat.set_shader_parameter(&"seal", preload("res://art/marks/seal.png"))
+	mat.set_shader_parameter(&"goal_x", length*0.5 - goal_inset)
 	_ice = mat
 
 	var sheet := PlaneMesh.new()
@@ -152,6 +157,10 @@ func _build_banks() -> void:
 	drift.fractal_octaves = 3
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Packed blue faces, broken chunks and fresh powder on the rim.
+	var chips := []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 40518
 	var rows := 0
 	for i in corners.size():
 		var a: Vector2 = corners[i - 1]
@@ -161,12 +170,26 @@ func _build_banks() -> void:
 			# Expand the outer rows around the corners so adjacent sides meet.
 			var pos := a.lerp(b, float(j) / count)
 			var out := pos / half
-			var height := bank_height * (1.0 + 0.32 * drift.get_noise_2dv(pos))
+			var pile := drift.get_noise_2dv(pos)
+			var ridge := drift.get_noise_2dv(pos * 4.3)
+			var height := bank_height * (1.0 + 0.47 * pile + 0.22 * ridge)
+			# A shovel pushes up a fan of clods at each stroke.
+			if rng.randf() < 0.23:
+				var size := rng.randf_range(0.055, 0.17)
+				for k in rng.randi_range(3, 8):
+					var r := size * rng.randf_range(0.28, 1.0)
+					var center := pos + (b - a).normalized() * rng.randf_range(-0.29, 0.29)
+					center += out * rng.randf_range(-0.14, 0.045)
+					var basis := Basis(Vector3.UP, rng.randf_range(-PI, PI)) * Basis(Vector3.RIGHT, rng.randf_range(-0.6, 0.6))
+					chips.append(Transform3D(basis.scaled_local(Vector3(r, r * 0.74, r * 1.28)), Vector3(center.x, r*0.26, center.y)))
 			for sample: Vector2 in profile:
 				var v := pos + out * sample.x
 				var ripple := drift.get_noise_2dv(v * 2.7)
-				v += out * ripple * 0.10
-				var y := height * sample.y * (1.0 + ripple * 0.23)
+				v += out * (ripple * 0.145 + ridge * 0.046)
+				var crust := drift.get_noise_2dv(v * 9.3)
+				var y := height * sample.y * (1.0 + ripple * 0.37 + crust * 0.18)
+				var cold := (1.0 - smoothstep(-0.05, 0.46, sample.x)) * (0.65 - crust * 0.45)
+				st.set_color(Color.WHITE.lerp(Color(0.46, 0.63, 0.84), cold))
 				st.add_vertex(Vector3(v.x, y, v.y))
 			rows += 1
 	var stride := profile.size()
@@ -186,6 +209,9 @@ func _build_banks() -> void:
 	banks.name = "Snowbanks"
 	banks.mesh = st.commit()
 	add_child(banks)
+	var clod := Kit.ball(1.0, 1.5, 6)
+	clod.material = make_snow_material()
+	Kit.copies(banks, "ShovelChips", clod, chips)
 
 
 ## Colliders: low banks stop a sliding puck, tall invisible walls stop skaters.

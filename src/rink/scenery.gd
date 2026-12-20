@@ -13,19 +13,42 @@ extends Node3D
 @export var tree_count := 520
 
 var pond: Pond
+const QUALITY := ["PERFORMANCE", "BALANCED", "CINEMATIC"]
+var _quality := 1
 
 var _rng := RandomNumberGenerator.new()
 var _flurries: CPUParticles3D
 var _pine: ArrayMesh
+var _white_pine: ArrayMesh
 var _fire_lights: Array = []
 var _crowds: Array = []
 
 ## Snow starts this high, over a patch this far in front of the camera.
+const SKY_SHADER := preload("res://shaders/winter_sky.gdshader")
 const SNOW_CEILING := 13.0
 const SNOW_AHEAD := 19.0
 const NAVY := Color("122741")
 const RED := Color("b32232")
 const CREAM := Color("fff2db")
+
+
+func set_quality(level: int) -> void:
+	_quality = clampi(level, 0, QUALITY.size() - 1)
+	var viewport := get_viewport()
+	viewport.use_taa = _quality == 2
+	viewport.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_DISABLED][_quality]
+	for child in get_children():
+		if child is WorldEnvironment:
+			var env: Environment = child.environment
+			env.ssao_enabled = _quality > 0
+			env.ssr_enabled = _quality > 0
+			env.ssr_max_steps = 48 if _quality == 1 else 96
+			env.glow_enabled = _quality > 0
+			env.volumetric_fog_enabled = _quality > 0
+			env.ssil_enabled = _quality == 2
+		elif child is DirectionalLight3D and child.name == &"Sun":
+			child.directional_shadow_max_distance = [48.0, 76.0, 96.0][_quality]
+			child.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if _quality == 0 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 
 
 func _ready() -> void:
@@ -54,7 +77,10 @@ func show_pond(which: int) -> void:
 		Pond.Id.BEMIDJI: _dress_bemidji()
 		Pond.Id.DULUTH: _dress_duluth()
 		Pond.Id.GUNFLINT: _dress_gunflint()
+	_near_bank()
+	_winter_shore()
 	_build_flurries()
+	set_quality(_quality)
 
 
 func _process(_dt: float) -> void:
@@ -95,15 +121,43 @@ func _dress_nokomis() -> void:
 	var house := Vector3(-10.0, 0.1, -19.5)
 	_scatter("Pines", _pine_mesh(), tree_count, Rect2(-130.0, -120.0, 260.0, 165.0),
 		func(p: Vector3) -> bool: return (absf(p.x) < 40.0 and p.z > -25.0) or p.distance_to(Vector3(-10.0, 0.0, -19.5)) < 7.0)
-	Landmarks.cabin(self, house, 0.12, Color(0.45, 0.13, 0.1))
+	_scatter("NearSpruce", _spruce(), 58, Rect2(-53, -40, 106, 17),
+		func(p: Vector3) -> bool: return p.distance_to(house) < 7.0, Vector2(0.83, 1.6))
+	_scatter("TallPines", _white_pine_mesh(), 34, Rect2(-115.0, -95.0, 230.0, 58.0),
+		func(p: Vector3) -> bool: return absf(p.x) < 28.0 and p.z > -44.0, Vector2(0.95, 1.65))
+	_shore_ridge(-62.0, 290.0, 5.2, 612)
+	var warming := Landmarks.cabin(self, house, 0.12, Color(0.45, 0.13, 0.1))
+	Landmarks.smoke(warming, Vector3(1.9, 5.1, -0.6), Vector3(0.45, 0.0, 0.12))
+	Kit.lamp(self, house + Vector3(0.4, 1.8, 3.0), Color("ffaa4a"), 1.65, 7.5).light_specular = 0.10
 	_build_benches()
 	_build_string_lights()
-	_crowd()
+	var front := _crowd(false)
+	front.clusters = [-23, -18, -12, -7, -2, 4, 9, 14, 19, 24]
+	front.per_cluster = 5
+	add_child(front)
+	var rear := _crowd(false)
+	rear.clusters = [-21, -17, -9, -4, 0, 6, 11, 17, 23]
+	rear.near_z = -15.60
+	rear.far_z = -16.0
+	rear.ground = 0.13
+	add_child(rear)
+	# A mix of bare deciduous trees, lake cabins and festival parking.
+	_scatter("Shoreline", Landmarks.bare_tree_mesh(193), 54, Rect2(-52, -49, 104, 26),
+		func(p: Vector3) -> bool: return absf(p.x) < 5.0, Vector2(0.65, 1.3))
+	for side: float in [-1.0, 1.0]:
+		Landmarks.truck(self, Vector3(side * 26, 0.1, -18.5), side * 0.98, RED if side > 0 else NAVY)
+		Landmarks.cabin(self, Vector3(side * 31, 0.1, -25), -side * 0.4, Color("684032"), true)
+		Landmarks.flood_tower(self, Vector3(side * 22.8, 0.1, -17.7), Vector3.ZERO)
+		Landmarks.bunting(self, [Vector3(side * 22.8, 4.4, -17.7), Vector3(side * 12.0, 3.9, -17.7), Vector3(side * 3.0, 4.2, -17.7)], [RED, CREAM, NAVY])
 	for x: float in [-18.0, 9.0, 18.0]:
 		_tent(x, RED if x == 9.0 else NAVY, "HOT COCOA" if x == 9.0 else "NOKOMIS CUP")
 	for x: float in [-15.0, 2.7, 15.0]:
 		_fire_pit(Vector3(x, 0.36, -16.4))
-	_banners(["POND HOCKEY", "LAKE NOKOMIS", "POND HOCKEY"])
+	_banners(["MINNESOTA", "LAKE NOKOMIS", "NOKOMIS CUP"])
+	for x in [-17, 0, 17]:
+		for side in [-1, 1]:
+			_add(self, Kit.box(Vector3(0.16, 0.87, 0.02)), Vector3(x + side * 2.4, 0.85, -12.55), _flat(RED))
+			_add(self, Kit.box(Vector3(0.055, 0.87, 0.02)), Vector3(x + side * 2.24, 0.85, -12.55), _flat(CREAM))
 
 
 ## Minneapolis after dark: floodlights over the rink, candles in ice along
@@ -118,7 +172,9 @@ func _dress_isles() -> void:
 		var x := -125.0 + i * 25.0 + _rng.randf_range(-3.0, 3.0)
 		Landmarks.house(self, Vector3(x, 0.1, -53.0 + _rng.randf_range(-3.0, 3.0)), _rng.randf_range(-0.12, 0.12), sidings[i % sidings.size()], _rng)
 	Landmarks.skyline(self, Vector3(60.0, -4.0, -440.0), 1858)
-	Landmarks.cabin(self, Vector3(-10.0, 0.1, -19.5), 0.12, Color(0.45, 0.13, 0.1))
+	var isles_house := Landmarks.cabin(self, Vector3(-10.0, 0.1, -19.5), 0.12, Color(0.45, 0.13, 0.1))
+	Landmarks.smoke(isles_house, Vector3(1.9, 5.1, -0.6), Vector3(0.25, 0.0, 0.08), true)
+	Kit.lamp(self, Vector3(-9.6, 1.9, -16.5), Color("ffaa4a"), 2.1, 8.2).light_specular = 0.10
 	_build_benches()
 	_build_string_lights()
 	_crowd()
@@ -153,6 +209,9 @@ func _dress_isles() -> void:
 func _dress_gull() -> void:
 	_scatter("Pines", _pine_mesh(), 420, Rect2(-300.0, -215.0, 600.0, 250.0),
 		func(p: Vector3) -> bool: return absf(p.x) < 185.0 and p.z > -118.0, Vector2(1.2, 2.3))
+	_scatter("TallPines", _white_pine_mesh(), 54, Rect2(-260.0, -195.0, 520.0, 72.0),
+		func(p: Vector3) -> bool: return absf(p.x) < 175.0 and p.z > -122.0, Vector2(1.4, 2.4))
+	_shore_ridge(-140.0, 540.0, 9.5, 709)
 	var paints := [Color("b5332b"), Color("1f7c78"), Color("e3b23c"), Color("3b6fb5"), Color("ece7da"),
 		Color("b98a57"), Color("2f5d3a"), Color("d9662b"), Color("6d4a7d")]
 	var near := [Vector3(-28.0, 0.1, -22.0), Vector3(-19.0, 0.1, -26.5), Vector3(-2.5, 0.1, -24.0), Vector3(5.0, 0.1, -27.5),
@@ -199,10 +258,13 @@ func _dress_bemidji() -> void:
 	var on_pond := func(p: Vector3) -> bool:
 		return (absf(p.x) < 38.0 and p.z > -24.5) or p.distance_to(cabin_at) < 7.0 or (absf(p.x + 8.5) < 9.0 and p.z > -29.0)
 	_scatter("Pines", _pine_mesh(), 620, Rect2(-125.0, -110.0, 250.0, 152.0), on_pond)
+	_scatter("TallPines", _white_pine_mesh(), 44, Rect2(-110.0, -96.0, 220.0, 62.0), on_pond, Vector2(1.0, 1.75))
 	_scatter("Birches", Landmarks.birch_mesh(5), 190, Rect2(-80.0, -62.0, 160.0, 46.0), on_pond, Vector2(0.8, 1.35))
+	_shore_ridge(-64.0, 260.0, 6.2, 811)
 	Landmarks.paul(self, Vector3(-12.0, 0.1, -20.8), 0.1).scale = Vector3.ONE * 0.86
 	Landmarks.babe(self, Vector3(-6.2, 0.1, -20.4), 0.12).scale = Vector3.ONE * 0.86
 	var cabin := Landmarks.cabin(self, cabin_at, -0.1, Color("6b4a32"), true)
+	Kit.lamp(self, cabin_at + Vector3(-0.3, 1.8, 3.0), Color("ffaa4a"), 2.1, 8.0).light_specular = 0.10
 	Landmarks.smoke(cabin, Vector3(1.9, 4.9, -0.6), Vector3(1.4, 0.0, 0.2))
 	_build_benches()
 	_build_string_lights()
@@ -277,6 +339,8 @@ func _dress_gunflint() -> void:
 	var on_pond := func(p: Vector3) -> bool:
 		return (absf(p.x) < 42.0 and p.z > -25.0 and p.distance_to(Vector3(36.0, 0.0, -30.0)) > 9.0) or p.distance_to(cabin_at) < 7.0
 	_scatter("Pines", _pine_mesh(), 700, Rect2(-150.0, -135.0, 300.0, 180.0), on_pond, Vector2(0.9, 2.0))
+	_scatter("TallPines", _white_pine_mesh(), 58, Rect2(-135.0, -112.0, 270.0, 72.0), on_pond, Vector2(1.1, 2.15))
+	_shore_ridge(-74.0, 340.0, 8.8, 923)
 	var rocks: Array = []
 	for i in 64:
 		var p := Vector3(_rng.randf_range(-70.0, 70.0), 0.0, _rng.randf_range(-31.0, -21.5))
@@ -288,6 +352,7 @@ func _dress_gunflint() -> void:
 		rocks.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(size * _rng.randf_range(1.0, 1.8), size * _rng.randf_range(0.6, 1.0), size)), p))
 	Kit.copies(self, "Granite", Landmarks.rock_mesh(9), rocks)
 	var cabin := Landmarks.cabin(self, cabin_at, 0.12, Color("5a3c28"), true)
+	Kit.lamp(self, cabin_at + Vector3(0.4, 1.8, 3.0), Color("ff9e3c"), 2.2, 8.5).light_specular = 0.10
 	Landmarks.smoke(cabin, Vector3(1.9, 4.9, -0.6), Vector3(0.3, 0.0, 0.1), true)
 	Landmarks.canoe(self, Vector3(4.6, 0.1, -18.9), 0.18, Color("9c2b22"))
 	for x: float in [-24.0, -12.0, 0.0, 12.0, 24.0]:
@@ -306,30 +371,46 @@ func _dress_gunflint() -> void:
 # ------------------------------------------------------------------ light and sky --
 
 func _build_sky_and_light() -> void:
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = pond.sky_top
-	sky_mat.sky_horizon_color = pond.sky_horizon
-	sky_mat.sky_curve = pond.sky_curve
-	sky_mat.sky_energy_multiplier = pond.sky_energy
-	sky_mat.ground_bottom_color = pond.ground
-	sky_mat.ground_horizon_color = pond.sky_horizon
-	sky_mat.sun_angle_max = maxf(pond.sun_disc, 1.0)
-	if pond.stars > 0.0:
-		sky_mat.sky_cover = Landmarks.star_field(pond.stars)
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = SKY_SHADER
+	sky_mat.set_shader_parameter(&"sky_top", pond.sky_top)
+	sky_mat.set_shader_parameter(&"sky_horizon", pond.sky_horizon)
+	sky_mat.set_shader_parameter(&"ground_bottom", pond.ground)
+	sky_mat.set_shader_parameter(&"ground_horizon", pond.sky_horizon.lerp(pond.ground, 0.35))
+	sky_mat.set_shader_parameter(&"sky_curve", pond.sky_curve)
+	sky_mat.set_shader_parameter(&"sky_energy", pond.sky_energy)
+	sky_mat.set_shader_parameter(&"cloud_lit", pond.cloud_lit)
+	sky_mat.set_shader_parameter(&"cloud_shadow", pond.cloud_shadow)
+	sky_mat.set_shader_parameter(&"cloud_cover", pond.cloud_cover)
+	sky_mat.set_shader_parameter(&"cirrus_amount", pond.cirrus)
+	sky_mat.set_shader_parameter(&"cloud_speed", pond.cloud_speed)
+	sky_mat.set_shader_parameter(&"sun_disc_deg", pond.sun_disc)
+	sky_mat.set_shader_parameter(&"sun_halo_color", pond.sun_halo_color)
+	sky_mat.set_shader_parameter(&"sun_halo_strength", pond.sun_halo)
+	sky_mat.set_shader_parameter(&"star_brightness", pond.stars)
+	sky_mat.set_shader_parameter(&"milky_way", pond.milky_way)
+	sky_mat.set_shader_parameter(&"city_glow", pond.city_glow)
+	sky_mat.set_shader_parameter(&"aurora_glow", pond.aurora_glow)
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
+	sky.process_mode = Sky.PROCESS_MODE_REALTIME
+	sky.radiance_size = Sky.RADIANCE_SIZE_256
 
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 0.85
 	if pond.ambient_color.a > 0.0:
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		env.ambient_light_color = Color(pond.ambient_color, 1.0)
 	env.ambient_light_energy = pond.ambient
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_white = 4.0
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_white = 6.0
 	env.tonemap_exposure = pond.exposure
+	env.adjustment_enabled = true
+	env.adjustment_saturation = pond.saturation
+	env.adjustment_contrast = pond.contrast
 	env.fog_enabled = true
 	env.fog_light_color = pond.fog_color
 	env.fog_mode = Environment.FOG_MODE_DEPTH
@@ -338,13 +419,27 @@ func _build_sky_and_light() -> void:
 	env.fog_depth_curve = pond.fog_curve
 	env.fog_density = pond.fog_density
 	env.fog_sky_affect = pond.fog_sky
+	env.volumetric_fog_enabled = true
+	env.volumetric_fog_density = pond.vfog_density
+	env.volumetric_fog_albedo = pond.vfog_albedo
+	env.volumetric_fog_emission = pond.vfog_emission
+	env.volumetric_fog_anisotropy = pond.vfog_anisotropy
+	env.volumetric_fog_length = pond.vfog_length
+	env.volumetric_fog_sky_affect = pond.vfog_sky
+	env.volumetric_fog_temporal_reprojection_enabled = true
 	env.glow_enabled = true
+	env.glow_normalized = true
+	env.glow_bloom = 0.08
 	env.glow_intensity = pond.glow
-	env.glow_hdr_threshold = 1.1
+	env.glow_hdr_threshold = 1.05
 	env.ssao_enabled = true
-	env.ssao_radius = 0.48
-	env.ssao_intensity = 2.1
-	env.ssao_light_affect = 0.35
+	env.ssao_radius = 0.92
+	env.ssao_intensity = 2.35
+	env.ssao_light_affect = 0.28
+	env.ssil_enabled = false
+	env.ssil_radius = 2.8
+	env.ssil_intensity = 0.55
+	env.ssil_sharpness = 0.92
 	var world := WorldEnvironment.new()
 	world.environment = env
 	add_child(world)
@@ -405,40 +500,195 @@ func _build_sky_and_light() -> void:
 
 # ---------------------------------------------------------------- shared pieces --
 
-## Staggered layers of branches. Each drooping tip has an exposed fringe
-## below the snow. All the trees reuse this mesh with different spins and scales.
+## The end cameras see both banks. Keep the festival foot traffic outside
+## the lip of the snow and the taller spectators back from the puck.
+func _near_bank() -> void:
+	var bank := Kit.group(self, "NearBank")
+	var fans := _crowd(false)
+	fans.rotation.y = PI
+	fans.clusters = [-17, -7, 0, 8, 18] if pond.id != Pond.Id.GUNFLINT else [-7, 8]
+	fans.per_cluster = 4 if pond.id == Pond.Id.NOKOMIS else 3
+	fans.near_z = -14.3
+	fans.far_z = -15.2
+	bank.add_child(fans)
+	var wood := _flat(Color("78513b"))
+	var metal := _flat(Color("29313d"))
+	for x in [-12, 12]:
+		for dx in [-1.25, 1.25]:
+			_add(bank, Kit.box(Vector3(0.16, 0.44, 0.49)), Vector3(x + dx, 0.32, 13.8), metal)
+		for dz in [-0.13, 0.13]:
+			_add(bank, Kit.box(Vector3(3.4, 0.082, 0.245)), Vector3(x, 0.58, 13.8 + dz), wood)
+		# The team water cooler, its lid and a pair of bottles.
+		_add(bank, Kit.box(Vector3(0.70, 0.40, 0.42)), Vector3(x, 0.30, 13.18), _flat(RED if x < 0 else NAVY))
+		_add(bank, Kit.box(Vector3(0.73, 0.073, 0.44)), Vector3(x, 0.52, 13.18), _flat(CREAM))
+		for dx in [-0.60, -0.43]:
+			_add(bank, Kit.cyl(0.045, 0.055, 0.21, 10), Vector3(x + dx, 0.73, 13.8), _flat(RED))
+			_add(bank, Kit.cyl(0.02, 0.044, 0.065, 10), Vector3(x + dx, 0.86, 13.8), _flat(CREAM))
+
+	_bank_gear(bank, wood, metal)
+	var shadows := []
+	for x in [-12.0, 12.0]:
+		shadows.append(Transform3D(Basis.from_scale(Vector3(5.6,1,1.5)),Vector3(x,0.102,13.8)))
+		shadows.append(Transform3D(Basis.from_scale(Vector3(1.45,1,0.93)),Vector3(x,0.102,13.18)))
+	Kit.snow_shadows(bank, shadows)
+
+	# Boot prints in the packed snow. Draw every sole in one instanced pass.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 800 + pond.id
+	var prints := []
+	for side in [-1, 1]:
+		for path in 3:
+			var z := 13.5 + path * 1.27
+			for step in 83:
+				var x := step * 0.56 - 23
+				var foot := 1 if step % 2 else -1
+				var p := Vector3(x, 0.104, side * (z + sin(x * 0.38 + path) * 0.38 + 0.135 * foot))
+				var axis := Basis(Vector3.UP, 1.57 + rng.randf_range(-0.19, 0.19) + 0.12 * foot)
+				prints.append(Transform3D(axis.scaled_local(Vector3(0.12, 1, 0.28)), p))
+	var soles := Kit.copies(bank, "BootTracks", Kit.cyl(0.5, 0.5, 0.004, 8), prints, false)
+	soles.material_override = _flat(Color("b9c6d5"))
+
+
+## Spare sticks rest against the team benches. Shovels and their wear strips
+## stay beyond the end of the playing surface, clear of the shooting lanes.
+func _bank_gear(bank: Node3D, wood: Material, metal: Material) -> void:
+	for side: float in [-1.0, 1.0]:
+		var paint := _flat(RED if side < 0 else NAVY)
+		var tape := _flat(CREAM)
+		for i in 2:
+			var rack := Kit.group(bank, "SpareStick", Vector3(12*side + 0.48 + i*0.26,0.14,13.46))
+			rack.rotation.x = 0.42
+			rack.rotation.z = -0.28 + 0.075*i
+			_add(rack, Kit.box(Vector3(0.032,1.41,0.025)), Vector3(0,0.705,0), wood if i == 0 else metal)
+			_add(rack, Kit.box(Vector3(0.038,0.16,0.03)), Vector3(0,1.38,0), tape)
+			_add(rack, Kit.box(Vector3(0.034,0.21,0.027)), Vector3(0,0.43,0), paint)
+			_add(rack, Kit.box(Vector3(0.29,0.065,0.016)), Vector3(-0.13,0.058,0), metal).rotation.z = -0.28
+		for z in [-13.03, 12.94]:
+			var shovel := Kit.group(bank,"SnowPusher",Vector3(6.1*side,0.12,z),0.46*side)
+			shovel.rotation.x = -signf(z)*0.23
+			shovel.rotation.z = 0.17*side
+			_add(shovel, Kit.box(Vector3(0.69,0.305,0.038)), Vector3(0,0.15,0), paint)
+			_add(shovel, Kit.box(Vector3(0.705,0.034,0.053)), Vector3(0,0.026,0), metal)
+			for dx in [-0.28,-0.14,0.0,0.14,0.28]:
+				_add(shovel, Kit.box(Vector3(0.017,0.225,0.056)),Vector3(dx,0.17,0),paint)
+			_add(shovel, Kit.cyl(0.018,0.02,1.04),Vector3(0,0.81,0),wood)
+			for direction in [-1,1]:
+				_add(shovel, Kit.cyl(0.014,0.016,0.142),Vector3(direction*0.04,1.362,0),metal).rotation.z = -direction*0.54
+			_add(shovel, Kit.cyl(0.02,0.02,0.18), Vector3(0,1.42,0),paint).rotation.z = PI/2
+
+
+## Snow-coated willows and mottled birches break the regular spruce tiers.
+func _winter_shore() -> void:
+	if pond.id in [Pond.Id.GULL, Pond.Id.DULUTH]:
+		return
+	var blocked := func(p: Vector3) -> bool:
+		return absf(p.x) < 4 or (pond.id == Pond.Id.ISLES and absf(p.x) < 18)
+	_scatter("ShoreBirch", Landmarks.birch_mesh(62), 31, Rect2(-56, -35, 112, 10), blocked, Vector2(0.63, 1.26))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 144
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for j in 21:
+		var root := Vector3(rng.randf_range(-0.4, 0.4), 0, rng.randf_range(-0.4, 0.4))
+		var tip := root + Vector3(rng.randf_range(-0.8, 0.8), rng.randf_range(0.6, 1.9), rng.randf_range(-0.7, 0.7))
+		var fork := root.lerp(tip, 0.54)
+		st.set_color(Color("6b4134"))
+		Kit.limb(st, root, tip, 0.023, 0.005, 4)
+		for side in [-1, 1]:
+			var end := tip + Vector3(side * rng.randf_range(0.25, 0.55), -0.15, 0.12)
+			Kit.limb(st, fork, end, 0.013, 0.003, 3)
+			st.set_color(Color("dae4ed"))
+			Kit.limb(st, fork + Vector3.UP * 0.013, end, 0.018, 0.003, 3)
+			st.set_color(Color("80503a"))
+	st.generate_normals()
+	st.set_material(Kit.painted())
+	_scatter("Willows", st.commit(), 39, Rect2(-50, -29, 100, 6), blocked, Vector2(0.55, 1.25))
+
+
+func _spruce() -> ArrayMesh:
+	# Snow collects on top of the branches, with dark, drooping tips
+	# breaking up the silhouette against the backlit shore.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 746
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_color(Color("3b2c23"))
+	Kit.limb(st, Vector3.ZERO, Vector3.UP * 8.6, 0.16, 0.025, 7)
+	for tier in 19:
+		var f := tier / 19.0
+		var base := Vector3.UP * (0.72 + 8.03 * f)
+		for j in 9:
+			var angle := tier * 2.4 + j * TAU/9.0 + rng.randf_range(-0.22, 0.22)
+			var out := Vector3(cos(angle), 0, sin(angle))
+			var side := out.cross(Vector3.UP)
+			var span := (2.65 - f * 2.4)*rng.randf_range(0.68, 1.12)
+			var shade := Color("102e2e").lerp(Color("476260"), rng.randf())
+			var snow := Color("98adbe").lerp(Color("f7fbff"), rng.randf())
+			var tip := base + out * span - Vector3.UP * span * rng.randf_range(0.09, 0.38)
+			tip.y += rng.randf_range(-0.19, 0.14)
+			for k in 7:
+				var t := k/7.0
+				var root := base.lerp(tip, t) - Vector3.UP * sin(PI * t) * 0.24
+				var reach := span*(0.39 - 0.27 * t)
+				for sign_value: float in [-1.0, 1.0]:
+					var end := root + reach*(out + side * sign_value * rng.randf_range(0.49, 0.90))
+					end.y -= rng.randf_range(0.1, 0.36)
+					st.set_color(shade)
+					st.add_vertex(root)
+					st.add_vertex(end)
+					st.add_vertex(root + out * span * 0.32-Vector3.UP * 0.16)
+					st.set_color(snow)
+					st.add_vertex(root + Vector3.UP * 0.065)
+					st.add_vertex(end.lerp(root, 0.21)+Vector3.UP * 0.045)
+					st.add_vertex(root + out * span * 0.30-Vector3.UP * 0.08)
+	st.generate_normals()
+	st.set_material(Kit.painted())
+	return st.commit()
+
+
+## Jagged, asymmetric Northwoods spruce mesh for the distant forest silhouettes.
 func _make_pine() -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 317
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var needles := Color("13392b")
-	var frost := Color("d4e3ec")
-	var bark := Color("493c36")
-	for tier in 10:
-		var base := 0.65 + 0.50 * tier
-		var radius := 1.65 - 0.15 * tier
-		var top := Vector3.UP * minf(base + 1.55, 6.2)
-		var count := 12 - tier
+	var deep_needles := Color("0d2b22")
+	var mid_needles := Color("194132")
+	var frost := Color("d6e5ef")
+	var bark := Color("3e3028")
+	var lean := Vector3(rng.randf_range(-0.18, 0.18), 0.0, rng.randf_range(-0.18, 0.18))
+	st.set_color(bark)
+	Kit.limb(st, Vector3.ZERO, Vector3.UP * 6.9 + lean, 0.16, 0.018, 6)
+	for tier in 13:
+		var f := float(tier) / 12.0
+		var base := 0.55 + 5.75 * f
+		var radius := (1.88 * pow(1.0 - f * 0.88, 0.92)) * rng.randf_range(0.84, 1.18)
+		var center := lean * f
+		var top := center + Vector3.UP * minf(base + lerpf(1.45, 0.92, f), 7.45)
+		var count := maxi(4, int(round(lerpf(11.0, 4.0, f))))
 		for i in count:
-			var angle := TAU * i / count + tier * 2.4 + rng.randf_range(-0.08, 0.08)
+			# Skip occasional boughs on mid/upper tiers so wind gaps break up the cone.
+			if tier > 3 and tier < 11 and rng.randf() < 0.14:
+				continue
+			var angle := TAU * i / count + tier * 2.399 + rng.randf_range(-0.24, 0.24)
 			var out := Vector3(cos(angle), 0, sin(angle))
 			var across := out.cross(Vector3.UP)
-			var tip := out * radius * rng.randf_range(0.75, 1.14)
-			tip.y = base + rng.randf_range(-0.14, 0.16)
-			var snow := needles.lerp(frost, rng.randf_range(0.14, 0.77))
-			var ridge := tip.lerp(top, 0.36) + Vector3.UP * 0.16
-			# Fan of twig tips, longest at the centre of the bough.
+			var reach := radius * rng.randf_range(0.68, 1.24)
+			var droop := reach * rng.randf_range(0.14, 0.34)
+			var tip := center + out * reach + Vector3.UP * (base - droop + rng.randf_range(-0.16, 0.14))
+			var bough_col := deep_needles.lerp(mid_needles, rng.randf())
+			var snow := bough_col.lerp(frost, clampf(rng.randf_range(0.18, 0.84) + f * 0.12, 0.0, 0.92))
+			var ridge := tip.lerp(top, 0.34) + Vector3.UP * 0.16
 			var previous := top
 			for j in range(-4, 5):
 				var t := j * 0.25
-				var edge := tip.lerp(top, absf(t) * 0.32 + rng.randf_range(-0.05, 0.08))
-				edge += across * t * radius * 4.8 / count
+				var edge := tip.lerp(top, absf(t) * 0.34 + rng.randf_range(-0.07, 0.11))
+				edge += across * t * reach * 4.4 / count
 				if j % 2 != 0:
-					edge = edge.lerp(ridge, 0.34)
+					edge = edge.lerp(ridge, 0.42)
 				st.set_color(snow)
 				st.add_vertex(ridge)
-				st.set_color(needles)
+				st.set_color(bough_col)
 				st.add_vertex(previous)
 				st.add_vertex(edge)
 				previous = edge
@@ -446,17 +696,18 @@ func _make_pine() -> ArrayMesh:
 			st.add_vertex(top)
 			st.set_color(snow)
 			st.add_vertex(ridge)
+	# Slender ragged leader spire at the very top of the tree.
+	var apex := lean + Vector3.UP * 7.65
+	for i in 5:
+		var a := TAU * i / 5.0
+		var b := a + TAU / 5.0
+		var r := 0.20 + 0.06 * sin(i * 3.1)
+		st.set_color(frost)
+		st.add_vertex(apex)
+		st.set_color(deep_needles)
+		st.add_vertex(lean + Vector3(cos(a) * r, 6.45, sin(a) * r))
+		st.add_vertex(lean + Vector3(cos(b) * r, 6.45, sin(b) * r))
 	st.set_color(bark)
-	for i in 7:
-		var a := Vector3.RIGHT.rotated(Vector3.DOWN, TAU * i / 7.0) * 0.15
-		var b := a.rotated(Vector3.DOWN, TAU / 7.0)
-		var up := Vector3.UP * 1.8
-		st.add_vertex(a + up)
-		st.add_vertex(a)
-		st.add_vertex(b)
-		st.add_vertex(a + up)
-		st.add_vertex(b)
-		st.add_vertex(b + up)
 	st.index()
 	st.generate_normals()
 	var mat := StandardMaterial3D.new()
@@ -468,17 +719,162 @@ func _make_pine() -> ArrayMesh:
 	return st.commit()
 
 
-## Hay bales along the far bank, where the teams sit between shifts.
+## Tall wind-sculpted Minnesota Eastern White Pine: bare weathered lower trunk
+## rising above the spruces with horizontal snow-laden asymmetric cloud tiers.
+func _make_white_pine() -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 919
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bark := Color("433025")
+	var dark_pine := Color("0f2d23")
+	var mid_pine := Color("1c4534")
+	var snow := Color("dce8f2")
+	var mid_bend := Vector3(rng.randf_range(-0.35, 0.35), 4.8, rng.randf_range(-0.25, 0.25))
+	var crown_top := mid_bend + Vector3(rng.randf_range(-0.3, 0.45), 4.9, rng.randf_range(-0.2, 0.2))
+	st.set_color(bark)
+	Kit.limb(st, Vector3.ZERO, mid_bend, 0.22, 0.14, 6)
+	Kit.limb(st, mid_bend, crown_top, 0.14, 0.04, 6)
+	# Sweeping horizontal upper limbs with layered snow pads.
+	for tier in 7:
+		var f := float(tier) / 6.0
+		var origin := mid_bend.lerp(crown_top, 0.05 + 0.92 * f)
+		var boughs := 5 if tier < 5 else 4
+		for j in boughs:
+			var ang := tier * 2.15 + j * TAU / boughs + rng.randf_range(-0.32, 0.32)
+			var out := Vector3(cos(ang), 0.0, sin(ang))
+			var side := out.cross(Vector3.UP)
+			var span := lerpf(2.8, 1.05, f) * rng.randf_range(0.72, 1.25)
+			var tip := origin + out * span + Vector3.UP * rng.randf_range(-0.18, 0.35)
+			st.set_color(bark)
+			Kit.limb(st, origin, tip.lerp(origin, 0.25), 0.065, 0.025, 4)
+			# Broad flat needle-and-snow pad fanning along the horizontal limb.
+			for p_idx in 4:
+				var pt := 0.32 + 0.22 * p_idx
+				var pad_c := origin.lerp(tip, pt)
+				var pw := span * (0.34 - 0.04 * p_idx)
+				var col := dark_pine.lerp(mid_pine, rng.randf())
+				var pad_snow := col.lerp(snow, rng.randf_range(0.45, 0.88))
+				for k in 6:
+					var a0 := TAU * k / 6.0
+					var a1 := TAU * (k + 1) / 6.0
+					var r0 := pw * rng.randf_range(0.75, 1.15)
+					var r1 := pw * rng.randf_range(0.75, 1.15)
+					var v0 := pad_c + (out * cos(a0) + side * sin(a0)) * r0 - Vector3.UP * 0.22
+					var v1 := pad_c + (out * cos(a1) + side * sin(a1)) * r1 - Vector3.UP * 0.22
+					st.set_color(pad_snow)
+					st.add_vertex(pad_c + Vector3.UP * 0.26)
+					st.set_color(col)
+					st.add_vertex(v0)
+					st.add_vertex(v1)
+	st.index()
+	st.generate_normals()
+	st.set_material(Kit.painted())
+	return st.commit()
+
+
+func _white_pine_mesh() -> ArrayMesh:
+	if _white_pine == null:
+		_white_pine = _make_white_pine()
+	return _white_pine
+
+
+## Gentle rolling snow-covered shoreline ridge behind the distant trees to break
+## the flat lake horizon.
+func _shore_ridge(z_back: float, span: float, height: float, seed_value: int) -> void:
+	var noise := FastNoiseLite.new()
+	noise.seed = seed_value
+	noise.frequency = 0.014
+	noise.fractal_octaves = 3
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cols := 56
+	var rows := 5
+	var depth := 56.0
+	for r in rows:
+		var v := float(r) / (rows - 1)
+		var env_z := sin(v * PI)
+		for c in cols:
+			var u := float(c) / (cols - 1)
+			var x := lerpf(-span * 0.5, span * 0.5, u)
+			var z := z_back - v * depth
+			var env_x := smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.86, 1.0, u))
+			var h := maxf(0.0, (0.52 + 0.58 * noise.get_noise_2d(x, z)) * height * env_z * env_x)
+			var cool := clampf(1.0 - h / maxf(height, 1.0), 0.0, 1.0)
+			st.set_color(Color.WHITE.lerp(Color(0.84, 0.90, 0.98), cool * 0.35))
+			st.add_vertex(Vector3(x, 0.08 + h, z))
+	for r in rows - 1:
+		for c in cols - 1:
+			var a := r * cols + c
+			var b := a + 1
+			var d := (r + 1) * cols + c
+			var e := d + 1
+			st.add_index(a)
+			st.add_index(b)
+			st.add_index(d)
+			st.add_index(b)
+			st.add_index(e)
+			st.add_index(d)
+	st.generate_normals()
+	var node := Kit.add(self, st.commit(), Vector3.ZERO, Rink.make_snow_material())
+	node.name = "ShoreRidge"
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Hay bales along the far bank, where players and bundled-up fans sit between shifts.
 func _build_benches() -> void:
-	var hay := _flat(Color("b4894b"))
-	var rope := _flat(Color("664528"))
+	var hay := ShaderMaterial.new()
+	hay.shader = preload("res://shaders/straw.gdshader")
+	var rope := _flat(Color("503517"))
+	var shadows := []
 	for cluster: float in [-9.0, 9.0]:
 		for i in 5:
 			var bale := _add(self, _box_mesh(Vector3(1.1, 0.5, 0.55)),
 				Vector3(cluster + (i - 2) * 1.2, 0.35, -13.6 + _rng.randf_range(-0.1, 0.1)), hay)
 			bale.rotation.y = _rng.randf_range(-0.12, 0.12)
+			var shadow := bale.transform.scaled_local(Vector3(2.3,1,1.19))
+			shadow.origin.y = 0.102
+			shadows.append(shadow)
 			for x: float in [-0.32, 0.32]:
-				_add(bale, _box_mesh(Vector3(0.033, 0.51, 0.56)), Vector3(x, 0, 0), rope)
+				_add(bale, _box_mesh(Vector3(0.018, 0.51, 0.56)), Vector3(x, 0, 0), rope)
+	Kit.snow_shadows(self, shadows)
+	# Bundled-up spectators / resting players seated casually on the hay bales.
+	var bench_fans := Kit.group(self, "BenchSitters")
+	var sitter_spots := [
+		[Vector3(-10.1, 0.58, -13.55), 0.12, RED, NAVY],
+		[Vector3(-7.7, 0.58, -13.55), -0.15, Color("173f3f"), CREAM],
+		[Vector3(8.0, 0.58, -13.55), 0.10, Color("2a4d78"), Color("f4b822")],
+		[Vector3(10.3, 0.58, -13.55), -0.14, Color("7c2d23"), CREAM],
+	]
+	var face_src := preload("res://art/models/spectator.glb").instantiate()
+	var face_mesh := (face_src.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+	face_src.free()
+	var jeans := _flat(Color("1e304a"))
+	var boots := _flat(Color("221c1e"))
+	for idx in sitter_spots.size():
+		var item: Array = sitter_spots[idx]
+		var s := Kit.group(bench_fans, "Sitter_%d" % idx, item[0], item[1])
+		var coat_mat := _flat(item[2])
+		var hat_mat := _flat(item[3])
+		var skin_mat := _flat(Color("b67452").lerp(Color("f2bc96"), 0.22 + 0.24 * idx))
+		skin_mat.roughness = 0.58
+		skin_mat.vertex_color_use_as_albedo = true
+		# Seated torso, thighs jutting forward onto the bale edge, calves down to boots.
+		_add(s, Kit.cyl(0.21, 0.24, 0.58, 10), Vector3(0.0, 0.32, -0.02), coat_mat)
+		_add(s, Kit.cyl(0.15, 0.17, 0.10, 10), Vector3(0.0, 0.63, 0.01), hat_mat)
+		_add(s, face_mesh, Vector3(0.0, 0.66, 0.04), skin_mat)
+		_add(s, Kit.ball(0.132, 0.19, 10), Vector3(0.0, 0.825, -0.005), hat_mat)
+		_add(s, Kit.ball(0.045, 0.09, 8), Vector3(0.0, 0.945, -0.025), _flat(CREAM))
+		for side: float in [-1.0, 1.0]:
+			_add(s, Kit.cyl(0.085, 0.095, 0.38, 8), Vector3(side * 0.12, 0.06, 0.20), jeans).rotation.x = PI * 0.48
+			_add(s, Kit.cyl(0.075, 0.085, 0.44, 8), Vector3(side * 0.12, -0.18, 0.36), jeans)
+			_add(s, Kit.box(Vector3(0.11, 0.11, 0.24)), Vector3(side * 0.12, -0.40, 0.42), boots)
+			_add(s, Kit.cyl(0.075, 0.08, 0.36, 8), Vector3(side * 0.24, 0.34, 0.10), coat_mat).rotation = Vector3(-0.62, 0.0, side * 0.18)
+			_add(s, Kit.ball(0.065, 0.12, 8), Vector3(side * 0.14, 0.18, 0.26), boots)
+		if idx % 2 == 0:
+			# Spare hockey stick resting across their lap/knees!
+			var st := _add(s, Kit.box(Vector3(0.03, 1.32, 0.024)), Vector3(0.28, 0.26, 0.38), _flat(Color("8c5e35")))
+			st.rotation = Vector3(-0.18, 0.0, -0.16)
 
 
 ## A row of poles along the far bank. Returns where their tops are.
@@ -540,6 +936,10 @@ func _build_string_lights() -> void:
 	lights.multimesh = multimesh
 	lights.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(lights)
+	# Warm festoon pools light the spectators, banners and hay bales beneath the bulbs.
+	var festoon_energy := 2.1 if (pond.stars > 0.0 or pond.id == Pond.Id.BEMIDJI) else 1.25
+	for x: float in [-14.0, 0.0, 14.0]:
+		Kit.lamp(self, Vector3(x, 3.15, -13.3), Color("ffc070"), festoon_energy, 9.2).light_specular = 0.10
 
 
 func _build_flurries() -> void:
@@ -666,31 +1066,68 @@ func _crowd(add := true) -> Node3D:
 	return crowd
 
 
-## A canvas tent with a counter out front and a sign on its valance.
+## A canvas festival tent with snow-dusted ridge, counter urns and cups, and warm under-canopy light.
 func _tent(x: float, canvas_color: Color, words: String) -> void:
 	var canvas := _flat(canvas_color)
 	var cream := _flat(CREAM)
+	var steel := _flat(Color("c4ccd4"))
+	steel.roughness = 0.28
+	steel.metallic = 0.72
 	var canopy := PrismMesh.new()
 	canopy.size = Vector3(5.8, 1.6, 4.0)
 	_add(self, canopy, Vector3(x, 3.69, -19), canvas)
+	# Snow dusting settled along the canopy ridge & eaves.
+	var ridge_snow := PrismMesh.new()
+	ridge_snow.size = Vector3(5.65, 0.34, 3.85)
+	_add(self, ridge_snow, Vector3(x, 4.35, -19), Rink.make_snow_material())
 	_add(self, _box_mesh(Vector3(5.8, 0.43, 4.0)), Vector3(x, 2.76, -19), canvas)
-	_add(self, _box_mesh(Vector3(5.84, 0.055, 4.04)), Vector3(x, 2.55, -19), cream)
+	_add(self, _box_mesh(Vector3(5.86, 0.06, 4.06)), Vector3(x, 2.55, -19), cream)
 	for side in [-1, 1]:
 		for z in [-17.2, -20.8]:
 			_add(self, _box_mesh(Vector3(0.09, 2.6, 0.09)), Vector3(x + side * 2.6, 1.32, z), cream)
+		# Diagonal corner braces under the canopy eaves.
+		var brace := _add(self, _box_mesh(Vector3(0.06, 0.65, 0.06)), Vector3(x + side * 2.38, 2.38, -17.2), cream)
+		brace.rotation.z = side * 0.72
+	# Counter skirt, snow-brushed serving shelf, stainless cocoa/soup urn and stacked cups.
 	_add(self, _box_mesh(Vector3(4.9, 1.1, 0.76)), Vector3(x, 0.65, -18), canvas)
 	_add(self, _box_mesh(Vector3(5.1, 0.07, 0.86)), Vector3(x, 1.24, -18), cream)
+	_add(self, Kit.cyl(0.18, 0.20, 0.56, 12), Vector3(x - 1.35, 1.56, -17.95), steel)
+	_add(self, Kit.cyl(0.20, 0.20, 0.06, 12), Vector3(x - 1.35, 1.86, -17.95), _flat(Color("1c2026")))
+	for cup_i in 3:
+		_add(self, Kit.cyl(0.048, 0.036, 0.14, 8), Vector3(x - 0.80 + cup_i * 0.14, 1.35, -17.85), cream)
+	# Warm under-canopy bulb glow illuminating the serving counter & tent sign.
+	_add(self, Kit.ball(0.07, -1.0, 8), Vector3(x, 2.52, -18.3), Kit.lit(Color("ffd082"), 4.2))
+	if pond.stars > 0.0 or pond.id in [Pond.Id.NOKOMIS, Pond.Id.BEMIDJI]:
+		Kit.lamp(self, Vector3(x, 2.32, -18.1), Color("ffbe68"), 1.65, 5.4).light_specular = 0.06
 	_sign(words, Vector3(x, 2.76, -16.97), 0.005)
 
 
-## An oil drum with a fire in it, and the light it throws on the snow.
+## An oil drum with charred firewood logs, glowing coals, flames, sparks and warm light.
 func _fire_pit(pit: Vector3) -> void:
 	var drum := CylinderMesh.new()
 	drum.height = 0.52
 	drum.top_radius = 0.57
 	drum.bottom_radius = 0.36
 	drum.radial_segments = 24
-	_add(self, drum, pit, _flat(NAVY))
+	var iron := _flat(Color("1f2633"))
+	iron.roughness = 0.72
+	iron.metallic = 0.38
+	_add(self, drum, pit, iron)
+	# Rolled steel rim lip around the top of the drum.
+	var rim := CylinderMesh.new()
+	rim.height = 0.055
+	rim.top_radius = 0.60
+	rim.bottom_radius = 0.58
+	rim.radial_segments = 24
+	_add(self, rim, pit + Vector3.UP * 0.25, iron)
+	# Glowing coal bed & crossed charred firewood logs inside the burn barrel.
+	var coal_mat := Kit.lit(Color("ff5a14"), 3.6)
+	_add(self, Kit.cyl(0.50, 0.46, 0.08, 12), pit + Vector3.UP * 0.20, coal_mat)
+	var char_wood := _flat(Color("261c17"))
+	for i in 4:
+		var ang := i * 0.84 + 0.3
+		var log := _add(self, Kit.cyl(0.065, 0.075, 0.78, 7), pit + Vector3(cos(ang) * 0.12, 0.32, sin(ang) * 0.12), char_wood)
+		log.rotation = Vector3(0.45, ang, 0.38)
 	var ember := _flat(Color("ff7222"))
 	ember.emission_enabled = true
 	ember.emission = Color("ff7c19")
@@ -721,6 +1158,30 @@ func _fire_pit(pit: Vector3) -> void:
 	fire.scale_amount_min = 0.3
 	fire.scale_amount_max = 1.1
 	add_child(fire)
+	# Rising crackling embers drifting into the cold night/winter air.
+	var sparks := CPUParticles3D.new()
+	var spark_mesh := SphereMesh.new()
+	spark_mesh.radius = 0.022
+	spark_mesh.height = 0.044
+	spark_mesh.radial_segments = 5
+	spark_mesh.rings = 3
+	spark_mesh.material = Kit.lit(Color("ffb545"), 7.5)
+	sparks.mesh = spark_mesh
+	sparks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sparks.position = pit + Vector3.UP * 0.35
+	sparks.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	sparks.emission_sphere_radius = 0.24
+	sparks.amount = 14
+	sparks.lifetime = 1.4
+	sparks.preprocess = 1.4
+	sparks.direction = Vector3(0.15, 1.0, 0.0)
+	sparks.spread = 28.0
+	sparks.gravity = Vector3(pond.snow_wind.x * 0.55, 0.45, pond.snow_wind.z * 0.4)
+	sparks.initial_velocity_min = 0.85
+	sparks.initial_velocity_max = 1.75
+	sparks.scale_amount_min = 0.5
+	sparks.scale_amount_max = 1.1
+	add_child(sparks)
 	var light := OmniLight3D.new()
 	light.position = pit + Vector3.UP
 	light.light_color = Color("ff8a31")
@@ -733,14 +1194,23 @@ func _fire_pit(pit: Vector3) -> void:
 	})
 
 
-## Three boards on the far bank. The middle one names the pond.
+## Three timber-framed tournament boards on the far bank. The middle one names the pond.
 func _banners(words: Array, board := NAVY) -> void:
 	var xs := [-17.0, 0.0, 17.0]
+	var timber := _flat(Color("453124"))
+	var rail := _flat(Color("c9ced6"))
+	rail.roughness = 0.55
 	for i in 3:
-		_add(self, _box_mesh(Vector3(5.2, 0.87, 0.14)), Vector3(xs[i], 0.85, -12.64), _flat(board))
+		var bx: float = xs[i]
+		_add(self, _box_mesh(Vector3(5.2, 0.87, 0.14)), Vector3(bx, 0.85, -12.64), _flat(board))
+		# Top & bottom steel/canvas frame trim plus wooden backing posts.
+		_add(self, _box_mesh(Vector3(5.26, 0.055, 0.18)), Vector3(bx, 1.30, -12.64), rail)
+		_add(self, _box_mesh(Vector3(5.26, 0.055, 0.18)), Vector3(bx, 0.40, -12.64), timber)
+		for side: float in [-1.0, 1.0]:
+			_add(self, _box_mesh(Vector3(0.09, 1.24, 0.09)), Vector3(bx + side * 2.48, 0.72, -12.74), timber)
 		var text: String = words[i]
 		# Long names are set a little smaller so they stay on the board.
-		_sign(text, Vector3(xs[i], 0.86, -12.55), 0.007 * minf(1.0, 13.5 / text.length()))
+		_sign(text, Vector3(bx, 0.86, -12.55), 0.007 * minf(1.0, 13.5 / text.length()))
 
 
 func _box_mesh(size: Vector3) -> BoxMesh:

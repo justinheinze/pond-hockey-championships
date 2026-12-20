@@ -2,6 +2,30 @@ class_name Team
 extends RefCounted
 ## One side in a game: its name, colours, which goal it attacks, and its skaters.
 
+const CRESTS := {
+	"LOONS": preload("res://art/marks/loons.svg"),
+	"WALLEYES": preload("res://art/marks/walleyes.svg"),
+	"FROST": preload("res://art/marks/frost.svg"),
+	"PINES": preload("res://art/marks/pines.svg"),
+	"RAVENS": preload("res://art/marks/ravens.svg"),
+	"FOXES": preload("res://art/marks/foxes.svg"),
+	"DRIFTERS": preload("res://art/marks/drifters.svg"),
+	"IRON": preload("res://art/marks/iron.svg"),
+}
+const EVENT_PATCH := preload("res://art/marks/pond.svg")
+
+## Authentic Minnesota hockey surnames stamped on jersey nameplates by club & slot.
+const ROSTER_NAMES := [
+	["BROTEN", "LINDSTROM", "ERIKSSON", "CARLSON"],
+	["OLSON", "ANDERSON", "LARSON", "NELSON"],
+	["GUSTAFSON", "BERG", "SOLBERG", "HOLM"],
+	["PETERSON", "NYMAN", "DAHL", "HANSON"],
+	["JOHNSON", "SUNDQUIST", "HALVERSON", "EK"],
+	["MILLER", "KOIVU", "BORG", "NORMAN"],
+	["SORENSEN", "VIK", "KALLIO", "MATTSON"],
+	["MAKI", "KOSKI", "NIEMI", "SALO"],
+]
+
 var name := ""
 ## Colour used for this team on the scoreboard.
 var color := Color.WHITE
@@ -157,6 +181,29 @@ static func kit_colours(design: int, sweater: Color, stripe: Color) -> Dictionar
 	for piece: String in KIT_PIECES:
 		colours[piece] = stripe if piece in trimmed else sweater
 	return colours
+
+
+## Jersey nameplate surname for one skater on this club.
+func nameplate_for(skater: Skater) -> String:
+	var slot := skaters.find(skater)
+	if slot < 0:
+		slot = posmod(skater.number, 4)
+	if club_index >= 0 and club_index < ROSTER_NAMES.size():
+		return ROSTER_NAMES[club_index][slot % 4]
+	var fallback: Array = ROSTER_NAMES[posmod(club_index, ROSTER_NAMES.size())]
+	return fallback[slot % 4]
+
+
+## Captain "C" for the first skater, Alternate "A" for the second.
+func captain_letter(skater: Skater) -> String:
+	if skaters.is_empty():
+		return "C" if skater.number == 7 else ""
+	var slot := skaters.find(skater)
+	if slot == 0:
+		return "C"
+	if slot == 1:
+		return "A"
+	return ""
 
 
 static func _colours(index: int) -> Team:
