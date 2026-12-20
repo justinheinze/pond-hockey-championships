@@ -1122,6 +1122,9 @@ func _read_input(from: int, body: PackedByteArray) -> void:
 	var count := mini(body[0], 4)
 	if body.size() < 1 + count * 10:
 		return
+	# Optional trailing camera flag for the directional defensive stick.
+	# Movement is already in world space, including during client prediction.
+	pad.orientation = clampi(body.decode_s8(body.size() - 1), -1, 1) if body.size() == 2 + count * 10 else 0
 	# Newest first on the wire; they are wanted oldest first.
 	for i in range(count - 1, -1, -1):
 		var at := 1 + i * 10
@@ -1422,13 +1425,15 @@ func _send_controls() -> void:
 	var me := game.roster.me()
 	if me != null and not game.menu.visible:
 		frame = NetPad.sample(me.prefix)
+		frame[1] = BroadcastCamera.ice_direction(frame[1], game.camera.orientation())
 	_seq += 1
 	_frames.append([_seq, frame[0], frame[1], frame[2]])
 	while _frames.size() > 240:
 		_frames.pop_front()
 	var count := mini(3, _frames.size())
 	var body := PackedByteArray()
-	body.resize(1 + count * 10)
+	body.resize(2 + count * 10)
+	body.encode_s8(body.size() - 1, game.camera.orientation())
 	body[0] = count
 	for i in count:
 		var f: Array = _frames[_frames.size() - 1 - i]

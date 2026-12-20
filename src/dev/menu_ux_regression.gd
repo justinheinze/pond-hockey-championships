@@ -122,13 +122,27 @@ func run() -> void:
 	check(menu.index == 3 and menu.rows[3] == "SETTINGS", "mouse hover highlights row under cursor")
 	await mouse_click(row_center(3))
 	await frames(3)
-	check(menu.page == Clubhouse.Page.SETTINGS and menu.rows.size() == 7 and menu.rows[0].begins_with("POND|")
+	check(menu.page == Clubhouse.Page.SETTINGS and menu.rows.size() == 9 and menu.rows[0].begins_with("POND|")
 		and menu.rows[4].begins_with("ANNOUNCERS|"),
 		"clicking Settings opens off-ice Settings with Pond, Audio, Announcers, and Gamepad")
-
 	# Direct Save test for Settings (Pond, Volumes, Gamepad Pro persistence).
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	locker.path = SAVE
+
+	check(menu.rows[6] == "CAMERA|BROADCAST" and menu.rows[7] == "GRAPHICS|BALANCED", "default picture settings")
+	await mouse_click(menu._hit_right[6].get_center())
+	await mouse_click(menu._hit_right[7].get_center())
+	check(game.camera.view == BroadcastCamera.View.ALWAYS_UP and menu.rows[6] == "CAMERA|ALWAYS UP" and locker.graphics == 2, "select Always Up and Cinematic")
+	check(BroadcastCamera.ice_direction(Vector2.UP, 1) == Vector2.RIGHT and BroadcastCamera.ice_direction(Vector2.RIGHT, 1) == Vector2.DOWN, "end camera input axes")
+	check(BroadcastCamera.ice_direction(Vector2.UP, -1) == Vector2.LEFT and BroadcastCamera.ice_direction(Vector2.RIGHT, -1) == Vector2.UP, "away attacks up and reaches to screen right")
+	var picture := Locker.new()
+	picture.path = SAVE
+	check(picture.load_file() and picture.camera_view == BroadcastCamera.View.ALWAYS_UP and picture.graphics == 2, "camera and quality persist together")
+	await mouse_click(menu._hit_right[6].get_center())
+	check(menu.rows[6] == "CAMERA|END ICE" and game.camera.orientation() == 1, "fixed end camera remains available")
+	await mouse_click(menu._hit_right[6].get_center())
+	check(menu.rows[6] == "CAMERA|BROADCAST", "camera choices wrap back to Broadcast")
+	await mouse_click(menu._hit_left[7].get_center())
 
 	# Click › arrow on POND row (row 0).
 	var pond_before: int = game._pond
@@ -182,7 +196,7 @@ func run() -> void:
 	check(menu.page == Clubhouse.Page.LOCKER and menu.tabs == ["PLAYER", "LOOK", "GEAR"] and menu.tab_index == 0,
 		"Locker Room opens with 3 clickable tabs")
 
-	# Confirm all 14 SkaterLook.FIELDS are reachable across the 3 tabs with no duplicates.
+	# Confirm all SkaterLook.FIELDS are reachable across the 3 tabs with no duplicates.
 	var seen_fields := {}
 	for tab_i in 3:
 		await mouse_click(menu._hit_tabs[tab_i].get_center())
@@ -286,6 +300,9 @@ func run() -> void:
 	await frames(3)
 
 	# --------------------------- 7. Gamepad Left Stick menu navigation --
+	axis(0, JOY_AXIS_LEFT_Y, 0.1)
+	await frames(2)
+	check(not menu._pad_hints, "stick drift leaves keyboard and mouse hints in place")
 	var start_idx := menu.index
 	axis(0, JOY_AXIS_LEFT_Y, 0.9)
 	await frames(3)
@@ -297,6 +314,14 @@ func run() -> void:
 	check(after_push == posmod(start_idx + 1, menu.rows.size()) and while_holding_short == after_push,
 		"gamepad left stick moves menu selection with clean debounce")
 
+	check(menu._pad_hints, "stick navigation displays gamepad prompts")
+	await tap(KEY_UP)
+	check(not menu._pad_hints, "keyboard navigation restores key hints")
+	await hit(0, JOY_BUTTON_DPAD_DOWN)
+	check(menu._pad_hints, "D-pad navigation displays gamepad prompts")
+	await mouse_move(row_center(start_idx))
+	check(not menu._pad_hints, "mouse navigation restores desktop prompts")
+
 	# --------------------------- 8. Pause Settings omits Pond cleanly --
 	game._start(game.Mode.FREE_SKATE)
 	await frames(6)
@@ -304,12 +329,35 @@ func run() -> void:
 	check(paused and menu.page == Clubhouse.Page.PAUSE, "Esc pauses Free Skate")
 	await mouse_click(row_center(3)) # SETTINGS
 	await frames(3)
-	check(menu.page == Clubhouse.Page.SETTINGS and menu.rows.size() == 6 and not menu.rows[0].begins_with("POND|")
+	check(menu.page == Clubhouse.Page.SETTINGS and menu.rows.size() == 8 and not menu.rows[0].begins_with("POND|")
 		and menu.rows[3].begins_with("ANNOUNCERS|") and menu.rows[4].begins_with("GAMEPAD|"),
 		"Pause Settings omits Pond while exposing Audio, Announcers, and Gamepad layout")
 	await mouse_click(menu._hit_back.get_center())
 	await frames(2)
 	check(menu.page == Clubhouse.Page.PAUSE, "‹ BACK pill from Pause Settings returns to Pause")
+
+	# Mixed crest and initial badges must leave the clock centred.
+	await tap(KEY_ESCAPE)
+	game._start(game.Mode.GAME, false)
+	await frames(8)
+	var hud: Hud = game.hud
+	var loons := Team.loons()
+	var visitors := Team.walleyes()
+	visitors.name = "NORTH STARS"
+	visitors.score = 12
+	hud.set_scoreboard(loons, visitors)
+	hud.set_clock(5.4, false)
+	await frames(5)
+	check(hud._home_chip.size.x == hud._away_chip.size.x and hud._home_chip.size.x > 40,
+		"crest and initial badges take up equal space")
+	check(absf(hud._clock.get_global_rect().get_center().x - hud._root.size.x / 2) < 1.5,
+		"long club names and two-digit scores keep the clock centred")
+	var clutch_width := hud._clock.size.x
+	hud.set_clock(70.0, false)
+	await frames(4)
+	check(is_equal_approx(clutch_width, hud._clock.size.x), "tenths display does not shift the scoreboard")
+	check(int(ProjectSettings.get_setting("display/window/size/mode")) == Window.MODE_FULLSCREEN,
+		"game is configured to launch in fullscreen by default")
 
 	print("MENU UX REGRESSION failures=", failed)
 	quit(int(failed > 0))

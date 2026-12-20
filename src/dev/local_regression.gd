@@ -178,6 +178,22 @@ func run() -> void:
 		visible = visible and game.camera.is_position_in_frustum(player.skater.global_position)
 	check(visible, "shared camera covers four corners and puck")
 	await snap("corners")
+	game.camera.view = BroadcastCamera.View.ALWAYS_UP
+	await frames(4)
+	visible = game.camera.is_position_in_frustum(p.global_position)
+	for player in roster.players:
+		visible = visible and game.camera.is_position_in_frustum(player.skater.global_position)
+	check(visible, "end camera covers four corners and puck")
+	var local_subject: Skater = game.camera.subject
+	for side: Team in [game.home, game.away]:
+		game.camera.subject = side.skaters[0]
+		await frames(3)
+		var north: Vector2 = game.camera.unproject_position(Vector3.RIGHT * side.attack_dir)
+		var south: Vector2 = game.camera.unproject_position(Vector3.LEFT * side.attack_dir)
+		check(north.y < south.y and game.camera.orientation() == int(side.attack_dir),
+			"Always Up puts the attacking goal above the defending goal for " + side.name)
+	game.camera.subject = local_subject
+	game.camera.view = BroadcastCamera.View.BROADCAST
 	game._on_goal(game.away.target_goal)
 	await frames(126)
 	check(game._replay.playing, "multiplayer replay")

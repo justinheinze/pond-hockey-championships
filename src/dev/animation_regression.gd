@@ -22,12 +22,68 @@ func limbs_healthy(skater: Skater) -> bool:
 	return true
 
 
+func check_stride() -> void:
+	game._start(game.Mode.FREE_SKATE)
+	await frames(8)
+	var me: Skater = game.human
+	var v := visual(me)
+	me.get_node("Controller").set_physics_process(false)
+	me.teleport(Vector3(-12, 0, -4), PI * 0.5)
+	game.puck.place(Vector3(12, 0, 6))
+	me.intent_move = Vector2.RIGHT
+	me.intent_hustle = true
+	var previous := [Vector3.ZERO, Vector3.ZERO]
+	var sideways := 0.0
+	var skating_time := 0.0
+	var grounded := true
+	var sleeves_fit := true
+	var lift := Vector2.ZERO
+	var extension := Vector2.ZERO
+	var crossover := false
+	for f in 165:
+		if f >= 105:
+			me.intent_move = Vector2.RIGHT.rotated((f - 105) * 0.037)
+		await process_frame
+		var lowest := INF
+		for i in 2:
+			var skate := v._skates[i]
+			var height := skate.position.y - SkaterVisual.runner_drop(skate.basis)
+			lowest = minf(lowest, height)
+			if f > 40 and f < 105 and height < 0.001:
+				var across := Vector3.UP.cross(skate.global_basis.z).normalized()
+				sideways += absf(across.dot(skate.global_position - previous[i]))
+				skating_time += v.get_process_delta_time()
+			previous[i] = skate.global_position
+			if f < 105:
+				lift[i] = maxf(lift[i], height)
+				var ankle := skate.transform * (Vector3.UP * SkaterVisual.ANKLE)
+				extension[i] = maxf(extension[i], ankle.distance_to(v._thighs[i].position))
+			var cuff := -v.rig.get_bone_global_pose(SkaterRig.ELBOW + SkaterRig.SIDE * i).basis.y
+			sleeves_fit = sleeves_fit and cuff.normalized().dot(-v._forearms[i].basis.y.normalized()) > 0.999
+		grounded = grounded and lowest >= -0.00001 and lowest < 0.004
+		if f >= 105 and v._skates[0].position.x < v._skates[1].position.x:
+			crossover = true
+	check(skating_time > 0.5 and sideways / skating_time < 0.32,
+		"planted blades track the sprint direction (%.3f m/s sideways)" % (sideways / maxf(0.001, skating_time)))
+	check(grounded, "a runner stays on the ice without either blade sinking during pushes and turns")
+	check(lift.x > 0.07 and lift.y > 0.07, "each free skate clears the ice during recovery")
+	check(extension.x > 0.86 and extension.y > 0.86, "both legs reach full extension during a sprint")
+	check(crossover, "turning under power crosses the outside foot over the inside skate")
+	check(sleeves_fit, "sleeves bend with both forearms through a sprint and turn")
+	var lag := v.cloth_lag()
+	var back_drag := lag.dot(-me.velocity.normalized())
+	v.step_replay_cloth(0.016)
+	check(lag.is_finite() and lag.length() > 0.025 and back_drag > 0.015 and v.cloth_lag().is_finite(),
+		"dynamic clothing trails smoothly behind sprinting velocity (%.3f m)" % lag.length())
+
+
 func run() -> void:
 	while current_scene == null:
 		await process_frame
 	game = current_scene
 	seed(612)
 	await frames(10)
+	await check_stride()
 
 	game._start(game.Mode.FREE_SKATE)
 	await frames(8)
@@ -39,6 +95,8 @@ func run() -> void:
 	p.place(me.get_blade_position())
 	p.attach(me)
 	await frames(12)
+	check(v.rig.get_bone_count() == 19 and v.rig.get_bone_global_pose(SkaterRig.CHEST).basis.is_equal_approx(v._lean.basis * v._upper.basis),
+		"full skeleton follows the pelvis and upper body")
 	var rest_hip_y := v._lean.position.y
 	var rest_skate_span := absf(v._skates[0].position.x - v._skates[1].position.x)
 	check(grip_fits(me, true) and limbs_healthy(me), "resting stance keeps natural grip and healthy limbs")
@@ -169,6 +227,15 @@ func run() -> void:
 	check(shot_grips_ok, "snap, wrist, slap, backhand and flip shots preserve stick grip and healthy limbs")
 	check(shot_heights["SLAP"] > shot_heights["SNAP"] + 0.08, "slapshot follows through higher than a quick snap shot")
 	check(shot_twists["BACKHAND"] * shot_twists["WRIST"] < 0.0, "backhand follow-through twists opposite to forehand wrist shot")
+	# Charging a slapshot activates focused Strain expression.
+	me.teleport(Vector3.ZERO, 0.0)
+	me.skills.reset()
+	p.place(me.get_blade_position())
+	p.attach(me)
+	me.begin_charge()
+	await frames(22)
+	check(float(v.expression_state().strain) > 0.55, "charging a heavy shot engages focused Strain facial expression")
+	me.cancel_charge()
 
 	# ------------------------------------- poke lunge, hits & stick lifts --
 	me.teleport(Vector3.ZERO, 0.0)
@@ -198,6 +265,7 @@ func run() -> void:
 	await frames(4)
 	var rear_hit_pitch := v._upper.rotation.x
 	check(rear_hit_pitch > front_hit_pitch + 0.25, "body bump stagger responds directionally to front vs rear impact")
+	check(float(v.expression_state().grimace) > 0.55, "body-check impact triggers Grimace wince expression")
 
 	# Stick lift vs stick lock.
 	me.teleport(Vector3.ZERO, 0.0)
@@ -259,6 +327,10 @@ func run() -> void:
 	check(celly_ok, "all four goal celebration styles animate with healthy limbs")
 	check(celly_hips[1] < celly_hips[0] - 0.18, "one-knee fist pump drops markedly lower than jump celly")
 	check(celly_free_release[1] > 0.25 and celly_free_release[3] > 0.25, "knee fist pump and airplane celly free the bottom hand")
+	me.celebrating = true
+	await frames(14)
+	check(float(v.expression_state().cheer) > 0.55, "goal celebrations trigger roaring Cheer facial expression")
+	me.celebrating = false
 
 	# Teammates in a 4-on-4 goal pick distinct celebration styles.
 	game._start(game.Mode.GAME)
@@ -359,6 +431,37 @@ func run() -> void:
 	var p_mat := puck._halo.material_override as ShaderMaterial
 	check(puck.state == Puck.State.BURIED and puck._halo.visible and int(p_mat.get_shader_parameter(&"mode")) == 4,
 		"buried puck activates pulsing snowbank beacon ring")
+
+	# Broadcast presentation: pre-game matchup weather bar, club-crested goal card & 2-angle replay cuts.
+	game.hud.show_banner("LAKE NOKOMIS", "MINNEAPOLIS", 2.0, Hud.ICE)
+	game.hud.show_matchup(game.home, game.away, Pond.named(Pond.Id.NOKOMIS).weather_line)
+	var matchup_ok: bool = game.hud._matchup_bar.visible and "GOLDEN HOUR" in game.hud._matchup_weather.text
+	game.hud.hide_banner()
+	matchup_ok = matchup_ok and not game.hud._matchup_bar.visible
+	game.hud.show_goal_card("GOAL  •  LOONS", "#7 LINDGREN  •  SLAP  •  68 MPH", game.home.color, game.home.name)
+	var card_ok: bool = game.hud._goal_card.visible and game.hud._goal_badge.visible and game.hud._goal_crest.texture != null
+	game.hud.hide_goal_card()
+	check(matchup_ok and card_ok,
+		"broadcast matchup weather strip and crested lower-third goal card render and hide cleanly")
+	game.camera.focus_goal(game.home.target_goal.global_position, 1.95, h)
+	var celly_cam_ok: bool = game.camera._goal_scorer == h
+	game.camera.clear_goal_focus()
+	game._replay.reset()
+	game._replay.recording = true
+	await frames(24)
+	game._replay.recording = false
+	var started_rep: bool = game._replay.start(game.home.target_goal.global_position, h)
+	await frames(6)
+	var saw_cut0: bool = game._replay.angle_index() == 0 and "ICE-LEVEL" in game._replay.angle_label()
+	var saw_cut1 := false
+	for _r in 120:
+		await process_frame
+		if game._replay.angle_index() == 1 and "GOAL-LINE" in game._replay.angle_label():
+			saw_cut1 = true
+			break
+	game._replay.stop()
+	check(celly_cam_ok and started_rep and saw_cut0 and saw_cut1,
+		"celebration scorer push-in and two-angle slow-mo broadcast replay cut from ice-level to goal-line")
 
 	print("ANIMATION REGRESSION failures=", failed)
 	quit(1 if failed else 0)

@@ -26,9 +26,9 @@ const TITLE_NOTES := [
 ]
 const LOCKER_TABS := ["PLAYER", "LOOK", "GEAR"]
 const LOCKER_GROUPS := [
-	["number", "shoots"],
-	["hat", "hat_colour", "hair", "hair_colour", "face", "skin", "eyewear"],
-	["layer", "gloves", "stick", "tape", "skates"],
+	["number", "shoots", "build"],
+	["hat", "hat_colour", "hair", "hair_colour", "profile", "face", "skin", "eyes", "eyewear"],
+	["layer", "bottoms", "gloves", "stick", "tape", "skates"],
 ]
 const BUILDER_TABS := ["CLUB", "LINEUP"]
 const GUIDE_TABS := ["SKATING", "HANDS", "PASSING", "SHOOTING", "ARCADE"]
@@ -89,11 +89,13 @@ var _guide_from := Clubhouse.Page.PRACTICE
 var _model: Skater         ## the skater on show in the locker room
 var _model_turn := 0.0     ## where the turntable is
 var _model_hold := 0.0     ## seconds it stays put after a change
+var _locker_lights: Node3D ## subtle portrait key/rim rig active only in Locker Room
 var sound := PondAudio.new()
 var announcer := BroadcastAnnouncer.new()
 var impact_fx := ImpactFx.new()
 var _replay := GoalReplay.new()
 var _goal_at := Vector3.ZERO
+var _goal_scorer: Skater
 var _is_demo := false
 var _in_script := false
 var _hitstop_until_usec := 0
@@ -154,6 +156,7 @@ var _sim_left := -1.0
 # --home-skill= and --away-skill= for the sim. Below zero means use ai_skill.
 var _sim_skill := [-1.0, -1.0]
 var _all_computer := false
+var _exhibition := false
 var _stats := {"shots": 0, "passes": 0, "catches": 0, "steals": 0, "lost": 0}
 
 
@@ -261,6 +264,9 @@ func _ready() -> void:
 	# Tests, the demo and the simulator always use the stock looks, and go
 	# straight to the face-off.
 	_in_script = "--script" in OS.get_cmdline_args()
+	_exhibition = "--exhibition" in args
+	if _exhibition:
+		locker.path = ""
 	if _in_script or "--demo" in args or _sim_left > 0.0:
 		locker.path = ""
 		opening_seconds = 0.0
@@ -274,6 +280,14 @@ func _ready() -> void:
 	# A pond named on the command line is for this run only and leaves the
 	# saved one alone.
 	var loaded := locker.load_file()
+	camera.view = locker.camera_view
+	if "--end-view" in args:
+		camera.view = BroadcastCamera.View.END_ICE
+	if "--always-up" in args:
+		camera.view = BroadcastCamera.View.ALWAYS_UP
+	if _exhibition and "--cinematic" in args:
+		locker.graphics = 2
+	_apply_picture()
 	sound.apply_volumes(locker.sfx_volume, locker.ambience_volume, locker.music_volume)
 	announcer.apply_volume(locker.announcer_volume)
 	Team.customs = locker.clubs
@@ -296,9 +310,16 @@ func _ready() -> void:
 		var pilot := DemoPilot.new()
 		pilot.setup(human, puck, rink)
 		add_child(pilot)
-	elif "--game" in args:
+	elif "--game" in args or _exhibition:
 		_open_wide = true
-		_start(Mode.GAME)
+		_start(Mode.GAME, not _exhibition)
+		if _exhibition:
+			# Leave the mixer time to drain at the end of a movie capture.
+			for arg in args:
+				if arg.begins_with("--clip-seconds="):
+					var duration := maxf(1.0, float(arg.trim_prefix("--clip-seconds=")))
+					get_tree().create_timer(duration, true, false, true).timeout.connect(_quit_game)
+					break
 	else:
 		_start(Mode.ATTRACT)
 		# Straight to a lobby, for trying online play on one desk.
@@ -384,6 +405,7 @@ func _start(new_mode: Mode, with_player: bool = true) -> void:
 		_model.frozen = true
 		puck.hold(Vector3(0.0, 0.0, -9.0))
 		rink.set_goals_armed(false)
+		_set_locker_lights(true)
 		phase = Phase.FINAL
 	else:
 		_spawn(home, team_size)
@@ -398,6 +420,7 @@ func _start(new_mode: Mode, with_player: bool = true) -> void:
 
 	_sync_focus()
 	_replay.setup(camera, puck)
+	camera.attract = mode == Mode.ATTRACT
 	camera.showcase = _model
 	camera.follow(puck, human)
 	_refresh_hud()
@@ -412,6 +435,7 @@ func _start(new_mode: Mode, with_player: bool = true) -> void:
 		elif _career != null:
 			billing = "%s    •    %s    •    %s" % [where.town.to_upper(), Career.LEAGUES[_career.league], _career.stage_title()]
 		_banner(where.name, billing, opening_seconds - 0.7, Hud.ICE)
+		hud.show_matchup(home, away, where.weather_line)
 	elif mode == Mode.FREE_SKATE and not _is_demo:
 		hud.show_toast("%s    •    %s" % [scenery.pond.name, scenery.pond.town.to_upper()])
 	_open_wide = false
@@ -422,7 +446,7 @@ func _start(new_mode: Mode, with_player: bool = true) -> void:
 
 
 func _broadcast_live() -> bool:
-	return mode == Mode.GAME and not _all_computer and _sim_left < 0.0 and not _is_demo
+	return mode == Mode.GAME and (_exhibition or not _all_computer) and _sim_left < 0.0 and not _is_demo
 
 
 func _announce_pregame() -> void:
@@ -482,10 +506,29 @@ func _show_pond(which: int) -> void:
 	scenery.show_pond(which)
 	var where := scenery.pond
 	rink.tint_ice(where.ice_deep, where.ice_milky)
+	rink.set_snow_sparkle(where.snow_sparkle)
 	sound.wind_gain = where.wind
 	sound.crowd_gain = where.crowd
 	sound.distant = where.distant
 	menu.place = where.name
+
+
+func _set_locker_lights(active: bool) -> void:
+	if active and _locker_lights == null:
+		_locker_lights = Node3D.new()
+		_locker_lights.name = "LockerLights"
+		add_child(_locker_lights)
+		# Sculptural 3/4 Rembrandt winter key light for crisp corneal catchlights & skin pore relief.
+		var key := Kit.lamp(_locker_lights, Vector3(2.05, 2.38, 2.85), Color("fff0de"), 1.60, 7.0)
+		key.light_specular = 0.90
+		# Crisp cool sky-blue rim kicker to carve silhouette & subsurface ear glow.
+		var rim := Kit.lamp(_locker_lights, Vector3(-1.75, 2.15, 0.45), Color("8cc0ff"), 1.85, 6.0)
+		rim.light_specular = 0.45
+		# Subtle cool snow-bounce fill under the brow and helmet brim without flattening facial contrast.
+		var fill := Kit.lamp(_locker_lights, Vector3(-0.65, 0.90, 3.15), Color("b8d6ff"), 0.28, 5.0)
+		fill.light_specular = 0.12
+	if _locker_lights != null:
+		_locker_lights.visible = active
 
 
 func _add_arcade() -> void:
@@ -517,6 +560,7 @@ func _clear() -> void:
 	hud.reset_scores()
 	hud.set_replay_chrome(false)
 	camera.clear_goal_focus()
+	_goal_scorer = null
 	if arcade != null:
 		remove_child(arcade)
 		arcade.queue_free()
@@ -537,7 +581,9 @@ func _clear() -> void:
 	else:
 		roster.clear()
 	_sync_focus()
+	_set_locker_lights(false)
 	_model = null
+	camera.attract = false
 	camera.showcase = null
 	for child in _skater_root.get_children():
 		_skater_root.remove_child(child)
@@ -675,10 +721,11 @@ func _game_tick(dt: float) -> void:
 		Phase.GOAL, Phase.REPLAY:
 			_phase_time -= dt
 			if _phase_time <= 0.0:
-				if phase == Phase.GOAL and _replay.start(_goal_at):
+				if phase == Phase.GOAL and _replay.start(_goal_at, _goal_scorer):
 					phase = Phase.REPLAY
 					_phase_time = _replay.duration()
 					hud.replay_hint()
+					hud.set_replay_angle(_replay.angle_label())
 				else:
 					_after_goal()
 		Phase.FINAL:
@@ -710,7 +757,10 @@ func _process(dt: float) -> void:
 		_clock_calls(_net_seconds)
 	sound.voice_ducking = announcer.is_speaking()
 	sound.replay_speed = _replay.current_speed() if phase == Phase.REPLAY and _replay.playing else 1.0
+	if phase == Phase.REPLAY and _replay.playing:
+		hud.set_replay_angle(_replay.angle_label())
 	if is_instance_valid(_model):
+		camera.portrait = mode == Mode.LOCKER and _locker_tab == 1
 		# A slow turntable. It waits a moment after each change so the player
 		# can see what they just picked.
 		_model_hold = maxf(0.0, _model_hold - dt)
@@ -1027,12 +1077,14 @@ func _on_goal(goal: Goal) -> void:
 	scorers.score += 2 if long else 1
 	sound.goal(goal.global_position)
 	scenery.cheer_goal(2.6, 1.0)
+	var card_scorer := puck.last_touch
+	_goal_scorer = card_scorer
 	var goal_color := scorers.color if mode != Mode.FREE_SKATE else Hud.GOLD
 	impact_fx.goal_pop(goal.global_position, goal.front_normal(), goal_color, arcade == null)
 	if mode != Mode.ATTRACT:
 		camera.punch(-goal.front_normal(), 0.28)
 		camera.shake(0.28)
-		camera.focus_goal(goal.global_position, 1.95)
+		camera.focus_goal(goal.global_position, 1.95, card_scorer)
 		if net.hosting() and arcade == null:
 			net.event(NetSession.Fx.SHAKE, [0.28])
 		_hitstop(0.052)
@@ -1058,19 +1110,21 @@ func _on_goal(goal: Goal) -> void:
 		elif cannon:
 			shout = "CANNON GOAL!"
 	if mode != Mode.ATTRACT:
-		_banner(shout, detail, 1.55, goal_color)
-		var card_scorer := puck.last_touch
+		_banner(shout, detail, 0.95, goal_color)
 		var kicker := "%s  •  %s" % [shout.replace("!", ""), scorers.name if mode != Mode.FREE_SKATE else "FREE SKATE"]
-		var num_prefix := ("#%d   •   " % card_scorer.number) if card_scorer != null and card_scorer.number > 0 else ""
+		var scorer_tag := ""
+		if card_scorer != null and card_scorer.number > 0:
+			var surname := scorers.nameplate_for(card_scorer) if mode != Mode.FREE_SKATE else ""
+			scorer_tag = ("#%d %s   •   " % [card_scorer.number, surname]) if surname != "" else ("#%d   •   " % card_scorer.number)
 		var card_line: String
 		if puck.state == Puck.State.CARRIED:
-			card_line = "%sWALKED IT IN" % num_prefix
+			card_line = "%sWALKED IT IN" % scorer_tag
 		elif _shot_speed <= 0.0:
-			card_line = "%sLOOSE PUCK" % num_prefix
+			card_line = "%sLOOSE PUCK" % scorer_tag
 		else:
 			var shot_label := card_scorer.skills.shot if card_scorer != null else "SHOT"
-			card_line = "%s%s   •   %d MPH   •   %d FT" % [num_prefix, shot_label, roundi(_shot_speed * Hud.MPH_PER_MPS), roundi(feet)]
-		hud.show_goal_card(kicker, card_line, goal_color)
+			card_line = "%s%s   •   %d MPH   •   %d FT" % [scorer_tag, shot_label, roundi(_shot_speed * Hud.MPH_PER_MPS), roundi(feet)]
+		hud.show_goal_card(kicker, card_line, goal_color, scorers.name if mode != Mode.FREE_SKATE else "")
 		if _broadcast_live():
 			announcer.call_goal({
 				"long_double": long,
@@ -1113,6 +1167,7 @@ func _on_goal(goal: Goal) -> void:
 func _after_goal() -> void:
 	_replay.stop()
 	camera.clear_goal_focus()
+	_goal_scorer = null
 	hud.set_replay_chrome(false)
 	hud.hide_goal_card()
 	if mode == Mode.GAME:
@@ -1292,8 +1347,16 @@ func _toggle_mute() -> void:
 
 func _toggle_fullscreen() -> void:
 	var window := get_window()
-	var full := window.mode == Window.MODE_FULLSCREEN
-	window.mode = Window.MODE_WINDOWED if full else Window.MODE_FULLSCREEN
+	var full := window.mode == Window.MODE_FULLSCREEN or window.mode == Window.MODE_EXCLUSIVE_FULLSCREEN
+	if full:
+		window.mode = Window.MODE_WINDOWED
+		var usable := DisplayServer.screen_get_usable_rect(window.current_screen)
+		var target := Vector2i(mini(1600, usable.size.x - 40), mini(900, usable.size.y - 60))
+		if target.x > 640 and target.y > 360:
+			window.size = target
+			window.move_to_center()
+	else:
+		window.mode = Window.MODE_FULLSCREEN
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1406,6 +1469,11 @@ func _clubhouse_menu(row := _clubhouse_index) -> void:
 	_refresh_tip()
 
 
+func _apply_picture() -> void:
+	camera.use_lens = locker.graphics > 0
+	scenery.set_quality(locker.graphics)
+
+
 func _settings_menu(row := 0) -> void:
 	var paused_in_game := get_tree().paused
 	var options := []
@@ -1416,6 +1484,8 @@ func _settings_menu(row := 0) -> void:
 	options.append("CLUBHOUSE MUSIC|%d%%" % roundi(locker.music_volume * 100.0))
 	options.append("ANNOUNCERS|%d%%" % roundi(locker.announcer_volume * 100.0))
 	options.append("GAMEPAD|" + ("SKILL STICK" if roster.pro else "CLASSIC"))
+	options.append("CAMERA|" + BroadcastCamera.VIEWS[camera.view])
+	options.append("GRAPHICS|" + Scenery.QUALITY[locker.graphics])
 	options.append("BACK")
 	row = clampi(row, 0, options.size() - 1)
 	var label: String = str(options[row]).split("|")[0]
@@ -1521,6 +1591,14 @@ func _adjust(row: int, step: int) -> void:
 				announcer.apply_volume(locker.announcer_volume)
 				if locker.announcer_volume > 0.01:
 					announcer.audition()
+				locker.save()
+			"CAMERA":
+				camera.view = posmod(camera.view + step, BroadcastCamera.VIEWS.size())
+				locker.camera_view = camera.view
+				locker.save()
+			"GRAPHICS":
+				locker.graphics = posmod(locker.graphics + step, Scenery.QUALITY.size())
+				_apply_picture()
 				locker.save()
 			"GAMEPAD":
 				roster.pro = not roster.pro
@@ -2009,6 +2087,9 @@ func _on_tab_changed(tab: int) -> void:
 	match menu.page:
 		Clubhouse.Page.LOCKER:
 			_locker_tab = posmod(tab, LOCKER_TABS.size())
+			if _locker_tab == 1:
+				_model_hold = 4.0
+				_model_turn = 0.22
 			_locker_menu(0)
 		Clubhouse.Page.BUILDER:
 			_settle_name()
@@ -2385,6 +2466,7 @@ func _locker_field_for(label: String) -> String:
 
 ## Tabbed locker room page (PLAYER / LOOK / GEAR) with concise rows.
 func _locker_menu(row := 0) -> void:
+	menu.home = home
 	var look := locker.look(_locker_slot)
 	var options := []
 	if _locker_tab == 0:
@@ -2441,6 +2523,14 @@ func _refresh_tip() -> void:
 				menu.scout = "CLUBHOUSE ORGAN|Plays on menus; preview live while highlighted"
 			"ANNOUNCERS":
 				menu.scout = "BROADCAST BOOTH|Dave & Gordy call intros, goals, brackets and recaps (0% hides captions)"
+			"CAMERA":
+				menu.scout = [
+					"BROADCAST|Side view. Home attacks right.",
+					"ALWAYS UP|Your team attacks up. Shared screen follows Player 1.",
+					"END ICE|Fixed end view. Home attacks up, Away attacks down.",
+				][camera.view]
+			"GRAPHICS":
+				menu.scout = "PICTURE QUALITY|Adjust reflections, shadows and anti-aliasing"
 			"GAMEPAD":
 				menu.scout = "GAMEPAD LAYOUT|Classic uses RT hustle & A pass; Skill Stick uses RT pass & LT vision"
 			_:
@@ -2547,7 +2637,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
 		_quit_game()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
-		if not get_tree().paused and not menu.visible and not _is_demo and _sim_left <= 0.0 and not net.active() \
+		if not _all_computer and not get_tree().paused and not menu.visible and not _is_demo and _sim_left <= 0.0 and not net.active() \
 				and mode in [Mode.GAME, Mode.FREE_SKATE, Mode.TRAINING] \
 				and phase in [Phase.PLAY, Phase.DROP, Phase.GOAL, Phase.REPLAY]:
 			_pause()
@@ -2592,7 +2682,7 @@ func _toast(text: String) -> void:
 ## Start keeping the replay's few seconds, or throw them away.
 func _record(on: bool) -> void:
 	if on:
-		_replay.recording = mode == Mode.GAME and human != null
+		_replay.recording = mode == Mode.GAME and (human != null or _exhibition)
 	else:
 		_replay.reset()
 	net.event(NetSession.Fx.REC, [on])
@@ -2914,6 +3004,7 @@ func _net_started(def: Dictionary) -> void:
 	net.adopt()
 	_sync_focus()
 	_replay.setup(camera, puck)
+	camera.attract = false
 	camera.showcase = null
 	camera.follow(puck, human)
 	_refresh_hud()
@@ -3015,6 +3106,7 @@ func net_phase(next: int) -> void:
 		hud.show_readout(human != null)
 	if phase == Phase.REPLAY and before != Phase.REPLAY and _replay.start(_goal_at):
 		hud.replay_hint()
+		hud.set_replay_angle(_replay.angle_label())
 
 
 ## Not the host: something happened on the host's ice that a snapshot can't

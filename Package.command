@@ -76,6 +76,8 @@ else
 fi
 codesign --verify --deep --strict "$app" || { echo 'The Mac app is not signed properly.'; exit 1; }
 cp "$note" "$mac/READ ME FIRST.txt"
+cp art/fonts/OFL.txt "$mac/Barlow License.txt"
+cp art/fonts/archivo/OFL.txt "$mac/Archivo License.txt"
 ditto -c -k --keepParent "$mac" "$out/Pond-Hockey-Championships-$version-Mac.zip" || exit 1
 
 echo 'Building the Windows program…'
@@ -86,6 +88,8 @@ if [[ ! -f "$win/$name.exe" ]]; then
   exit 1
 fi
 cp 'packaging/READ ME FIRST (Windows).txt' "$win/READ ME FIRST.txt"
+cp art/fonts/OFL.txt "$win/Barlow License.txt"
+cp art/fonts/archivo/OFL.txt "$win/Archivo License.txt"
 # Windows wants CRLF line ends in a text file.
 perl -pi -e 's/\r?\n/\r\n/' "$win/READ ME FIRST.txt"
 (cd "$out" && zip -r -X -q "Pond-Hockey-Championships-$version-Windows.zip" "$name (Windows)") || exit 1

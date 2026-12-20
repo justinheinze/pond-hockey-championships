@@ -19,6 +19,8 @@ var pond := 0
 var rules := 0
 ## Preferred gamepad layout (false = Classic, true = Skill Stick).
 var pro := false
+var camera_view := BroadcastCamera.View.BROADCAST
+var graphics := 1
 ## Audio mix levels (0.0 .. 1.0).
 var sfx_volume := 1.0
 var ambience_volume := 1.0
@@ -94,6 +96,9 @@ func load_file() -> bool:
 		return false
 	pond = posmod(int(file.get_value("game", "pond", 0)), Pond.COUNT)
 	rules = clampi(int(file.get_value("game", "rules", 0)), 0, 1)
+	var previous := BroadcastCamera.View.END_ICE if file.get_value("video", "end_view", false) else BroadcastCamera.View.BROADCAST
+	camera_view = clampi(int(file.get_value("video", "camera", previous)), 0, BroadcastCamera.VIEWS.size() - 1)
+	graphics = clampi(int(file.get_value("video", "graphics", 1)), 0, 2)
 	pro = bool(file.get_value("game", "pro", false))
 	sfx_volume = clampf(float(file.get_value("audio", "sfx", 1.0)), 0.0, 1.0)
 	ambience_volume = clampf(float(file.get_value("audio", "ambience", 1.0)), 0.0, 1.0)
@@ -143,6 +148,8 @@ func save() -> bool:
 	file.set_value("game", "pond", pond)
 	file.set_value("game", "rules", rules)
 	file.set_value("game", "pro", pro)
+	file.set_value("video", "camera", camera_view)
+	file.set_value("video", "graphics", graphics)
 	file.set_value("audio", "sfx", snappedf(sfx_volume, 0.05))
 	file.set_value("audio", "ambience", snappedf(ambience_volume, 0.05))
 	file.set_value("audio", "music", snappedf(music_volume, 0.05))

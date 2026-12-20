@@ -109,6 +109,15 @@ static func copies(parent: Node3D, node_name: String, mesh: Mesh, spots: Array, 
 	return node
 
 
+static func snow_shadows(parent: Node3D, spots: Array) -> void:
+	var ground := PlaneMesh.new()
+	ground.size = Vector2.ONE
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/snow_contact.gdshader")
+	ground.material = mat
+	copies(parent, "ContactShadows", ground, spots, false)
+
+
 ## Vertex-coloured, matte, and visible from both sides: for trees and rocks
 ## built with a SurfaceTool.
 static func painted(two_sided := true) -> StandardMaterial3D:

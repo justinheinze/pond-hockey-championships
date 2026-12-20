@@ -15,6 +15,7 @@ var now := 0
 var before := 0
 var move := Vector2.ZERO
 var stick := Vector2.ZERO
+var orientation := 0
 ## Frames received and not yet played: [seq, buttons, move, stick].
 var queue: Array = []
 ## Number of the newest frame received, and of the last one played.

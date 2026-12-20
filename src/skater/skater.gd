@@ -348,11 +348,12 @@ func _physics_process(dt: float) -> void:
 	# physics clock so display refresh and movie capture cannot change cadence.
 	if thrust > 0.01:
 		# Quick short steps off the mark, then long strides with a glide in
-		# each one: about three pushes a second starting, 1.5 at a cruise.
+		# each one. Hustling and crossing over need quicker foot recovery.
 		var step_before := floori(_stride / PI)
-		var cadence := lerpf(1.3, 0.72, smoothstep(0.8, 6.5, speed)) * (0.86 + 0.28 * thrust)
+		var cadence := lerpf(1.56, 0.91, smoothstep(0.8, 6.5, speed)) * (0.89 + 0.20 * thrust)
+		cadence += 0.18 * absf(skills.crossover)
 		if intent_hustle and not skills.tired:
-			cadence += 0.12
+			cadence += 0.245
 		_stride += dt * TAU * cadence * smoothstep(0.02, 0.32, thrust)
 		if floori(_stride / PI) > step_before and thrust > 0.18 and not intent_brake and skills.backstride < 0.5 and not replaying:
 			stride_pushed.emit(clampf(thrust * (1.25 if intent_hustle and not skills.tired else 1.0), 0.2, 1.25))

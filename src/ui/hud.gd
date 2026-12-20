@@ -4,14 +4,15 @@ extends CanvasLayer
 ## clock urgency, goal lower-third card, compact translucent corner telemetry
 ## and controls pills, punchy banners, and letterbox instant-replay chrome.
 
+const Style := preload("res://src/ui/pond_style.gd")
 const MPH_PER_MPS := 2.23694
-const ICE := Color("f2f7f6")
-const GOLD := Color("ffcd50")
-const INK := Color("0a2033")
-const CARD := Color("0e283e")
-const BORDER := Color("2b536d")
-const BORDER_SOFT := Color("1e3f54")
-const BLUE := Color("aed2df")
+const ICE := Style.ICE
+const GOLD := Style.GOLD
+const INK := Style.INK
+const CARD := Color("101e31")
+const BORDER := Style.BORDER
+const BORDER_SOFT := Style.BORDER_SOFT
+const BLUE := Style.BLUE
 const DANGER := Color("ff5c5c")
 
 var _font: Font
@@ -20,10 +21,10 @@ var _root: Control
 var _board: PanelContainer
 var _home_name: Label
 var _home_score: Label
-var _home_chip: Panel
+var _home_chip: PanelContainer
 var _away_name: Label
 var _away_score: Label
-var _away_chip: Panel
+var _away_chip: PanelContainer
 var _clock_box: PanelContainer
 var _clock: Label
 var _toast_box: PanelContainer
@@ -45,21 +46,33 @@ var _goal_card_tween: Tween
 var _replay_tween: Tween
 var _score_tweens: Array[Tween] = [null, null]
 var _last_scores := [-1, -1]
-var _help_wanted := true
+var _help_wanted := false
 var _readout_wanted := false
 var _replay_active := false
 
 # Lower-third TV goal card.
 var _goal_card: PanelContainer
 var _goal_stripe: ColorRect
+var _goal_badge: PanelContainer
+var _goal_crest: TextureRect
+var _goal_initial: Label
 var _goal_kicker: Label
 var _goal_line: Label
+
+# Pre-game Outdoor Classic matchup & weather strip under the venue banner.
+var _matchup_bar: PanelContainer
+var _matchup_home_badge: PanelContainer
+var _matchup_home_name: Label
+var _matchup_away_badge: PanelContainer
+var _matchup_away_name: Label
+var _matchup_weather: Label
 
 # Cinematic instant replay letterbox & corner bug.
 var _letter_top: ColorRect
 var _letter_bot: ColorRect
 var _replay_bug: PanelContainer
 var _replay_dot: Panel
+var _replay_angle: Label
 var _replay_skip: PanelContainer
 var _curtain: ColorRect
 var _curtain_tween: Tween
@@ -80,18 +93,8 @@ var _heat_notes: Array[Label] = []
 
 
 func _ready() -> void:
-	var system := SystemFont.new()
-	system.font_names = PackedStringArray(["Impact", "Arial Black", "Helvetica Neue"])
-	system.font_weight = 800
-	var slanted := FontVariation.new()
-	slanted.base_font = system
-	slanted.variation_transform = Transform2D(Vector2(1.0, 0.0), Vector2(-0.14, 1.0), Vector2.ZERO)
-	_font = slanted
-
-	var ui := SystemFont.new()
-	ui.font_names = PackedStringArray(["Helvetica Neue", "Arial", "Segoe UI"])
-	ui.font_weight = 700
-	_ui_font = ui
+	_font = Style.display
+	_ui_font = Style.body
 
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -138,12 +141,22 @@ func set_scoreboard(home: Team, away: Team) -> void:
 	_away_name.get_parent().visible = true
 	var prev_home: int = _last_scores[0]
 	var prev_away: int = _last_scores[1]
+	(_board.get_theme_stylebox(&"panel") as StyleBoxFlat).content_margin_right = 0
+	# Keep the clock over centre ice for asymmetric club names and scores.
+	var team_width := 0.0
+	for team: String in [home.name, away.name]:
+		team_width = maxf(team_width, Style.label.get_string_size(team, HORIZONTAL_ALIGNMENT_LEFT, -1, 25).x)
+	for label: Label in [_home_name, _away_name]:
+		label.custom_minimum_size.x = team_width
+	var score_width := 52 if maxi(home.score, away.score) >= 10 else 32
+	_home_score.custom_minimum_size.x = score_width
+	_away_score.custom_minimum_size.x = score_width
 	_home_name.text = home.name
 	_home_score.text = str(home.score)
-	_set_chip_color(_home_chip, home.color)
+	_set_chip_color(_home_chip, home.color, home.name)
 	_away_name.text = away.name
 	_away_score.text = str(away.score)
-	_set_chip_color(_away_chip, away.color)
+	_set_chip_color(_away_chip, away.color, away.name)
 	if prev_home >= 0 and home.score > prev_home:
 		_pop_score(0, _home_score)
 	if prev_away >= 0 and away.score > prev_away:
@@ -156,11 +169,11 @@ func _pop_score(side: int, label: Label) -> void:
 		_score_tweens[side].kill()
 	label.pivot_offset = label.size * 0.5
 	label.scale = Vector2(1.42, 1.42)
-	label.label_settings.font_color = Color.WHITE
+	label.label_settings.font_color = GOLD
 	var tw := create_tween()
 	tw.set_parallel(true)
 	tw.tween_property(label, "scale", Vector2.ONE, 0.34).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-	tw.tween_property(label.label_settings, "font_color", GOLD, 0.34)
+	tw.tween_property(label.label_settings, "font_color", ICE, 0.34)
 	_score_tweens[side] = tw
 
 
@@ -192,6 +205,9 @@ func set_free_skate(goals: int) -> void:
 	_clock_box.visible = false
 	_away_name.get_parent().visible = false
 	var prev: int = _last_scores[0]
+	(_board.get_theme_stylebox(&"panel") as StyleBoxFlat).content_margin_right = 14
+	_home_name.custom_minimum_size.x = 0
+	_home_score.custom_minimum_size.x = 32
 	_home_name.text = "FREE SKATE    GOALS"
 	_home_score.text = str(goals)
 	_set_chip_color(_home_chip, GOLD)
@@ -280,10 +296,22 @@ func toggle_help() -> void:
 ## Flash a big message in the middle of the screen. seconds < 0 leaves it up
 ## until hide_banner() or the next banner.
 func show_banner(text: String, sub: String = "", seconds: float = 2.0, color: Color = GOLD) -> void:
+	var venue := false
+	for id in Pond.COUNT:
+		if text == Pond.title(id):
+			venue = true
+			break
+	_banner_stack.anchor_top = 0.76 if venue else 0.5
+	_banner_stack.anchor_bottom = _banner_stack.anchor_top
+	var available := _root.size.x - 100
+	_banner.label_settings.font_size = Style.fit(_font, text, 68 if venue else 102, available)
+	_banner_sub.label_settings.font_size = Style.fit(_ui_font, sub, 23, available)
 	_banner.text = text
-	_banner.label_settings.font_color = color
+	_banner.label_settings.font_color = color.lightened(0.38) if color.get_luminance() < 0.25 else color
 	_banner_sub.text = sub
-	_banner_sub.visible = sub != ""
+	_banner_sub.get_parent().visible = sub != ""
+	if _matchup_bar != null:
+		_matchup_bar.visible = false
 	if _banner_tween != null:
 		_banner_tween.kill()
 	_banner_box.modulate.a = 0.0
@@ -304,21 +332,50 @@ func hide_banner() -> void:
 		_banner_tween.kill()
 	_banner_box.modulate.a = 0.0
 	_banner_stack.scale = Vector2.ONE
+	if _matchup_bar != null:
+		_matchup_bar.visible = false
+
+
+## Outdoor Classic pre-game broadcast matchup strip (team crests + winter conditions).
+func show_matchup(home: Team, away: Team, weather: String) -> void:
+	if _matchup_bar == null or home == null or away == null:
+		return
+	_set_mini_badge(_matchup_home_badge, home.color, home.name)
+	_matchup_home_name.text = home.name
+	_set_mini_badge(_matchup_away_badge, away.color, away.name)
+	_matchup_away_name.text = away.name
+	_matchup_weather.text = weather
+	_matchup_weather.visible = weather != ""
+	_matchup_bar.visible = true
 
 
 ## Broadcast TV lower-third card shown after a goal and through its replay.
-func show_goal_card(kicker: String, detail: String, color: Color = GOLD) -> void:
+func show_goal_card(kicker: String, detail: String, color: Color = GOLD, team_name := "") -> void:
 	_goal_kicker.text = kicker
 	_goal_kicker.label_settings.font_color = color.lerp(Color.WHITE, 0.48)
 	_goal_line.text = detail
 	_goal_stripe.color = color
+	if _goal_badge != null:
+		if team_name != "":
+			_goal_badge.visible = true
+			(_goal_badge.get_theme_stylebox(&"panel") as StyleBoxFlat).bg_color = color.darkened(0.22)
+			_goal_crest.texture = Team.CRESTS.get(team_name)
+			_goal_crest.visible = _goal_crest.texture != null
+			_goal_initial.visible = _goal_crest.texture == null
+			_goal_initial.text = team_name.left(1)
+			_goal_initial.label_settings.font_color = INK if color.get_luminance() > 0.45 else ICE
+		else:
+			_goal_badge.visible = false
 	if _goal_card_tween != null:
 		_goal_card_tween.kill()
 	_readout_box.visible = false
 	_goal_card.visible = true
 	_goal_card.modulate.a = 0.0
+	_goal_card.offset_left = -18.0
 	_goal_card_tween = create_tween()
-	_goal_card_tween.tween_property(_goal_card, "modulate:a", 1.0, 0.20).set_ease(Tween.EASE_OUT)
+	_goal_card_tween.set_parallel(true)
+	_goal_card_tween.tween_property(_goal_card, "modulate:a", 1.0, 0.22).set_ease(Tween.EASE_OUT)
+	_goal_card_tween.tween_property(_goal_card, "offset_left", 26.0, 0.28).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 
 
 func hide_goal_card() -> void:
@@ -440,6 +497,11 @@ func replay_hint() -> void:
 	set_replay_chrome(true)
 
 
+func set_replay_angle(label: String) -> void:
+	if _replay_angle != null and _replay_angle.text != label:
+		_replay_angle.text = label
+
+
 func set_replay_chrome(active: bool) -> void:
 	_replay_active = active
 	if _replay_tween != null:
@@ -523,7 +585,8 @@ func _build_replay_chrome() -> void:
 	bug_row.add_child(_replay_dot)
 
 	bug_row.add_child(_label("INSTANT REPLAY", 22, ICE, false))
-	bug_row.add_child(_ui_label("•  SLO-MO", 14, GOLD))
+	_replay_angle = _ui_label("•  ANGLE 1  •  ICE-LEVEL", 14, GOLD)
+	bug_row.add_child(_replay_angle)
 
 	# Bottom-right minimal skip badge
 	_replay_skip = _pill_panel(Color(INK, 0.80), BORDER_SOFT, 8, Vector2(14.0, 6.0))
@@ -552,18 +615,16 @@ func _build_scoreboard() -> void:
 	_board = PanelContainer.new()
 	_board.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var plate := StyleBoxFlat.new()
-	plate.bg_color = Color(INK, 0.90)
-	plate.border_color = Color(BORDER, 0.92)
-	plate.set_border_width_all(2)
-	plate.border_width_bottom = 3
-	plate.set_corner_radius_all(11)
+	plate.bg_color = INK
+	plate.set_border_width_all(0)
+	plate.set_corner_radius_all(5)
 	plate.shadow_size = 10
 	plate.shadow_color = Color(0.0, 0.0, 0.0, 0.38)
 	plate.shadow_offset = Vector2(0.0, 3.0)
-	plate.content_margin_left = 16.0
-	plate.content_margin_right = 16.0
-	plate.content_margin_top = 5.0
-	plate.content_margin_bottom = 6.0
+	plate.content_margin_left = 0.0
+	plate.content_margin_right = 0.0
+	plate.content_margin_top = 0.0
+	plate.content_margin_bottom = 0.0
 	_board.add_theme_stylebox_override(&"panel", plate)
 	_board.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	top.add_child(_board)
@@ -576,31 +637,41 @@ func _build_scoreboard() -> void:
 	var home_side := HBoxContainer.new()
 	home_side.add_theme_constant_override(&"separation", 12)
 	_home_chip = _chip()
-	_home_name = _label("", 28, ICE, false)
-	_home_score = _label("0", 42, GOLD, false)
+	_home_name = _label("", 25, ICE, false)
+	_home_score = _label("0", 39, ICE, false)
 	home_side.add_child(_home_chip)
 	home_side.add_child(_home_name)
 	home_side.add_child(_home_score)
 	row.add_child(home_side)
 
-	_clock_box = _pill_panel(Color(CARD, 0.95), BORDER_SOFT, 7, Vector2(12.0, 3.0))
+	_clock_box = _pill_panel(Color("1d3349"), Color.TRANSPARENT, 4, Vector2(8, 4))
 	_clock_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_clock = _label("0:00", 28, ICE, false)
-	_clock.custom_minimum_size.x = 88.0
+	_clock = _label("0:00", 30, ICE, false)
+	_clock.label_settings.font = Style.figures
+	_clock.custom_minimum_size.x = ceilf(Style.figures.get_string_size("0:00.0", HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x)
 	_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_clock_box.add_child(_clock)
 	row.add_child(_clock_box)
 
 	var away_side := HBoxContainer.new()
 	away_side.add_theme_constant_override(&"separation", 12)
-	_away_score = _label("0", 42, GOLD, false)
-	_away_name = _label("", 28, ICE, false)
+	_away_score = _label("0", 39, ICE, false)
+	_away_name = _label("", 25, ICE, false)
 	_away_chip = _chip()
 	away_side.add_child(_away_score)
 	away_side.add_child(_away_name)
 	away_side.add_child(_away_chip)
 	row.add_child(away_side)
 
+	for score: Label in [_home_score, _away_score]:
+		score.label_settings.font = Style.figures
+		score.custom_minimum_size.x = 32
+		score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		score.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	for team: Label in [_home_name, _away_name]:
+		team.label_settings.font = Style.label
+		team.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_away_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_build_heat(top)
 
 	_toast_box = _pill_panel(Color(INK, 0.84), BORDER, 8, Vector2(16.0, 5.0))
@@ -629,12 +700,12 @@ func _build_corners() -> void:
 	_readout.add_child(_shot)
 	_readout.add_child(_speed)
 
-	_help_box = _pill_panel(Color(INK, 0.58), Color(BORDER_SOFT, 0.75), 9, Vector2(13.0, 7.0))
+	_help_box = _pill_panel(Color(INK, 0.78), Color(BORDER_SOFT, 0.75), 9, Vector2(13.0, 7.0))
 	_root.add_child(_help_box)
 	_help_box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 26)
 	_help_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_help_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_help = _ui_label("", 14, Color(ICE, 0.88))
+	_help = _ui_label("", 16, ICE)
 	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_help_box.add_child(_help)
 
@@ -658,9 +729,25 @@ func _build_goal_card() -> void:
 	_goal_card.add_child(row)
 
 	_goal_stripe = ColorRect.new()
-	_goal_stripe.custom_minimum_size = Vector2(8.0, 62.0)
+	_goal_stripe.custom_minimum_size = Vector2(8.0, 68.0)
 	_goal_stripe.color = GOLD
 	row.add_child(_goal_stripe)
+
+	_goal_badge = _pill_panel(Color("16263a"), Color.TRANSPARENT, 0, Vector2(8.0, 6.0))
+	_goal_badge.visible = false
+	_goal_crest = TextureRect.new()
+	_goal_crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_goal_crest.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_goal_crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_goal_crest.custom_minimum_size = Vector2(52.0, 52.0)
+	_goal_badge.add_child(_goal_crest)
+	_goal_initial = _label("", 32, ICE, false)
+	_goal_initial.custom_minimum_size = Vector2(52.0, 52.0)
+	_goal_initial.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_goal_initial.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_goal_initial.visible = false
+	_goal_badge.add_child(_goal_initial)
+	row.add_child(_goal_badge)
 
 	var pad := MarginContainer.new()
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -675,7 +762,7 @@ func _build_goal_card() -> void:
 	col.add_theme_constant_override(&"separation", 1)
 	pad.add_child(col)
 
-	_goal_kicker = _ui_label("GOAL  •  LOONS", 14, GOLD)
+	_goal_kicker = _ui_label("GOAL  •  LOONS", 16, GOLD)
 	_goal_line = _label("#7   •   ONE-TIMER   •   68 MPH", 24, ICE, false)
 	col.add_child(_goal_kicker)
 	col.add_child(_goal_line)
@@ -727,12 +814,49 @@ func _build_banner() -> void:
 	_banner_box.modulate.a = 0.0
 	_root.add_child(_banner_box)
 	_banner_stack = _centred_stack(_banner_box)
-	_banner = _label("", 142, GOLD)
+	_banner = _label("", 116, GOLD, false)
 	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner_sub = _label("", 32, ICE)
+	_banner_sub = _ui_label("", 23, ICE)
 	_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner_stack.add_child(_banner)
-	_banner_stack.add_child(_banner_sub)
+	_banner_stack.add_theme_constant_override(&"separation", 0)
+	var title := _pill_panel(Color(INK, 0.95), Color.TRANSPARENT, 0, Vector2(35,0))
+	var detail := _pill_panel(Color(CARD,0.94), Color.TRANSPARENT, 0, Vector2(22,6))
+	(title.get_theme_stylebox(&"panel") as StyleBoxFlat).border_width_left = 7
+	(title.get_theme_stylebox(&"panel") as StyleBoxFlat).border_color = GOLD
+	_banner_stack.add_child(title)
+	title.add_child(_banner)
+	_banner_stack.add_child(detail)
+	detail.add_child(_banner_sub)
+
+	_matchup_bar = _pill_panel(Color("081322", 0.94), Color.TRANSPARENT, 0, Vector2(20.0, 8.0))
+	var mstyle := _matchup_bar.get_theme_stylebox(&"panel") as StyleBoxFlat
+	mstyle.border_width_top = 2
+	mstyle.border_color = GOLD
+	_matchup_bar.visible = false
+	_banner_stack.add_child(_matchup_bar)
+
+	var mrow := HBoxContainer.new()
+	mrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mrow.alignment = BoxContainer.ALIGNMENT_CENTER
+	mrow.add_theme_constant_override(&"separation", 12)
+	_matchup_bar.add_child(mrow)
+
+	_matchup_home_badge = _mini_badge()
+	_matchup_home_name = _label("", 20, ICE, false)
+	_matchup_away_name = _label("", 20, ICE, false)
+	_matchup_away_badge = _mini_badge()
+	_matchup_weather = _ui_label("", 15, BLUE)
+	mrow.add_child(_matchup_home_badge)
+	mrow.add_child(_matchup_home_name)
+	mrow.add_child(_ui_label("VS", 14, GOLD))
+	mrow.add_child(_matchup_away_name)
+	mrow.add_child(_matchup_away_badge)
+	var sep := ColorRect.new()
+	sep.color = Color(BORDER, 0.65)
+	sep.custom_minimum_size = Vector2(2.0, 22.0)
+	sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	mrow.add_child(sep)
+	mrow.add_child(_matchup_weather)
 
 
 func _build_chyron() -> void:
@@ -798,7 +922,7 @@ func _pill_panel(bg: Color, border: Color, radius: int, pad: Vector2) -> PanelCo
 	style.bg_color = bg
 	style.border_color = border
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(radius)
+	style.set_corner_radius_all(mini(radius, 6))
 	style.content_margin_left = pad.x
 	style.content_margin_right = pad.x
 	style.content_margin_top = pad.y
@@ -807,19 +931,59 @@ func _pill_panel(bg: Color, border: Color, radius: int, pad: Vector2) -> PanelCo
 	return panel
 
 
-func _chip() -> Panel:
-	var chip := Panel.new()
-	chip.custom_minimum_size = Vector2(10.0, 34.0)
-	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var style := StyleBoxFlat.new()
-	style.bg_color = GOLD
-	style.set_corner_radius_all(4)
-	chip.add_theme_stylebox_override(&"panel", style)
+func _mini_badge() -> PanelContainer:
+	var badge := _pill_panel(GOLD, Color.TRANSPARENT, 4, Vector2(4.0, 3.0))
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var mark := TextureRect.new()
+	mark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	mark.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	mark.custom_minimum_size = Vector2(30.0, 30.0)
+	badge.add_child(mark)
+	var initial := _label("", 20, ICE, false)
+	initial.custom_minimum_size = mark.custom_minimum_size
+	initial.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	initial.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	badge.add_child(initial)
+	return badge
+
+
+func _set_mini_badge(badge: PanelContainer, color: Color, team := "") -> void:
+	(badge.get_theme_stylebox(&"panel") as StyleBoxFlat).bg_color = color
+	var mark := badge.get_child(0) as TextureRect
+	mark.texture = Team.CRESTS.get(team)
+	mark.visible = mark.texture != null
+	var initial := badge.get_child(1) as Label
+	initial.visible = mark.texture == null and not team.is_empty()
+	initial.text = team.left(1)
+	initial.label_settings.font_color = INK if color.get_luminance() > 0.45 else ICE
+
+
+func _chip() -> PanelContainer:
+	var chip := _pill_panel(GOLD, Color.TRANSPARENT, 0, Vector2(4,0))
+	var mark := TextureRect.new()
+	mark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	mark.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	mark.custom_minimum_size = Vector2(51, 50)
+	chip.add_child(mark)
+	var initial := _label("", 37, ICE, false)
+	initial.custom_minimum_size = mark.custom_minimum_size
+	initial.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	initial.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	chip.add_child(initial)
 	return chip
 
 
-func _set_chip_color(chip: Panel, color: Color) -> void:
+func _set_chip_color(chip: PanelContainer, color: Color, team := "") -> void:
 	(chip.get_theme_stylebox(&"panel") as StyleBoxFlat).bg_color = color
+	var mark := chip.get_child(0) as TextureRect
+	mark.texture = Team.CRESTS.get(team)
+	mark.visible = mark.texture != null
+	var initial := chip.get_child(1) as Label
+	initial.visible = mark.texture == null and not team.is_empty()
+	initial.text = team.left(1)
+	initial.label_settings.font_color = INK if color.get_luminance() > 0.45 else ICE
 
 
 func _label(text: String, size: int, color: Color, outlined: bool = true) -> Label:

@@ -49,10 +49,10 @@ void fragment() {
 		ALPHA = clamp(dark_rim * 0.55 + core * 0.95 + ripple * 0.85, 0.0, 1.0);
 	} else {
 		// Base floor ring (crisper rim so outer meter & aim chevron breathe cleanly).
-		float inner_in = (meter >= 0.0 || aim_show > 0.01) ? 0.48 : 0.45;
+		float inner_in = (meter >= 0.0 || aim_show > 0.01) ? 0.574 : 0.56;
 		float outer_out = (meter >= 0.0 || aim_show > 0.01) ? 0.69 : 0.92;
-		float mid_in = inner_in + 0.09;
-		float mid_out = outer_out - 0.09;
+		float mid_in = inner_in + 0.032;
+		float mid_out = outer_out - 0.032;
 		float ring = smoothstep(inner_in, mid_in, r) * (1.0 - smoothstep(mid_out, outer_out, r));
 		vec3 col = mix(ring_color.rgb, vec3(1.0, 0.90, 0.34), pulse * 0.65);
 		float alpha = ring * min(1.0, ring_color.a + pulse * 0.18);
@@ -70,8 +70,8 @@ void fragment() {
 		if (show_arc) {
 			// 0 at top of screen / ahead, sweeps clockwise 0..1.
 			float turn = atan(UV.x - 0.5, 0.5 - UV.y) / TAU + 0.5;
-			float arc_in = active_mode == 2 ? 0.68 : 0.70;
-			float arc_out = active_mode == 2 ? 0.84 : 0.82;
+			float arc_in = active_mode == 2 ? 0.68 : 0.708;
+			float arc_out = active_mode == 2 ? 0.80 : 0.77;
 			float arc = smoothstep(arc_in, arc_in + 0.032, r) * (1.0 - smoothstep(arc_out - 0.032, arc_out, r));
 			vec3 fill = vec3(0.95, 0.98, 1.0);
 			if (active_mode == 1) {

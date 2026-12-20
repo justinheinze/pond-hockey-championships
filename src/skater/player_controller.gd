@@ -63,6 +63,12 @@ func _physics_process(dt: float) -> void:
 	var mod := held("modifier")
 	var has_puck := skater.puck != null
 	skater.intent_move = _pad.move if _pad != null else Input.get_vector(_prefix + "move_left", _prefix + "move_right", _prefix + "move_up", _prefix + "move_down", 0.2)
+	var cam := get_viewport().get_camera_3d() as BroadcastCamera
+	var direction := cam.orientation() if cam != null else 0
+	if _pad == null:
+		skater.intent_move = BroadcastCamera.ice_direction(skater.intent_move, direction)
+	else:
+		direction = _pad.orientation
 	skater.intent_hustle = held("hustle") and not mod
 	skater.intent_brake = held("brake") and not mod
 	skater.intent_look = Vector2.ZERO
@@ -76,7 +82,7 @@ func _physics_process(dt: float) -> void:
 		_wait_neutral = stick.length() > 0.3
 		stick = Vector2.ZERO
 	skater.stick_input = stick.x if has_puck and not mod else 0.0
-	skill.defend = stick if not has_puck and not mod else Vector2.ZERO
+	skill.defend = BroadcastCamera.ice_direction(stick, direction) if not has_puck and not mod else Vector2.ZERO
 	if not has_puck or not skater.is_charging():
 		_stick_charge = false
 	if absf(stick.y) < 0.35:

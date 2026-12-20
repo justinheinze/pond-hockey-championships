@@ -37,6 +37,8 @@ func run() -> void:
 	var locker: Locker = game.locker
 
 	# ------------------------------------------------------------- the ponds --
+	var chips := named(rink, "ShovelChips") as MultiMeshInstance3D
+	check(chips != null and chips.multimesh.instance_count > 0, "snow chips use one instanced mesh around the banks")
 	var names := {}
 	var complete := true
 	for which in Pond.COUNT:
@@ -78,6 +80,21 @@ func run() -> void:
 		await snap("pond_%d" % which)
 	check(built, "every pond builds its scenery and names itself on the menus")
 	check(lit, "every pond has a sun or moon and its own sky")
+	var sky_world := scenery.find_children("*", "WorldEnvironment", true, false).front() as WorldEnvironment
+	var sky_env := sky_world.environment
+	scenery.set_quality(0)
+	var perf_vfog := sky_env.volumetric_fog_enabled
+	var perf_ssil := sky_env.ssil_enabled
+	scenery.set_quality(1)
+	var bal_vfog := sky_env.volumetric_fog_enabled
+	var bal_ssil := sky_env.ssil_enabled
+	scenery.set_quality(2)
+	var cine_vfog := sky_env.volumetric_fog_enabled
+	var cine_ssil := sky_env.ssil_enabled
+	scenery.set_quality(1)
+	check(sky_env.sky.sky_material is ShaderMaterial and sky_env.tonemap_mode == Environment.TONE_MAPPER_AGX
+		and not perf_vfog and not perf_ssil and bal_vfog and not bal_ssil and cine_vfog and cine_ssil,
+		"atmospheric winter sky shader, AgX tonemapping and volumetric/SSIL presets scale cleanly")
 	check(same_rink, "the rink and its goals never change")
 	check(tinted, "the ice takes each pond's colour")
 	check(heard, "each pond sets its wind, crowd and distant sounds")
@@ -110,6 +127,8 @@ func run() -> void:
 	await frames(3)
 	check(named(scenery, "WarmingHouse") != null and sizes[0] == scenery.find_children("*", "", true, false).size(),
 		"going back to nokomis rebuilds it the same")
+	check(named(scenery, "TallPines") != null and named(scenery, "ShoreRidge") != null and named(scenery, "Icicles") != null,
+		"forested ponds include multi-species pine silhouettes, snow ridges and cabin eaves detail")
 
 	# --------------------------------------------------------- the pond row --
 	check(game.menu.page == Clubhouse.Page.TITLE and game.menu.rows.size() == 5 and game.menu.rows[3] == "SETTINGS",
@@ -273,12 +292,19 @@ func run() -> void:
 	# ------------------------------------ Pass 3 living pond & winter realism --
 	game._show_pond(Pond.Id.NOKOMIS)
 	await frames(4)
-	check(scenery._crowds.size() == 1 and scenery._crowds[0].multimesh.use_custom_data,
-		"crowd uses per-instance GPU custom data for swaying and goal cheers")
+	check(scenery._crowds.size() == 3 and scenery._crowds[2].get_parent().name == &"NearBank"
+		and scenery._crowds.all(func(row: Node) -> bool: return row.multimesh.use_custom_data),
+		"both banks use per-instance GPU custom data for swaying and goal cheers")
+	var faces_match := true
+	for row in scenery._crowds:
+		var faces := row.get_node_or_null("Faces") as MultiMeshInstance3D
+		faces_match = faces_match and faces != null and faces.material_override == row._mat \
+			and faces.multimesh.instance_count == row.clusters.size() * row.per_cluster
+	check(faces_match, "each spectator has one head animated with the coat")
 	scenery.cheer_goal(1.0, 1.0)
 	await frames(8)
-	var crowd_cheer := float(scenery._crowds[0]._mat.get_shader_parameter(&"cheer"))
-	check(crowd_cheer > 0.35, "scoring a goal drives crowd GPU cheer animation")
+	check(scenery._crowds.all(func(row: Node) -> bool: return float(row._mat.get_shader_parameter(&"cheer")) > 0.35),
+		"scoring a goal drives all crowd GPU cheer animations")
 	check(scenery._fire_lights.size() >= 2, "bonfire pits register animated firelights")
 	var f_light: OmniLight3D = scenery._fire_lights[0].light
 	var e0 := f_light.light_energy
@@ -301,6 +327,13 @@ func run() -> void:
 		hidden_in_replay = hidden_in_replay and not (puff.node as MeshInstance3D).visible
 	sample_vis.set_replay(false)
 	check(hidden_in_replay, "breath vapor puffs hide cleanly during instant replays")
+	var bench_sitters := scenery.get_node_or_null("BenchSitters")
+	var has_crowd_breath := scenery._crowds.all(func(row: Node) -> bool: return row.get_node_or_null("CrowdBreath") != null)
+	var has_weather := true
+	for pid in Pond.COUNT:
+		has_weather = has_weather and not Pond.named(pid).weather_line.is_empty()
+	check(bench_sitters != null and bench_sitters.get_child_count() >= 4 and has_crowd_breath and has_weather,
+		"seated hay-bale fans, cold-air crowd breath mist and outdoor weather telemetry exist for all ponds")
 
 	print("POND REGRESSION failures=", failed)
 	quit(1 if failed else 0)
