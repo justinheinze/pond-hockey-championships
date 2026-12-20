@@ -25,18 +25,18 @@ enum Page {
 	LOCKER, CAREER, TABLE, BUILDER, TROPHIES, ONLINE, NET_LOBBY
 }
 
-const INK := Color("0a2033")
-const INK_SOFT := Color("0e283e")
-const CARD := Color("163448")
+const Style := preload("res://src/ui/pond_style.gd")
+const INK := Style.INK
+const CARD := Color("162940")
 const CARD_HOVER := Color("1f4760")
-const CARD_QUIET := Color("0f293b")
-const BORDER := Color("2b536d")
-const BORDER_SOFT := Color("1e3f54")
-const ICE := Color("f2f7f6")
-const GOLD := Color("ffcd50")
+const CARD_QUIET := Color("0b1626")
+const BORDER := Style.BORDER
+const BORDER_SOFT := Style.BORDER_SOFT
+const ICE := Style.ICE
+const GOLD := Style.GOLD
 const GOLD_DIM := Color("d6a430")
-const BLUE := Color("aed2df")
-const TEAL := Color("53e7ce")
+const BLUE := Style.BLUE
+const TEAL := Style.TEAL
 const DANGER := Color("df5656")
 
 const PRIMARY_LABELS := [
@@ -63,8 +63,10 @@ var away: Team
 var cup: Championship
 var career: Career
 var place := "LAKE NOKOMIS"
-var font := SystemFont.new()
-var display := SystemFont.new()
+var font := Style.body
+var _pad_hints := false
+const BADGE := preload("res://art/marks/pond.svg")
+var display := Style.display
 
 # Cached virtual-space hit rects updated each draw for crisp mouse interaction.
 var _scale_factor := 1.0
@@ -93,10 +95,6 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
-	font.font_names = PackedStringArray(["Helvetica Neue", "Arial"])
-	font.font_weight = 700
-	display.font_names = PackedStringArray(["Impact", "Arial Black", "Helvetica Neue"])
-	display.font_weight = 900
 	hide()
 
 
@@ -182,6 +180,14 @@ func _to_virtual(pos: Vector2) -> Vector2:
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
+	var pad := _pad_hints
+	if event is InputEventJoypadButton or (event is InputEventJoypadMotion and event.axis in [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y] and absf(event.axis_value) > 0.55):
+		pad = true
+	elif event is InputEventKey or event is InputEventMouse:
+		pad = false
+	if pad != _pad_hints:
+		_pad_hints = pad
+		queue_redraw()
 	if event is InputEventJoypadMotion:
 		if roster != null and roster.local and roster.find_device(event.device) == null:
 			return
@@ -416,6 +422,7 @@ func _reconnect_input(event: InputEvent) -> void:
 
 func _text(value: String, x: float, y: float, px: int, color := ICE, width := 0.0, big := false) -> void:
 	var face: Font = display if big else font
+	px = Style.fit(face, value, px, width)
 	var alignment := HORIZONTAL_ALIGNMENT_CENTER if width > 0 else HORIZONTAL_ALIGNMENT_LEFT
 	draw_string(face, Vector2(x, y), value, alignment, width if width > 0 else -1.0, px, color)
 
@@ -427,6 +434,7 @@ func _box(x: float, y: float, w: float, h: float, color: Color) -> void:
 func _card(rect: Rect2, fill: Color, radius := 10, border := Color(0, 0, 0, 0), border_w := 1, shadow := 0) -> void:
 	var style := StyleBoxFlat.new()
 	style.bg_color = fill
+	radius = mini(radius, 6)
 	style.corner_radius_top_left = radius
 	style.corner_radius_top_right = radius
 	style.corner_radius_bottom_left = radius
@@ -459,25 +467,80 @@ func _draw_back_pill(panel_x: float, panel_y: float, panel_w: float) -> void:
 	var pill := Rect2(panel_x + panel_w - 176, panel_y + 34, 126, 40)
 	_hit_back = pill
 	_card(pill, CARD_HOVER if _hover_back else CARD_QUIET, 8, GOLD if _hover_back else BORDER, 1)
-	_text("‹  BACK", pill.position.x, pill.position.y + 27, 20, GOLD if _hover_back else BLUE, pill.size.x)
+	var color := GOLD if _hover_back else BLUE
+	_chevron(pill.position + Vector2(25, 20), -1, color, 6)
+	_line(Style.label, "BACK", pill.position.x + 44, pill.position.y + 27, 19, color, 72)
+
+
+func _line(face: Font, value: String, x: float, y: float, px: int, color: Color, limit: float) -> void:
+	draw_string(face, Vector2(x, y), value, HORIZONTAL_ALIGNMENT_LEFT, -1, Style.fit(face, value, px, limit), color)
+
+
+func _chevron(at: Vector2, direction: int, color: Color, radius := 7.0) -> void:
+	var dx := radius * 0.55 * direction
+	draw_polyline(PackedVector2Array([at + Vector2(-dx, -radius), at + Vector2(dx, 0),
+		at + Vector2(-dx, radius)]), color, 2.8, true)
+
+
+# Small line marks on a common 32-unit grid.
+func _menu_mark(label: String, pos: Vector2, color: Color) -> void:
+	match label:
+		"PLAY":
+			draw_colored_polygon(PackedVector2Array([pos + Vector2(-9,-14), pos + Vector2(14,0),
+				pos + Vector2(-9,14)]), color)
+		"PRACTICE":
+			draw_arc(pos, 12, 0, TAU, 40, color, 2.6, true)
+			draw_circle(pos, 4, color, true, -1, true)
+			for axis in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+				draw_line(pos + axis * 9, pos + axis * 17, color, 2.6, true)
+		"CLUBHOUSE":
+			var shirt := PackedVector2Array()
+			for point in [Vector2(-6,-13), Vector2(-12,-10), Vector2(-17,0), Vector2(-10,4),
+					Vector2(-9,1), Vector2(-9,14), Vector2(9,14), Vector2(9,1), Vector2(10,4),
+					Vector2(17,0), Vector2(12,-10), Vector2(6,-13), Vector2(0,-7), Vector2(-6,-13)]:
+				shirt.append(pos + point)
+			draw_polyline(shirt, color, 2.5, true)
+			draw_line(pos + Vector2(-9,8), pos + Vector2(9,8), color, 2.4, true)
+		"SETTINGS":
+			for j in [-1, 0, 1]:
+				var level := pos + Vector2(0, j * 11)
+				draw_line(level + Vector2(-15,0), level + Vector2(15,0), color, 2.5, true)
+				draw_circle(level + Vector2(6 if j == 0 else -6, 0), 4, color, true, -1, true)
+		"QUIT":
+			draw_arc(pos, 13, -PI * 0.30, PI * 1.30, 35, color, 2.8, true)
+			draw_line(pos + Vector2(0,-16), pos, color, 2.8, true)
+
+
+func _hints(x: float, y: float, actions: Array) -> void:
+	for action in actions:
+		var key: String = action[1] if _pad_hints else action[0]
+		if key.is_empty():
+			continue
+		var width := maxf(34, Style.label.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 18)
+		_card(Rect2(x, y - 23, width, 32), Color(ICE, 0.06), 5, Color(BLUE, 0.46))
+		draw_string(Style.label, Vector2(x, y), key, HORIZONTAL_ALIGNMENT_CENTER, width, 18, ICE)
+		x += width + 10
+		_text(action[2], x, y, 20, BLUE)
+		x += font.get_string_size(action[2], HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 32
 
 
 func _draw_tabs(x: float, y: float, w: float) -> void:
 	_hit_tabs.clear()
 	if tabs.is_empty():
 		return
-	var count := tabs.size()
-	var gap := 8.0
-	var tab_w := (w - gap * (count - 1)) / float(count)
-	for i in count:
-		var r := Rect2(x + i * (tab_w + gap), y, tab_w, 44)
+	var tab_w := w / tabs.size()
+	_box(x, y + 42, w, 2, BORDER)
+	for i in tabs.size():
+		var r := Rect2(x + i * tab_w, y, tab_w, 44)
 		_hit_tabs.append(r)
 		var active := i == tab_index
 		var hover := i == _hover_tab
-		var fill := GOLD if active else (CARD_HOVER if hover else CARD_QUIET)
-		var bdr := GOLD if active else (TEAL if hover else BORDER_SOFT)
-		_card(r, fill, 8, bdr, 1)
-		_text(str(tabs[i]), r.position.x, r.position.y + 30, 21, INK if active else (ICE if hover else BLUE), r.size.x)
+		if active or hover:
+			_box(r.position.x, r.end.y - 4, tab_w, 4, GOLD if active else TEAL)
+		var value := str(tabs[i])
+		var px := Style.fit(Style.label, value, 23, tab_w - 14)
+		draw_string(Style.label, r.position + Vector2(0, 28), value, HORIZONTAL_ALIGNMENT_CENTER,
+			tab_w, px, GOLD if active else (ICE if hover else BLUE))
 
 
 func _draw() -> void:
@@ -493,8 +556,13 @@ func _draw() -> void:
 	_scale_factor = minf(size.x / 1920.0, size.y / 1080.0)
 	_offset = (size - Vector2(1920, 1080) * _scale_factor) / 2.0
 
-	if not _long():
-		draw_rect(Rect2(Vector2.ZERO, size), Color(INK, 0.28 if page == Page.TITLE else 0.62))
+	if page == Page.TITLE:
+		var left := Color(INK, 0.98)
+		var right := Color(INK, 0.02)
+		draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(size.x*0.78,0), Vector2(size.x*0.60,size.y), Vector2(0,size.y)]),
+			PackedColorArray([left,right,right,left]))
+	elif not _long():
+		draw_rect(Rect2(Vector2.ZERO, size), Color(INK, 0.58))
 	draw_set_transform(_offset, 0, Vector2.ONE * _scale_factor)
 
 	if _long():
@@ -517,77 +585,113 @@ func _draw() -> void:
 		_draw_standard_menu()
 
 
+func _draw_slab(rect: Rect2, colour: Color, cut: float) -> void:
+	var p := rect.position
+	var q := rect.end
+	draw_colored_polygon(PackedVector2Array([p, Vector2(q.x, p.y), Vector2(q.x - cut, q.y), Vector2(p.x, q.y)]), colour)
+
+
+# Extend the panel to the window edges on taller and ultrawide screens.
+func _draw_seam(start: Vector2, end: Vector2, right: bool) -> void:
+	var extra := _offset / _scale_factor
+	var edge := 1920.0 + extra.x if right else -extra.x
+	var slope := (end.x - start.x) / (end.y - start.y)
+	var top := start - Vector2(slope, 1) * extra.y
+	var bottom := end + Vector2(slope, 1) * extra.y
+	draw_colored_polygon(PackedVector2Array([Vector2(edge, top.y), top, bottom, Vector2(edge, bottom.y)]),
+		Color(INK, 0.955 if right else 0.90))
+	draw_line(top, bottom, Color(ICE, 0.36), 2, true)
+	draw_line(top, start.lerp(end, 0.24), GOLD, 8, true)
+
+
+func _draw_title_header(x: float, y: float) -> void:
+	_draw_seam(Vector2(985, -20), Vector2(795, 1100), false)
+	draw_texture_rect(BADGE, Rect2(x - 12, y + 36, 150, 150), false)
+	_line(display, "POND HOCKEY", x + 155, y + 100, 82, ICE, 518)
+	_line(display, "CHAMPIONSHIPS", x + 156, y + 168, 69, GOLD, 518)
+	var pin := Vector2(x + 11, y + 230)
+	draw_arc(pin, 10, PI * 0.78, PI * 2.22, 40, BLUE, 2.5, true)
+	draw_polyline(PackedVector2Array([pin + Vector2(-8,6), pin + Vector2(0,17), pin + Vector2(8,6)]), BLUE, 2.5, true)
+	draw_circle(pin, 3.2, BLUE, true, -1, true)
+	_line(Style.label, place + "    /    MINNESOTA", x + 38, y + 241, 21, BLUE, 590)
+
+
 func _draw_standard_menu() -> void:
 	var is_title := page == Page.TITLE
-	var w := 736.0 if is_title else 880.0
-	var x := 96.0 if is_title else (1920.0 - w) * 0.5
-	var h := 824.0 if is_title else 840.0
-	var y := 128.0 if is_title else 120.0
+	var w := 748.0 if is_title else 900.0
+	var x := 76.0 if is_title else (1920.0 - w) * 0.5
+	var h := 902.0 if is_title else 888.0
+	var y := (1080.0 - h) * 0.5
 	_panel_rect = Rect2(x, y, w, h)
 
-	_card(_panel_rect, Color(INK, 0.91 if is_title else 0.96), 14, BORDER, 1, 22)
-	_box(x + 14, y, w - 28, 6, GOLD)
-
-	var header_crumb := ("MINNESOTA    /    " + place) if breadcrumb == "" else breadcrumb
-	_text(header_crumb, x + 52, y + 60, 22, TEAL)
-	_draw_back_pill(x, y, w)
-
-	var content_top := y + 292.0
+	var content_top := y + 235.0
 	if is_title:
-		_text("POND HOCKEY", x + 48, y + 178, 104, ICE, 0, true)
-		_text("CHAMPIONSHIPS", x + 50, y + 258, 76, GOLD, 0, true)
-		content_top = y + 306.0
+		_draw_title_header(x + 48, y)
+		content_top = y + 294
 	else:
-		_text(heading, x + 48, y + 166, 78, ICE, 0, true)
-		if subtitle != "":
-			_text(subtitle, x + 52, y + 216, 25, BLUE)
-		content_top = y + 252.0
+		_card(_panel_rect, Color(INK, 0.97), 6, Color(BORDER, 0.7), 1, 18)
+		_draw_slab(Rect2(x + 50, y, 94, 6), GOLD, 3)
+		_draw_slab(Rect2(x + 150, y, 24, 6), ICE, 3)
+		_line(Style.label, breadcrumb, x + 52, y + 61, 20, TEAL, w - 246)
+		_draw_back_pill(x, y, w)
+		_line(display, heading, x + 48, y + 149, 72, ICE, w - 96)
+		_line(font, subtitle, x + 52, y + 196, 25, BLUE, w - 104)
 
 	var tight := rows.size() >= 7
 	var compact := rows.size() >= 6
-	var row_h := 66.0 if is_title else (50.0 if tight else (56.0 if compact else 66.0))
-	var row_gap := 12.0 if is_title else (8.0 if tight else (10.0 if compact else 12.0))
+	var row_h := 76.0 if is_title else (54.0 if tight else (60.0 if compact else 70.0))
+	var row_gap := 8.0
+	if rows.size() > 8:
+		row_h = 47.0
+		row_gap = 6.0
 	var cursor_y := content_top
 	var prev_kind := ""
-
 	for i in rows.size():
 		var pieces: PackedStringArray = str(rows[i]).split("|")
 		var label := pieces[0]
-		var kind := "setting" if pieces.size() > 1 and not _is_quiet_label(label) and not (page in [Page.PLAY, Page.CLUBHOUSE, Page.CAREER] and label in ["CAREER", "TEAM BUILDER", "TROPHY CASE", "CONTINUE"]) and not (page == Page.ONLINE and label != "CODE") else ("quiet" if _is_quiet_label(label) else ("primary" if _is_primary_label(label) else "action"))
-		# Visual separation between settings, primary CTA, and quiet/back actions.
-		if prev_kind != "" and ((prev_kind == "setting" and kind in ["primary", "quiet"]) or (prev_kind != "quiet" and kind == "quiet")):
-			cursor_y += 12.0 if compact else 18.0
-			_box(x + 56, cursor_y - (8.0 if compact else 11.0), w - 112, 1, BORDER_SOFT)
+		var kind := _row_kind(label, pieces.size() > 1)
+		if prev_kind != "" and ((prev_kind == "setting" and kind == "primary") or (prev_kind != "quiet" and kind == "quiet")):
+			cursor_y += 12 if compact else 18
 		_draw_row(i, str(rows[i]), x + 48, cursor_y, w - 96, row_h, i == index, kind)
 		cursor_y += row_h + row_gap
 		prev_kind = kind
 
-	# Context description / scout area above footer.
-	var footer_y := y + h - 34.0
-	if is_title and subtitle != "":
-		_text(subtitle, x + 52, footer_y - 48, 22, TEAL)
+	var footer_y := y + h - 43.0
+	if is_title:
+		_line(font, subtitle, x + 48, footer_y - 76, 23, TEAL, w - 96)
 	elif scout != "":
 		var lines := scout.split("|")
-		_text(lines[0], x + 52, footer_y - 68, 22, TEAL)
+		_line(Style.label, lines[0], x + 52, footer_y - 89, 22, TEAL, w - 104)
 		if lines.size() > 1:
-			_text(lines[1], x + 52, footer_y - 38, 21, BLUE)
+			_line(font, lines[1], x + 52, footer_y - 56, 22, BLUE, w - 104)
 
-	var guide := "WASD / ↑↓ / Mouse   Choose     •     Enter / A / Click   Select     •     Esc / B   Back"
+	var hints := [["↑ ↓", "D-pad", "Navigate"], ["Enter", "A", "Select"], ["Esc", "B", "Back"]]
 	if is_title:
-		guide = "WASD / ↑↓ / Mouse  Choose   •   Enter / Click  Select   •   Esc  Quit"
+		hints[2] = ["Esc", "", "Quit"]
 	elif page in [Page.SETUP, Page.SKILLS, Page.SETTINGS]:
-		guide = "← → / A D / Click ‹ ›   Change     •     Enter / A   Select     •     Esc / B   Back"
+		hints[0] = ["← →", "D-pad", "Change"]
 	elif page == Page.ONLINE and naming():
-		guide = "Type or paste the code     •     Enter   Connect     •     ↑↓   Move     •     Esc   Back"
+		var paste := "Cmd V" if OS.has_feature("macos") else "Ctrl V"
+		hints = [[paste, paste, "Paste code"], ["Enter", "A", "Connect"], ["Esc", "B", "Back"]]
 	elif page == Page.PAUSE:
-		guide = "↑↓ / Mouse   Choose     •     Enter / A   Select     •     Esc / B   Resume"
+		hints[2][2] = "Resume"
 		if roster != null and roster.missing_player() != null:
-			guide = "Enter   End game and return to the main menu"
+			hints = [["Enter", "A", "End game and return to the main menu"]]
 			if roster.find_device(LocalPlayer.WASD) == null:
 				_text("1     Use WASD instead", x + 52, y + 480, 28, TEAL)
 			if roster.find_device(LocalPlayer.ARROWS) == null:
 				_text("2     Use arrow keys instead", x + 52, y + 540, 28, TEAL)
-	_text(guide, x + 52, footer_y, 19, BLUE)
+	_hints(x + 48, footer_y, hints)
+
+
+func _row_kind(label: String, has_value: bool) -> String:
+	if _is_quiet_label(label):
+		return "quiet"
+	if _is_primary_label(label):
+		return "primary"
+	if not has_value or page in [Page.PLAY, Page.CLUBHOUSE] or (page == Page.ONLINE and label != "CODE"):
+		return "action"
+	return "setting"
 
 
 func _draw_row(i: int, value: String, x: float, y: float, w: float, h: float, active: bool, kind := "action") -> void:
@@ -608,26 +712,30 @@ func _draw_row(i: int, value: String, x: float, y: float, w: float, h: float, ac
 	var is_field := page == Page.ONLINE and label == "CODE"
 	var is_setting := pieces.size() > 1 and not is_badge and not is_field
 
-	var fill := CARD
-	var border := BORDER_SOFT
+	var label_color := INK if active else ICE
 	if active:
-		fill = DANGER if is_armed else GOLD
-		border = fill
+		_draw_slab(rect, DANGER if is_armed else GOLD, 14)
+	elif is_armed:
+		label_color = Color("ffb2b2")
 	elif kind == "primary":
-		fill = Color("1e445c")
-		border = GOLD_DIM
+		label_color = GOLD
 	elif kind == "quiet":
-		fill = CARD_QUIET
-		border = BORDER_SOFT
+		label_color = BLUE
+	if not active and i + 1 < rows.size() and i + 1 != index:
+		_box(x + 12, y + h + 3, w - 32, 1, Color(ICE, 0.15))
 
-	_card(rect, fill, 9, border, 2 if (active or kind == "primary") else 1)
-	if not active and kind == "primary":
-		_box(x + 2, y + 8, 5, h - 16, GOLD)
-
-	var label_px := 26 if h <= 58 else 29
-	var baseline := y + h * 0.65
-	var label_color := INK if active else (Color("ffb2b2") if is_armed else (GOLD if kind == "primary" else (BLUE if kind == "quiet" else ICE)))
-	_text(label, x + 26, baseline, label_px, label_color)
+	var mid := y + h * 0.5
+	var is_title := page == Page.TITLE
+	var label_px := 33 if is_title else (24 if h <= 58 else 27)
+	var start := x + 24
+	if is_title:
+		_menu_mark(label, Vector2(x + 42, mid), label_color if active else BLUE)
+		start = x + 84
+	if active and not is_setting and not is_badge and not is_field:
+		_chevron(Vector2(x + w - 45, mid), 1, label_color, 10)
+	var label_space := w - (455 if pieces.size() > 1 else 120)
+	_line(Style.label, label, start, mid + label_px * 0.35, label_px, label_color, label_space)
+	var baseline := mid + 8.0
 
 	var left_r := Rect2()
 	var right_r := Rect2()
@@ -651,22 +759,23 @@ func _draw_row(i: int, value: String, x: float, y: float, w: float, h: float, ac
 
 		var l_hot := _hover_arrow == Vector2i(i, -1)
 		var r_hot := _hover_arrow == Vector2i(i, 1)
-		_card(left_r, Color(INK, 0.25 if active else 0.45) if l_hot else Color(0, 0, 0, 0), 6)
-		_card(right_r, Color(INK, 0.25 if active else 0.45) if r_hot else Color(0, 0, 0, 0), 6)
-		var arrow_col := INK if active else TEAL
-		_text("‹", left_r.position.x, baseline, 28, GOLD if (l_hot and not active) else arrow_col, left_r.size.x)
-		_text("›", right_r.position.x, baseline, 28, GOLD if (r_hot and not active) else arrow_col, right_r.size.x)
+		if l_hot or r_hot:
+			_card(left_r if l_hot else right_r, Color(INK, 0.16) if active else CARD_HOVER, 5)
+		var arrow_col := INK if active else BLUE
+		_chevron(left_r.get_center(), -1, arrow_col)
+		_chevron(right_r.get_center(), 1, arrow_col)
 
 		if is_pct:
 			var pct := clampf(float(val_text.trim_suffix("%")) / 100.0, 0.0, 1.0)
 			var bar_x := area_x + 52.0
-			var bar_w := 176.0
-			var bar_y := y + h * 0.5 - 7.0
-			slider_r = Rect2(bar_x, y + 8, bar_w, h - 16)
-			_card(Rect2(bar_x, bar_y, bar_w, 14), Color(INK, 0.35 if active else 0.65), 6)
-			if pct > 0.0:
-				_card(Rect2(bar_x, bar_y, bar_w * pct, 14), INK if active else TEAL, 6)
-			_text(val_text, bar_x + bar_w + 10.0, baseline, 24, INK if active else TEAL, 72)
+			var bar_w := 166.0
+			slider_r = Rect2(bar_x, y + 4, bar_w, h - 8)
+			var tip := Vector2(bar_x + bar_w * pct, mid)
+			var track_color := INK if active else TEAL
+			draw_line(Vector2(bar_x, mid), Vector2(bar_x + bar_w, mid), Color(track_color, 0.28), 5)
+			draw_line(Vector2(bar_x, mid), tip, track_color, 5)
+			draw_circle(tip, 8, track_color, true, -1, true)
+			draw_string(Style.figures, Vector2(bar_x + bar_w + 14, baseline), val_text, HORIZONTAL_ALIGNMENT_CENTER, 78, 23, INK if active else TEAL)
 		else:
 			if pieces.size() > 2:
 				var sw := Rect2(area_x - 36, y + (h - 26) * 0.5, 26, 26)
@@ -686,14 +795,15 @@ func _draw_locker() -> void:
 	var w := 832.0
 	var h := 992.0
 	_panel_rect = Rect2(x, y, w, h)
-	_card(_panel_rect, Color(INK, 0.94), 14, BORDER, 1, 22)
-	_box(x + 14, y, w - 28, 6, GOLD)
+	# A sloped seam frames the live character, echoing the title screen.
+	_draw_seam(Vector2(1042, -8), Vector2(955, 1090), true)
+	draw_texture_rect(BADGE, Rect2(62,52,102,102), false)
 
 	var crumb := ("CLUBHOUSE    /    " + heading) if breadcrumb == "" else breadcrumb
-	_text(crumb, x + 42, y + 54, 21, TEAL)
+	_line(Style.label, crumb, x + 42, y + 60, 20, TEAL, w - 235)
 	_draw_back_pill(x, y, w)
 	_text(heading, x + 40, y + 124, 62, ICE, 0, true)
-	_text(subtitle, x + 42, y + 162, 22, BLUE)
+	_line(font, subtitle, x + 42, y + 162, 22, BLUE, w - 84)
 
 	var list_top := y + 188.0
 	if not tabs.is_empty():
@@ -711,23 +821,35 @@ func _draw_locker() -> void:
 		var is_action := label in ["SURPRISE ME", "DONE", "DELETE TEAM", "KEEP THIS TEAM", "ANOTHER IDEA"]
 		if is_action and not prev_is_action and i > 0:
 			cy += 14.0
-			_box(x + 46, cy - 8.0, w - 92, 1, BORDER_SOFT)
-		var kind := "quiet" if _is_quiet_label(label) else ("primary" if _is_primary_label(label) else ("setting" if pieces.size() > 1 else "action"))
+		var kind := _row_kind(label, pieces.size() > 1)
 		_draw_row(i, str(rows[i]), x + 40, cy, w - 80, row_h, i == index, kind)
 		cy += row_h + row_gap
 		prev_is_action = is_action
 
-	# Subtle drag hint pill under the 3D skater on the left side.
-	var hint_rect := Rect2(96, 988, 286, 42)
-	_card(hint_rect, Color(INK, 0.72), 21, BORDER_SOFT, 1)
-	_text("‹ ›   Drag skater to spin", hint_rect.position.x, hint_rect.position.y + 28, 20, Color(ICE, 0.92), hint_rect.size.x)
+	if page == Page.LOCKER and home != null and not home.skaters.is_empty():
+		var number := str(home.skaters[0].number)
+		var crest: Texture2D = Team.CRESTS.get(home.name)
+		var name_x := 217 if crest != null else 153
+		var name_size := 36
+		while name_size > 19 and display.get_string_size(home.name, HORIZONTAL_ALIGNMENT_LEFT, -1, name_size).x > 365 - name_x:
+			name_size -= 1
+		_draw_slab(Rect2(46, 892, 354, 86), Color(INK,0.97), 22)
+		_draw_slab(Rect2(46, 892, 94, 86), GOLD, 22)
+		_text(number, 43, 954, 54, INK, 79, true)
+		if crest != null:
+			draw_texture_rect(crest, Rect2(143, 901, 68, 68), false)
+		_text(home.name, name_x, 948, name_size, ICE, 0, true)
+	_draw_slab(Rect2(46, 980, 310, 49), Color(INK, 0.87), 12)
+	_chevron(Vector2(74, 1005), -1, BLUE)
+	_chevron(Vector2(315, 1005), 1, BLUE)
+	_line(Style.label, "DRAG TO ROTATE", 102, 1012, 21, ICE, 193)
 
-	var keys := "↑↓ / Mouse  Choose   •   ←→  Change   •   Q/E / LB/RB  Tab   •   Esc / B  Back"
+	var hints := [["← →", "D-pad", "Change"], ["Q E", "LB RB", "Tabs"], ["Esc", "B", "Back"]]
 	if tabs.is_empty():
-		keys = "↑↓ / Mouse  Choose   •   ←→  Change   •   Esc / B  Save and leave"
+		hints = [["← →", "D-pad", "Change"], ["Esc", "B", "Save and leave"]]
 	if naming():
-		keys = "Type club name   •   ← →  Ideas   •   Backspace  Erase   •   Enter  Done"
-	_text(keys, x + 42, y + h - 30, 18, BLUE)
+		hints = [["← →", "D-pad", "Ideas"], ["Backspace", "Backspace", "Erase"], ["Enter", "A", "Done"]]
+	_hints(x + 42, y + h - 30, hints)
 
 
 func _draw_results() -> void:
@@ -768,7 +890,7 @@ func _score_line(game: Dictionary, x: float, y: float, tag := "") -> void:
 		var won: bool = played and goals > (game.b if side == 0 else game.a)
 		var at := left + side * stride
 		_box(at, y + 9, 7, 26, Team.shade(id))
-		_text(Team.title(id), at + 16, y + 31, 21, GOLD if won else ICE)
+		_line(Style.label, Team.title(id), at + 16, y + 31, 21, GOLD if won else ICE, stride - 76)
 		if played:
 			_text(str(goals), at + stride - 54, y + 31, 22, GOLD if won else BLUE, 34)
 	if played and game.ot:
@@ -830,7 +952,7 @@ func _draw_table() -> void:
 		_text(lines[0], x, 838, 24, TEAL)
 		_text(lines[1], x, 870, 21, BLUE)
 	_draw_row(0, str(rows[0]), 160, 892, 770, 68, true, "primary")
-	_text("Enter / A / Click   Continue         Esc / B   Career menu", x, 938, 22, BLUE)
+	_hints(x, 938, [["Enter", "A", "Continue"], ["Esc", "B", "Career menu"]])
 
 
 func _draw_trophies() -> void:
@@ -858,7 +980,7 @@ func _draw_trophies() -> void:
 		_text(cells[3], 1160, y + 36, 24, TEAL if won else Color("7f9dab"), 470)
 		_text("UNLOCKED" if won else cells[4], 1160, y + 64, 19, GOLD if won else BLUE, 470)
 	_hit_cta = Rect2(1380, 932, 280, 48)
-	_text("← → / Tabs   Turn page       •       Enter / A   Next       •       Esc / B   Back", 262, 962, 22, BLUE)
+	_hints(262, 962, [["← →", "D-pad", "Turn page"], ["Enter", "A", "Next"], ["Esc", "B", "Back"]])
 
 
 func _draw_bracket() -> void:
@@ -890,7 +1012,7 @@ func _draw_bracket() -> void:
 				var goals: int = game.a if j == 0 else game.b
 				var won: bool = goals > (game.b if j == 0 else game.a)
 				_box(x, yy + 6, 8, 38, Team.shade(id))
-				_text(Team.title(id), x + 21, yy + 35, 26, GOLD if won else ICE)
+				_line(Style.label, Team.title(id), x + 21, yy + 35, 26, GOLD if won else ICE, 224)
 				if goals >= 0:
 					if game.ot and won:
 						_text("OT", x + 254, yy + 34, 20, GOLD)
@@ -907,7 +1029,7 @@ func _draw_bracket() -> void:
 		_text(lines[0], 1280, 838, 22, TEAL, 480)
 		_text(lines[1], 1280, 868, 20, BLUE, 480)
 	_draw_row(0, str(rows[0]), 160, 892, 770, 68, true, "primary")
-	_text("Enter / A / Click   Continue", 1320, 938, 24, BLUE, 400)
+	_hints(1396, 938, [["Enter", "A", "Continue"]])
 
 
 func _trophy(at: Vector2, won: bool) -> void:
@@ -1033,7 +1155,7 @@ func _draw_net_lobby() -> void:
 		_draw_row(i, str(rows[i]), 176, y, 740, 54, i == index, kind)
 		y += 62.0
 		prev = kind
-	_text("← →   Change     •     Enter / A   Select     •     Esc / B   Leave", 180, 986, 19, BLUE)
+	_hints(180, 986, [["← →", "D-pad", "Change"], ["Enter", "A", "Select"], ["Esc", "B", "Leave"]])
 	if net == null or not net.active():
 		return
 	var x := 980.0
@@ -1094,7 +1216,7 @@ func _draw_guide() -> void:
 	_box(214, 68, 1492, 6, GOLD)
 	_text(place + "    /    FIELD GUIDE", 264, 134, 22, TEAL)
 	_draw_back_pill(200, 68, 1520)
-	_text(heading, 260, 214, 68, ICE, 0, true)
+	_line(display, heading, 260, 214, 68, ICE, 758)
 	_text(subtitle, 960, 204, 24, BLUE, 520)
 	if not tabs.is_empty():
 		_draw_tabs(260, 234, 1400)
@@ -1103,6 +1225,6 @@ func _draw_guide() -> void:
 		var cells: PackedStringArray = str(rows[i]).split("|")
 		var y := start_y + i * 74
 		_card(Rect2(260, y, 1400, 66), CARD if i % 2 == 0 else CARD_QUIET, 8, BORDER_SOFT, 1)
-		_text(cells[0], 292, y + 43, 25, GOLD)
-		_text(cells[1], 656, y + 43, 25, ICE)
-	_text("← → / Tabs   Switch page       •       Enter / A   Next       •       Esc / B   Back", 264, 964, 22, BLUE)
+		_line(Style.label, cells[0], 292, y + 43, 25, GOLD, 342)
+		_line(font, cells[1], 656, y + 43, 25, ICE, 970)
+	_hints(264, 964, [["← →", "D-pad", "Switch page"], ["Enter", "A", "Next"], ["Esc", "B", "Back"]])

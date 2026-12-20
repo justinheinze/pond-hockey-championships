@@ -24,6 +24,8 @@ The main menu groups everything into five clean entries:
 - **Practice** — **Free Skate** (open ice with shot speed and instant puck reset), **Skills & Drills** (five drills, six roles and two controller layouts), and the five-tab **Field Guide**.
 - **Clubhouse** — **Locker Room** (tabbed skater customization — see [Locker Room](#locker-room)), **Team Builder** (up to four custom clubs), and **Trophy Case** (14 unlockable prizes).
 - **Settings** — pick the active **Pond** (updates the lake scenery live behind the menu — see [The six ponds](#the-six-ponds)), adjust **On-Ice SFX**, **Lake Ambience**, **Clubhouse Music** and **Announcers** volumes (announcers at 0% also hides what they say on screen), and choose the saved **Gamepad** layout (`Classic` or `Skill Stick`). Also available from the pause menu.
+- **Camera** offers **Always Up** (your team attacks up), **Broadcast** (Home attacks right) and **End Ice** (Home attacks up). Always Up follows the first local player on a shared screen and keeps the same direction through turnovers. Skating, aiming and defensive reach follow the screen. Shot and deke gestures stay the same. Each online player can choose a view independently.
+- **Graphics** saves one of three presets. **Performance** lowers shadow detail and skips reflections and lens blur. **Balanced** adds two-sample anti-aliasing, reflections and ambient occlusion. **Cinematic** uses temporal anti-aliasing, longer reflections and more distant shadows. The game launches in fullscreen (press **F11** or **Alt+Enter** anytime to toggle windowed mode). Press **H** on the ice to show or hide control hints.
 - **Quit** — exits the game.
 
 A game from the menus opens with a few seconds of the camera taking in the pond before the face-off. Press Enter or A to cut it short. Restarts and rematches go straight to the puck drop.
@@ -47,7 +49,7 @@ The pond you pick is used for 4-on-4, Free Skate, Skills, the Locker Room and Lo
 
 ## Locker Room
 
-Open **Clubhouse -> Locker Room**. Your skater stands at centre ice and turns slowly while you change things—click and drag on the left side of the screen anytime to spin the skater manually. Settings are grouped into three tabs (**Player**, **Look**, **Gear**); switch tabs with clicks, **Q / E**, or **LB / RB**. Every change is saved as you make it. **Esc**, **B**, right-click or **Done** returns to the Clubhouse.
+Open **Clubhouse -> Locker Room**. Your skater stands at centre ice and turns slowly while you change things—click and drag on the left side of the screen anytime to spin the skater manually. Settings are grouped into three tabs (**Player**, **Look**, **Gear**); switch tabs with clicks, **Q / E**, or **LB / RB**. The Look tab moves the camera in for a portrait. Every change is saved as you make it. **Esc**, **B**, right-click or **Done** returns to the Clubhouse.
 
 | Row | Choices |
 |---|---|
@@ -55,13 +57,17 @@ Open **Clubhouse -> Locker Room**. Your skater stands at centre ice and turns sl
 | Jersey | Try your gear on with any club's jersey. This also sets your team for the next game. |
 | Number | 0 to 99. A computer teammate with the same number takes another. |
 | Shoots | Right or left. This is the side you carry the puck on, so it changes how the game plays, not only how it looks. |
+| Build | Classic, lean, compact, tall or broad. Builds change appearance only. |
 | Headwear | Toque, beanie, helmet, ball cap, trapper, ear band or no hat |
 | Hat colour | The club's colours or one of eleven of your own, and one to win |
 | Hair, hair colour | Short, flow or shaved, in six colours |
-| Face | Clean, mustache or beard |
+| Face shape | Classic, square, angular, round, long or tapered |
+| Facial hair | Clean, mustache or beard |
+| Eyes | Brown, blue, green, hazel or dark brown |
 | Skin | Six tones |
-| Eyewear | None or shades |
-| Under the jersey | Nothing, or a hoodie in grey, black, navy or cream, and two to win |
+| Eyewear | None, shades, clear visor or tinted visor |
+| Under the jersey | Nothing, a hoodie in grey, black, navy or cream, a buffalo-plaid flannel in red, blue or gold, and two hoodies to win |
+| Pants | Hockey breezers, blue jeans, black jeans, snow pants or vintage denim |
 | Gloves | Brown leather, black, navy, white, red or the club's colours, and two to win |
 | Stick | Wood, carbon, white, gold, retro blue or the club's colours, and three to win |
 | Tape | Black, white, pink or the club's colour, and two to win |

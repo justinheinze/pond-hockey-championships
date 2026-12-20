@@ -73,7 +73,7 @@ Use a keyboard, a mouse or any gamepad. Menus work with all three. These are the
 | Pause | Start | Esc or P |
 | Help | | H |
 
-Home attacks right and Away attacks left. Aim low at the red strips above the two openings in each wooden box. The white ring marks your skater and turns mint when you have the puck.
+Choose **Settings → Camera → Always Up** to attack toward the top of the screen on either team. Shared screens follow Player 1. Broadcast keeps Home attacking right and End Ice keeps Home attacking up. Aim low at the red strips above the two openings in each wooden box. The white ring marks your skater and turns mint when you have the puck.
 
 Everything else is in the game under **Practice**, **Field Guide**, and in [the manual](docs/MANUAL.md): saucer and bank passes, give-and-gos, one-timers, slap shots, dekes, the six skater roles, the Skill Stick gamepad layout, two players on one keyboard, and the Arcade specials.
 
@@ -106,4 +106,4 @@ There is more in the manual under [Online Play](docs/MANUAL.md#online-play).
 
 ## License
 
-The game and its source are under the [MIT License](LICENSE). The outdoor hockey sounds are public-domain (CC0) field recordings, and the announcers' voices are synthesized with ElevenLabs; both are credited in [audio/CREDITS.md](audio/CREDITS.md). Made with [Godot 4.8](https://godotengine.org/), which is also MIT licensed.
+The game and its source are under the [MIT License](LICENSE). The outdoor hockey sounds are public-domain (CC0) field recordings, and the announcers' voices are synthesized with ElevenLabs; both are credited in [audio/CREDITS.md](audio/CREDITS.md). The [head and neck mesh](art/blender/HEAD-CREDITS.md) is adapted from MakeHuman assets released under CC0. The interface uses [Archivo](art/fonts/archivo/OFL.txt) and the jerseys use [Barlow Condensed](art/fonts/OFL.txt), both under the SIL Open Font License. Made with [Godot 4.8](https://godotengine.org/), which is also MIT licensed.
