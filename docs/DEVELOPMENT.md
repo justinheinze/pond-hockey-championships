@@ -31,8 +31,8 @@ On a Mac, double-clicking **Play.command** in Finder does the same. The launcher
 **Package.command** builds the two zips that go on the [releases page](https://github.com/justinheinze/pond-hockey-championships/releases): a Mac app and a Windows program, each with a short **READ ME FIRST** note. It runs on a Mac. Double-click it or run `./Package.command`, and both zips land in `build/dist`:
 
 ```
-build/dist/Pond-Hockey-Championships-0.15.0-Mac.zip        Apple silicon and Intel
-build/dist/Pond-Hockey-Championships-0.15.0-Windows.zip    64-bit Windows 10 and 11
+build/dist/Pond-Hockey-Championships-0.15.1-Mac.zip        Apple silicon and Intel
+build/dist/Pond-Hockey-Championships-0.15.1-Windows.zip    64-bit Windows 10 and 11
 ```
 
 Mac and Windows copies play online together, and everybody needs a copy from the same build.
