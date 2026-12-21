@@ -1,10 +1,15 @@
 extends MultiMeshInstance3D
-## The bundled-up spectators share a single rounded mesh, including their
+## The bundled-up spectators are built from one rounded shape, including their
 ## scarves and mittens. Pose and colour each piece once when the pond loads,
 ## then animate sway, mitten waves, and goal cheers on the GPU.
+##
+## The pieces go in two batches. Coats, limbs and hoods are the body: they
+## cast the shadows. Mittens, boots, brims and the rest are trim, too small to
+## show in a shadow from the bank, so they stay out of the shadow passes.
 
 const FACE := preload("res://art/models/spectator.glb")
 const CROWD_SHADER := preload("res://shaders/crowd.gdshader")
+static var _face_mesh: Mesh
 
 ## Where each knot of people stands along the bank, and how many are in it.
 ## Set these before the crowd is added to the scene.
@@ -21,6 +26,9 @@ var _head_meta: Array[Color] = []
 var _pieces: Array[Transform3D] = []
 var _colors: Array[Color] = []
 var _customs: Array[Color] = []
+var _trim_pieces: Array[Transform3D] = []
+var _trim_colors: Array[Color] = []
+var _trim_customs: Array[Color] = []
 var _mat: ShaderMaterial
 var _breath: CPUParticles3D
 var _cheer := 0.0
@@ -51,27 +59,32 @@ func _ready() -> void:
 			_fan(pose, coat, hat_col, skin, rng.randi_range(0, 5), fan_phase, at.y, fan_seed)
 
 	Kit.snow_shadows(self, shadows)
-	var mesh := CapsuleMesh.new()
-	mesh.radius = 0.5
-	mesh.height = 1.5
-	mesh.radial_segments = 10
-	mesh.rings = 3
 	_mat = ShaderMaterial.new()
 	_mat.shader = CROWD_SHADER
 	_mat.set_shader_parameter(&"cheer", 0.0)
-	mesh.material = _mat
-	multimesh = _batch(mesh, _pieces, _colors, _customs)
+	# The nearest a camera gets to the bank is about 15 m, where a coat is
+	# some 60 pixels across and a mitten 20: eight sides read as round.
+	multimesh = _batch(_capsule(8, 2), _pieces, _colors, _customs)
+	var trim := MultiMeshInstance3D.new()
+	trim.name = "Trim"
+	trim.multimesh = _batch(_capsule(8, 1), _trim_pieces, _trim_colors, _trim_customs)
+	trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	trim.extra_cull_margin = 1.0
+	add_child(trim)
 	# The low-resolution heads share one extra draw per row. Feed them
 	# the exact same phase, animation seed and shader as the winter coats.
-	var source := FACE.instantiate()
-	var head := source.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	# Coats, hoods and hats already cast the head shadow, so faces skip shadows.
+	if _face_mesh == null:
+		var source := FACE.instantiate()
+		_face_mesh = (source.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+		source.free()
 	var faces := MultiMeshInstance3D.new()
 	faces.name = "Faces"
-	faces.multimesh = _batch(head.mesh, _heads, _skin, _head_meta)
+	faces.multimesh = _batch(_face_mesh, _heads, _skin, _head_meta)
 	faces.material_override = _mat
+	faces.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	faces.extra_cull_margin = 1.0
 	add_child(faces)
-	source.free()
 	_add_crowd_breath()
 	_heads.clear()
 	_skin.clear()
@@ -80,6 +93,19 @@ func _ready() -> void:
 	_pieces.clear()
 	_colors.clear()
 	_customs.clear()
+	_trim_pieces.clear()
+	_trim_colors.clear()
+	_trim_customs.clear()
+
+
+func _capsule(sides: int, rings: int) -> CapsuleMesh:
+	var mesh := CapsuleMesh.new()
+	mesh.radius = 0.5
+	mesh.height = 1.5
+	mesh.radial_segments = sides
+	mesh.rings = rings
+	mesh.material = _mat
+	return mesh
 
 
 func _add_crowd_breath() -> void:
@@ -159,9 +185,17 @@ func _piece(pose: Transform3D, center: Vector3, size: Vector3, color: Color,
 		pitch := 0.0, roll := 0.0, custom := Color.BLACK) -> void:
 	var basis := Basis.from_euler(Vector3(pitch, 0, roll))
 	var scale_factor := Vector3(size.x, size.y / 1.5, size.z)
-	_pieces.append(pose * Transform3D(basis.scaled_local(scale_factor), center))
-	_colors.append(color.srgb_to_linear())
-	_customs.append(custom)
+	var at := pose * Transform3D(basis.scaled_local(scale_factor), center)
+	# Body: a limb or a coat, or anything as broad as a hood.
+	var girth := minf(size.x, size.z)
+	if girth >= 0.3 or (girth >= 0.16 and size.y >= 0.3):
+		_pieces.append(at)
+		_colors.append(color.srgb_to_linear())
+		_customs.append(custom)
+	else:
+		_trim_pieces.append(at)
+		_trim_colors.append(color.srgb_to_linear())
+		_trim_customs.append(custom)
 
 
 func _fan(pose: Transform3D, coat: Color, hat: Color, skin: Color, style: int,
@@ -210,12 +244,11 @@ func _fan(pose: Transform3D, coat: Color, hat: Color, skin: Color, style: int,
 		# Steaming hot cocoa cup cradled between both mittens!
 		_piece(pose, Vector3(0.0, 1.16, 0.37), Vector3(0.115, 0.165, 0.115), Color("d62828") if fan_seed > 0.5 else Color("ece7dc"), 0, 0, body_meta)
 		_piece(pose, Vector3(0.0, 1.24, 0.37), Vector3(0.125, 0.032, 0.125), Color("f7f6f2"), 0, 0, body_meta)
-	# Shape the parka with a high shoulder, narrower waist and a heavy hem.
-	_piece(pose, Vector3(0,1.10,0), Vector3(0.48,0.76,0.365), coat, 0,0,body_meta)
-	for j in 6:
-		var w := 0.472 + 0.012 * absf(j-2) + (0.038 if j == 5 else 0.0)
-		_piece(pose, Vector3(0,0.792 + j*0.106,0), Vector3(w,0.184,0.407), coat.darkened(0.045*(5-j)), 0,0,body_meta)
-	_piece(pose, Vector3(0,1.08,0.205), Vector3(0.013,0.64,0.014), boots, 0,0,body_meta)
+	# Shape the parka with a high shoulder, body core and heavy hem; the
+	# fragment shader adds quilted baffle stitching without extra capsules.
+	_piece(pose, Vector3(0, 1.12, 0), Vector3(0.49, 0.78, 0.39), coat, 0, 0, body_meta)
+	_piece(pose, Vector3(0, 0.84, 0), Vector3(0.505, 0.30, 0.415), coat.darkened(0.14), 0, 0, body_meta)
+	_piece(pose, Vector3(0, 1.08, 0.205), Vector3(0.013, 0.64, 0.014), boots, 0, 0, body_meta)
 	# Fur-trimmed parka hood collar behind the neck on half of fans.
 	_piece(pose, Vector3(0,1.396,-0.094), Vector3(0.435,0.25,0.31), Color("c4b192") if fan_seed > 0.52 else coat.darkened(0.12), -0.13,0,body_meta)
 	_piece(pose, Vector3(0,1.461,0.025), Vector3(0.345,0.13,0.337), hat, 0,0.12,body_meta)

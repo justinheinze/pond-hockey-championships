@@ -32,7 +32,7 @@ void vertex() {
 		vec3 flutter = (cross_dir * (wave1 + wave2) + vec3(0.0, 0.35 * wave1, 0.0)) * (0.016 * speed_k);
 		vec3 world_disp = (flow_lag * 1.25 + flutter) * (pin * pin);
 		world_disp += world_nrm * (length(flow_lag) * 0.22 * pin);
-		VERTEX += (inverse(MODEL_MATRIX) * vec4(world_disp, 0.0)).xyz;
+		VERTEX += inverse(mat3(MODEL_MATRIX)) * world_disp;
 	}
 }
 
@@ -42,16 +42,24 @@ void fragment() {
 	w /= max(0.0001, w.x + w.y + w.z);
 	vec3 p = obj_pos * 10.5;
 
-	vec3 sx = texture(strand_tex, vec2(p.z, p.y)).rgb;
-	vec3 sy = texture(strand_tex, vec2(p.x, p.z)).rgb;
-	vec3 sz = texture(strand_tex, vec2(p.x, p.y)).rgb;
-	vec3 strand = sx * w.x + sy * w.y + sz * w.z;
-
-	vec2 nx = (texture(strand_normal, vec2(p.z, p.y)).rg * 2.0 - 1.0);
-	vec2 ny = (texture(strand_normal, vec2(p.x, p.z)).rg * 2.0 - 1.0);
-	vec2 nz = (texture(strand_normal, vec2(p.x, p.y)).rg * 2.0 - 1.0);
-	vec3 pert_local = (vec3(0.0, nx.y, nx.x) * w.x + vec3(ny.x, 0.0, ny.y) * w.y + vec3(nz.x, nz.y, 0.0) * w.z) * 0.65;
-	vec3 pert_world = (MODEL_MATRIX * vec4(pert_local, 0.0)).xyz;
+	vec3 strand = vec3(0.0);
+	vec3 pert_local = vec3(0.0);
+	if (w.x > 0.01) {
+		strand += texture(strand_tex, vec2(p.z, p.y)).rgb * w.x;
+		vec2 nx = texture(strand_normal, vec2(p.z, p.y)).rg * 2.0 - 1.0;
+		pert_local += vec3(0.0, nx.y, nx.x) * w.x;
+	}
+	if (w.y > 0.01) {
+		strand += texture(strand_tex, vec2(p.x, p.z)).rgb * w.y;
+		vec2 ny = texture(strand_normal, vec2(p.x, p.z)).rg * 2.0 - 1.0;
+		pert_local += vec3(ny.x, 0.0, ny.y) * w.y;
+	}
+	if (w.z > 0.01) {
+		strand += texture(strand_tex, vec2(p.x, p.y)).rgb * w.z;
+		vec2 nz = texture(strand_normal, vec2(p.x, p.y)).rg * 2.0 - 1.0;
+		pert_local += vec3(nz.x, nz.y, 0.0) * w.z;
+	}
+	vec3 pert_world = (MODEL_MATRIX * vec4(pert_local * 0.65, 0.0)).xyz;
 	vec3 pert_view = (VIEW_MATRIX * vec4(pert_world, 0.0)).xyz;
 	NORMAL = normalize(NORMAL + pert_view - NORMAL * dot(NORMAL, pert_view));
 

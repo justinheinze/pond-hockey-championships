@@ -251,18 +251,20 @@ func mouth_targets() -> Array[Vector3]:
 	]
 
 
-func _detail(center: Vector3, size: Vector3, material: Material) -> void:
+func _detail(center: Vector3, size: Vector3, material: Material, cast_shadow := false) -> void:
 	var mesh := BoxMesh.new()
 	mesh.size = size
 	mesh.material = material
 	var visual := MeshInstance3D.new()
 	visual.mesh = mesh
 	visual.position = center
+	if not cast_shadow:
+		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(visual)
 
 
 func _plank(center: Vector3, size: Vector3, material: Material) -> void:
-	_detail(center, size, material)
+	_detail(center, size, material, true)
 	var box := BoxShape3D.new()
 	box.size = size
 	var shape := CollisionShape3D.new()

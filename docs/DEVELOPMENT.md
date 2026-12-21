@@ -132,6 +132,7 @@ src/puck/        puck.gd
 src/rink/        rink.gd, goal.gd, ice_marks.gd (skate cuts), crowd.gd (spectators)
                  pond.gd (the six ponds: light, weather, ice and sound for each)
                  scenery.gd (builds a pond: sky, lights, trees, snowfall and what is on the bank)
+                 render_scale.gd (how many pixels the pond is drawn with, and the frame rate to hold)
                  landmarks.gd (cabins, fish houses, the lift bridge, Paul and Babe and the other props)
                  kit.gd (small helpers for building props out of boxes and cylinders)
                  impact_fx.gd (snow, ice and wood chips thrown up by shots, checks and goals)
@@ -151,7 +152,8 @@ server/          worker.js (Cloudflare Worker + SQLite Durable Object), wrangler
 src/dev/         demo_pilot.gd, shot_recorder.gd, regression.gd, local_regression.gd, skills_regression.gd,
                  ai_regression.gd, locker_regression.gd, pond_regression.gd, arcade_regression.gd,
                  career_regression.gd, audio_regression.gd, animation_regression.gd, menu_ux_regression.gd,
-                 announcer_regression.gd, online_regression.gd, room_relay_regression.gd, online_film.gd
+                 announcer_regression.gd, render_scale_regression.gd, online_regression.gd,
+                 room_relay_regression.gd, online_film.gd
 tools/           generate_announcer.py (renders the announcers' lines with ElevenLabs; needs your own API key)
 packaging/       the READ ME FIRST notes that go into the Mac and Windows zips
 docs/            the player's manual, this page and the pictures in the README
@@ -188,7 +190,10 @@ godot --headless --fixed-fps 60 --path . --script src/dev/audio_regression.gd --
 godot --headless --fixed-fps 60 --path . --script src/dev/animation_regression.gd --quit-after 9000
 godot --headless --fixed-fps 60 --path . --script src/dev/menu_ux_regression.gd --quit-after 3000
 godot --headless --fixed-fps 60 --path . --script src/dev/announcer_regression.gd --quit-after 6000
+godot --headless --path . --script src/dev/render_scale_regression.gd
 ```
+
+The last one needs no game: it drives the picture-size governor (`src/rink/render_scale.gd`) with pretend graphics chips and checks that each settles on a steady frame rate without hunting (`RENDER SCALE REGRESSION failures=0`).
 
 The two online suites run in real time, so leave `--fixed-fps` off. `online_regression.gd` tests lobby, puck drop, remote controls, leaving, late refusal, goals, replays, host pause, rematch and a slow/lossy link (`ONLINE failures=0`). `room_relay_regression.gd` spins up `server/dev_relay.mjs` and tests 6-character room codes, STUN decoding, direct UDP hole punching, automatic punch-timeout relay fallback and a mixed 3-player direct + WebSocket-relayed match (`ROOM RELAY REGRESSION failures=0`).
 
@@ -229,6 +234,13 @@ godot --path . -- --exhibition --pond=0 --home=0 --away=2 --seed=23 --cinematic
 
 # Record with game sound and allow the mixer to shut down after the clip.
 godot --path . --resolution 1600x900 --fixed-fps 30 --write-movie /tmp/pond.avi -- --exhibition --away=2 --seed=23 --cinematic --clip-seconds=17
+
+# The pond is normally drawn with as many pixels as the graphics chip can keep
+# smooth, or the share picked on the Resolution slider in Settings. Hold it at
+# a fixed share of the window instead (1 = every pixel) to compare speeds or
+# looks; this also leaves the frame rate uncapped. Movie captures, --shots and
+# the suites always use 1.
+godot --path . --print-fps -- --exhibition --render-scale=0.5
 
 # Start on a pond without changing the saved one: 0 Nokomis, 1 Isles, 2 Gull,
 # 3 Bemidji, 4 Duluth, 5 Gunflint. Works with --game, --demo and --sim too.

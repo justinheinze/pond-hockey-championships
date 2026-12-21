@@ -26,6 +26,12 @@ uniform float milky_way = 0.0;
 uniform vec3 city_glow_color : source_color = vec3(1.0, 0.62, 0.30);
 uniform float city_glow = 0.0;
 uniform float aurora_glow = 0.0;
+// The clock for the clouds and the stars. It is set from scenery.gd rather
+// than read from TIME: a sky shader that reads TIME has its reflection map
+// redrawn every single frame, which costs more than drawing the sky itself.
+global uniform float sky_time;
+// Changing this is how scenery.gd asks for a fresh reflection map.
+uniform float reflection_tick = 0.0;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -141,8 +147,8 @@ void sky() {
 	float cloud_alpha = 0.0;
 	if (star_brightness > 0.001 && up > 0.01 && !AT_QUARTER_RES_PASS) {
 		float horizon_fade = smoothstep(0.02, 0.22, up);
-		vec3 stars = star_layer(dir, 145.0, 0.968, TIME) * 1.15
-		           + star_layer(dir, 265.0, 0.980, TIME) * 0.70;
+		vec3 stars = star_layer(dir, 145.0, 0.968, sky_time) * 1.15
+		           + star_layer(dir, 265.0, 0.980, sky_time) * 0.70;
 		if (milky_way > 0.001) {
 			float mw_coord = abs(dot(dir, normalize(vec3(0.52, 0.48, 0.70))));
 			float mw_band = exp(-mw_coord * mw_coord * 14.0);
@@ -157,7 +163,7 @@ void sky() {
 	if (up > 0.004 && (cloud_cover > 0.01 || cirrus_amount > 0.01)) {
 		float horizon_mask = smoothstep(0.004, 0.065, up);
 		float dome_inv = 1.0 / (up + 0.135);
-		vec2 wind_t = vec2(TIME * cloud_speed, TIME * cloud_speed * 0.35);
+		vec2 wind_t = vec2(sky_time * cloud_speed, sky_time * cloud_speed * 0.35);
 
 		// Layer 1: High-altitude wispy ice-crystal cirrus streaks.
 		if (cirrus_amount > 0.01) {
@@ -205,5 +211,5 @@ void sky() {
 		col += LIGHT0_COLOR * (disc * (2.6 + LIGHT0_ENERGY * 1.1) * veil);
 	}
 
-	COLOR = col * sky_energy;
+	COLOR = col * sky_energy + vec3(reflection_tick * 0.0);
 }

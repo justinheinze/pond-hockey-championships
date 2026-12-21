@@ -69,7 +69,7 @@ void vertex() {
 		}
 		world_disp += world_nrm * (min(move_mag, 0.095) * 0.26 * pin);
 
-		mat3 inv_m = mat3(inverse(MODEL_MATRIX));
+		mat3 inv_m = inverse(mat3(MODEL_MATRIX));
 		VERTEX += inv_m * world_disp;
 		vec3 n_tilt = world_nrm + flow_dir * (cos(phase1) * 0.16 * speed_k * pin);
 		NORMAL = normalize(inv_m * normalize(n_tilt));
@@ -82,17 +82,33 @@ void fragment() {
 	w /= max(0.0001, w.x + w.y + w.z);
 	vec3 p = tex_pos * weave_scale;
 
-	float wx = texture(weave_tex, p.zy).r;
-	float wy = texture(weave_tex, p.xz).r;
-	float wz = texture(weave_tex, p.xy).r;
-	float weave = mix(1.0, wx * w.x + wy * w.y + wz * w.z, weave_amount);
-
-	if (normal_strength > 0.01) {
-		vec2 nx = (texture(weave_normal, p.zy).rg * 2.0 - 1.0);
-		vec2 ny = (texture(weave_normal, p.xz).rg * 2.0 - 1.0);
-		vec2 nz = (texture(weave_normal, p.xy).rg * 2.0 - 1.0);
-		vec3 pert_local = (vec3(0.0, nx.y, nx.x) * w.x + vec3(ny.x, 0.0, ny.y) * w.y + vec3(nz.x, nz.y, 0.0) * w.z) * normal_strength;
-		vec3 pert_world = (MODEL_MATRIX * vec4(pert_local, 0.0)).xyz;
+	float weave_raw = 0.0;
+	vec3 pert_local = vec3(0.0);
+	bool do_nrm = normal_strength > 0.01;
+	if (w.x > 0.01) {
+		weave_raw += texture(weave_tex, p.zy).r * w.x;
+		if (do_nrm) {
+			vec2 nx = texture(weave_normal, p.zy).rg * 2.0 - 1.0;
+			pert_local += vec3(0.0, nx.y, nx.x) * w.x;
+		}
+	}
+	if (w.y > 0.01) {
+		weave_raw += texture(weave_tex, p.xz).r * w.y;
+		if (do_nrm) {
+			vec2 ny = texture(weave_normal, p.xz).rg * 2.0 - 1.0;
+			pert_local += vec3(ny.x, 0.0, ny.y) * w.y;
+		}
+	}
+	if (w.z > 0.01) {
+		weave_raw += texture(weave_tex, p.xy).r * w.z;
+		if (do_nrm) {
+			vec2 nz = texture(weave_normal, p.xy).rg * 2.0 - 1.0;
+			pert_local += vec3(nz.x, nz.y, 0.0) * w.z;
+		}
+	}
+	float weave = mix(1.0, weave_raw, weave_amount);
+	if (do_nrm) {
+		vec3 pert_world = (MODEL_MATRIX * vec4(pert_local * normal_strength, 0.0)).xyz;
 		vec3 pert_view = (VIEW_MATRIX * vec4(pert_world, 0.0)).xyz;
 		NORMAL = normalize(NORMAL + pert_view - NORMAL * dot(NORMAL, pert_view));
 	}

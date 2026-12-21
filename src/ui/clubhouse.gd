@@ -83,6 +83,7 @@ var _hover_arrow := Vector2i(-1, 0)  # (row, -1 left / +1 right)
 var _hover_tab := -1
 var _hover_back := false
 var _dragging := false
+var _dragging_slider := -1
 
 # Debounced gamepad left-stick navigation.
 var _stick := Vector2.ZERO
@@ -100,6 +101,7 @@ func _ready() -> void:
 
 func show_page(next: Page, title: String, items: Array, selected := 0, sub := "",
 		crumb := "", page_tabs: Array = [], active_tab := 0) -> void:
+	var same_page := page == next
 	page = next
 	rows = items
 	index = clampi(selected, 0, maxi(0, rows.size() - 1))
@@ -109,10 +111,12 @@ func show_page(next: Page, title: String, items: Array, selected := 0, sub := ""
 	tabs = page_tabs
 	tab_index = clampi(active_tab, 0, maxi(0, tabs.size() - 1))
 	scout = ""
-	_hover_arrow = Vector2i(-1, 0)
-	_hover_tab = -1
-	_hover_back = false
-	_dragging = false
+	if not same_page:
+		_hover_arrow = Vector2i(-1, 0)
+		_hover_tab = -1
+		_hover_back = false
+		_dragging = false
+		_dragging_slider = -1
 	visible = page != Page.NONE
 	mouse_filter = MOUSE_FILTER_STOP if visible else MOUSE_FILTER_IGNORE
 	queue_redraw()
@@ -298,6 +302,9 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> void:
 		drag_spin.emit(event.relative.x)
 		return
 	var pt := _to_virtual(event.position)
+	if _dragging_slider >= 0 and _dragging_slider < _hit_slider.size() and _hit_slider[_dragging_slider].size.x > 0.0:
+		_scrub_slider(_dragging_slider, pt.x)
+		return
 	var changed := false
 	var next_back := _hit_back.has_point(pt)
 	if next_back != _hover_back:
@@ -333,6 +340,7 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> void:
 func _handle_mouse_button(event: InputEventMouseButton) -> bool:
 	if event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 		_dragging = false
+		_dragging_slider = -1
 		return false
 	if not event.pressed:
 		return false
@@ -373,13 +381,8 @@ func _handle_mouse_button(event: InputEventMouseButton) -> bool:
 			return true
 		if i < _hit_slider.size() and _hit_slider[i].has_point(pt):
 			index = i
-			var frac := clampf((pt.x - _hit_slider[i].position.x) / maxf(_hit_slider[i].size.x, 1.0), 0.0, 1.0)
-			var target_step := roundi(frac * 10.0)
-			var pieces: PackedStringArray = str(rows[i]).split("|")
-			var cur_step := roundi(float(pieces[1].trim_suffix("%")) / 10.0) if pieces.size() > 1 else 5
-			var delta := target_step - cur_step
-			if delta != 0:
-				adjust.emit(i, delta)
+			_dragging_slider = i
+			_scrub_slider(i, pt.x)
 			return true
 		if _hit_rows[i].has_point(pt):
 			index = i
@@ -389,6 +392,37 @@ func _handle_mouse_button(event: InputEventMouseButton) -> bool:
 		_dragging = true
 		return true
 	return false
+
+
+func _slider_notch(label: String, val_text: String) -> Vector2i:
+	if label == "RESOLUTION":
+		if val_text == "AUTO":
+			return Vector2i(0, 6)
+		if val_text.ends_with("%") and val_text.trim_suffix("%").is_valid_int():
+			return Vector2i(clampi(roundi(float(val_text.trim_suffix("%")) / 10.0) - 4, 1, 6), 6)
+		return Vector2i(-1, 0)
+	if val_text.ends_with("%") and val_text.trim_suffix("%").is_valid_int():
+		return Vector2i(clampi(roundi(float(val_text.trim_suffix("%")) / 10.0), 0, 10), 10)
+	return Vector2i(-1, 0)
+
+
+func _scrub_slider(row_idx: int, virtual_x: float) -> void:
+	if row_idx < 0 or row_idx >= rows.size() or row_idx >= _hit_slider.size():
+		return
+	var bar := _hit_slider[row_idx]
+	if bar.size.x <= 0.0:
+		return
+	var pieces: PackedStringArray = str(rows[row_idx]).split("|")
+	if pieces.size() < 2:
+		return
+	var notch := _slider_notch(pieces[0], pieces[1])
+	if notch.y <= 0:
+		return
+	var frac := clampf((virtual_x - bar.position.x) / maxf(bar.size.x, 1.0), 0.0, 1.0)
+	var target_step := roundi(frac * float(notch.y))
+	var delta := target_step - notch.x
+	if delta != 0:
+		adjust.emit(row_idx, delta)
 
 
 ## Pages with a live 3D skater on the left and a tabbed panel on the right.
@@ -644,6 +678,9 @@ func _draw_standard_menu() -> void:
 	if rows.size() > 8:
 		row_h = 47.0
 		row_gap = 6.0
+	if rows.size() > 9:
+		row_h = 43.0
+		row_gap = 5.0
 	var cursor_y := content_top
 	var prev_kind := ""
 	for i in rows.size():
@@ -751,7 +788,7 @@ func _draw_row(i: int, value: String, x: float, y: float, w: float, h: float, ac
 		_text(pieces[1], x + w - 370, baseline, 24, badge_color, 344)
 	elif is_setting:
 		var val_text := pieces[1]
-		var is_pct := val_text.ends_with("%") and val_text.trim_suffix("%").is_valid_int()
+		var notch := _slider_notch(label, val_text)
 		var area_w := 370.0
 		var area_x := x + w - area_w - 14.0
 		left_r = Rect2(area_x, y + 6, 46, h - 12)
@@ -765,8 +802,8 @@ func _draw_row(i: int, value: String, x: float, y: float, w: float, h: float, ac
 		_chevron(left_r.get_center(), -1, arrow_col)
 		_chevron(right_r.get_center(), 1, arrow_col)
 
-		if is_pct:
-			var pct := clampf(float(val_text.trim_suffix("%")) / 100.0, 0.0, 1.0)
+		if notch.y > 0:
+			var pct := clampf(float(notch.x) / float(notch.y), 0.0, 1.0)
 			var bar_x := area_x + 52.0
 			var bar_w := 166.0
 			slider_r = Rect2(bar_x, y + 4, bar_w, h - 8)

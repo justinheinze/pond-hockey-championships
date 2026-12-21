@@ -118,7 +118,7 @@ func bind(part: MeshInstance3D, origin: int, joints: Array, kind: String) -> voi
 					weights[i * 4 + j] = w[j]
 			arrays[Mesh.ARRAY_BONES] = bones
 			arrays[Mesh.ARRAY_WEIGHTS] = weights
-			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], _lods(part.mesh, surface))
 			mesh.surface_set_material(surface, part.mesh.surface_get_material(surface))
 		_meshes[key] = mesh
 	part.mesh = _meshes[key]
@@ -128,6 +128,24 @@ func bind(part: MeshInstance3D, origin: int, joints: Array, kind: String) -> voi
 	part.skin = skin
 	part.skeleton = NodePath("..")
 	_fits.append({"skin": skin, "origin": origin, "torso": kind == "torso"})
+
+
+## The simpler index lists Godot made for this surface on import, keyed by the
+## size of error each one allows. Rebuilding a mesh from its arrays drops them,
+## and every skater would then draw at full detail from any distance.
+static func _lods(source: Mesh, surface: int) -> Dictionary:
+	var lods := {}
+	var packed := RenderingServer.mesh_get_surface(source.get_rid(), surface)
+	var wide := int(packed.get("vertex_count", 0)) > 0xFFFF
+	for lod: Dictionary in packed.get("lods", []):
+		var bytes: PackedByteArray = lod.index_data
+		var indices := bytes.to_int32_array() if wide else PackedInt32Array()
+		if not wide:
+			indices.resize(bytes.size() >> 1)
+			for i in indices.size():
+				indices[i] = bytes.decode_u16(i << 1)
+		lods[float(lod.edge_length)] = indices
+	return lods
 
 
 func fit(build: Vector3) -> void:

@@ -89,6 +89,7 @@ var _guide_from := Clubhouse.Page.PRACTICE
 var _model: Skater         ## the skater on show in the locker room
 var _model_turn := 0.0     ## where the turntable is
 var _model_hold := 0.0     ## seconds it stays put after a change
+var _tip_age := 0.0        ## seconds since the Resolution row's note was last brought up to date
 var _locker_lights: Node3D ## subtle portrait key/rim rig active only in Locker Room
 var sound := PondAudio.new()
 var announcer := BroadcastAnnouncer.new()
@@ -261,6 +262,9 @@ func _ready() -> void:
 			var recorder := ShotRecorder.new()
 			recorder.folder = arg.trim_prefix("--shots=")
 			add_child(recorder)
+			# Every capture draws the same full-size picture unless told otherwise.
+			if not scenery.resolution.pinned:
+				scenery.resolution.hold(1.0)
 	# Tests, the demo and the simulator always use the stock looks, and go
 	# straight to the face-off.
 	_in_script = "--script" in OS.get_cmdline_args()
@@ -751,6 +755,12 @@ func _clock_calls(length: float) -> void:
 
 func _process(dt: float) -> void:
 	_tick_hitstop()
+	# The Resolution row reports the size the picture has settled at.
+	_tip_age += dt
+	if _tip_age > 0.5 and menu.visible and menu.page == Clubhouse.Page.SETTINGS \
+			and menu.index < menu.rows.size() and str(menu.rows[menu.index]).begins_with("RESOLUTION|"):
+		_tip_age = 0.0
+		_refresh_tip()
 	# The host keeps the clock in an online game. Everybody else reads it here,
 	# so they hear the same calls from their own booth.
 	if net.watching() and phase == Phase.PLAY and not overtime:
@@ -1472,6 +1482,9 @@ func _clubhouse_menu(row := _clubhouse_index) -> void:
 func _apply_picture() -> void:
 	camera.use_lens = locker.graphics > 0
 	scenery.set_quality(locker.graphics)
+	scenery.resolution.choose(locker.resolution)
+	scenery.sync_picture()
+	camera.sync_lens()
 
 
 func _settings_menu(row := 0) -> void:
@@ -1486,6 +1499,7 @@ func _settings_menu(row := 0) -> void:
 	options.append("GAMEPAD|" + ("SKILL STICK" if roster.pro else "CLASSIC"))
 	options.append("CAMERA|" + BroadcastCamera.VIEWS[camera.view])
 	options.append("GRAPHICS|" + Scenery.QUALITY[locker.graphics])
+	options.append("RESOLUTION|" + ("AUTO" if locker.resolution <= 0.0 else "%d%%" % roundi(locker.resolution * 100.0)))
 	options.append("BACK")
 	row = clampi(row, 0, options.size() - 1)
 	var label: String = str(options[row]).split("|")[0]
@@ -1598,6 +1612,13 @@ func _adjust(row: int, step: int) -> void:
 				locker.save()
 			"GRAPHICS":
 				locker.graphics = posmod(locker.graphics + step, Scenery.QUALITY.size())
+				_apply_picture()
+				locker.save()
+			"RESOLUTION":
+				# Tenths of the window, from half to all of it. One notch below
+				# half hands the choice back to the game.
+				var notch := (roundi(locker.resolution * 10.0) if locker.resolution > 0.0 else 4) + step
+				locker.resolution = clampi(notch, 5, 10) / 10.0 if notch >= 5 else 0.0
 				_apply_picture()
 				locker.save()
 			"GAMEPAD":
@@ -2531,6 +2552,15 @@ func _refresh_tip() -> void:
 				][camera.view]
 			"GRAPHICS":
 				menu.scout = "PICTURE QUALITY|Adjust reflections, shadows and anti-aliasing"
+			"RESOLUTION":
+				var drawn := scenery.resolution.drawn()
+				if locker.resolution <= 0.0:
+					var rate := scenery.resolution.frame_rate()
+					var rate_str := "%d" % roundi(rate) if absf(rate - roundf(rate)) < 0.05 else "%.1f" % rate
+					menu.scout = "PICTURE SIZE|Auto: %d × %d at %s frames a second, sized to keep play smooth" % [
+						drawn.x, drawn.y, rate_str]
+				else:
+					menu.scout = "PICTURE SIZE|%d × %d. 100%% draws every pixel; go back to Auto if play turns choppy" % [drawn.x, drawn.y]
 			"GAMEPAD":
 				menu.scout = "GAMEPAD LAYOUT|Classic uses RT hustle & A pass; Skill Stick uses RT pass & LT vision"
 			_:

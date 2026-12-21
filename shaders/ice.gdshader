@@ -52,20 +52,19 @@ void fragment() {
 	vec2 bend = vec2(texture(cloud_noise, p * 0.017).r, texture(cloud_noise, p * 0.017 + vec2(0.41, 0.73)).r) - 0.5;
 	vec2 q = p + bend * 9.0;
 
-	// Subsurface deep pressure fractures shifted by parallax inside the slab.
-	vec2 q_deep = q + parallax * 0.28;
-	float deep_wide = 1.0 - smoothstep(0.0, 0.022, texture(crack_noise, q_deep * 0.028).r);
-	float deep_crack = deep_wide * 0.24 * (0.45 + cloud * 0.75) * clarity;
-	vec3 deep_tint = mix(deep_color * 0.68, vec3(0.66, 0.84, 0.94), 0.55);
-	col = mix(col, deep_tint, deep_crack);
+	if (clarity > 0.05) {
+		// Subsurface deep pressure fractures shifted by parallax inside the slab.
+		vec2 q_deep = q + parallax * 0.28;
+		float deep_wide = 1.0 - smoothstep(0.0, 0.022, texture(crack_noise, q_deep * 0.028).r);
+		float deep_crack = deep_wide * 0.24 * (0.45 + cloud * 0.75) * clarity;
+		vec3 deep_tint = mix(deep_color * 0.68, vec3(0.66, 0.84, 0.94), 0.55);
+		col = mix(col, deep_tint, deep_crack);
 
-	// Trapped frozen lake bubbles suspended at two subsurface depths.
-	vec2 b1 = (p + parallax * 0.14) * 0.85;
-	vec2 b2 = (p + parallax * 0.30) * 0.62 + vec2(5.3, 2.7);
-	float bubble_a = smoothstep(0.76, 0.88, texture(cloud_noise, b1).r) * smoothstep(0.55, 0.80, texture(crack_noise, b1 * 0.75).r);
-	float bubble_b = smoothstep(0.74, 0.86, texture(cloud_noise, b2).r) * smoothstep(0.50, 0.78, texture(crack_noise, b2 * 0.8).r);
-	float bubbles = clamp(bubble_a * 0.24 + bubble_b * 0.16, 0.0, 0.30) * clarity;
-	col = mix(col, milky_color + vec3(0.14), bubbles);
+		// Trapped frozen lake bubbles suspended inside the slab.
+		vec2 b1 = (p + parallax * 0.18) * 0.80;
+		float bubble = smoothstep(0.75, 0.88, texture(cloud_noise, b1).r) * smoothstep(0.52, 0.80, texture(crack_noise, b1 * 0.75).r);
+		col = mix(col, milky_color + vec3(0.14), clamp(bubble * 0.32, 0.0, 0.30) * clarity);
+	}
 
 	// Surface pressure cracks.
 	float wide = 1.0 - smoothstep(0.0, 0.016, texture(crack_noise, q * 0.028).r);
@@ -77,8 +76,6 @@ void fragment() {
 
 	// Shallow paint under worn ice. Fade the lines into the plowed edges.
 	float wear = (0.43 + fine*0.31 + frost*0.29) * (1.0 - dust);
-	float scuff = texture(cloud_noise, p * vec2(1.8, 5.6)).r;
-	wear *= 0.74 + 0.26 * smoothstep(0.24, 0.58, scuff);
 	float radius = length(p);
 	float stripe = (1.0 - smoothstep(0.085, 0.119, abs(p.x))) * step(3.38, radius);
 	float ring = 1.0 - smoothstep(0.042, 0.074, abs(radius - 3.35));
@@ -87,17 +84,22 @@ void fragment() {
 	float circle = 1.0 - smoothstep(0.024, 0.058, abs(length(dot_pos) - 2.45));
 	float goal_line = (1.0 - smoothstep(0.028, 0.058, abs(abs(p.x)-goal_x))) * (1.0 - smoothstep(2.3,2.4,abs(p.y)));
 	float paint = max(max(stripe, ring), max(goal_line, max(spot, circle * 0.74)));
-	col = mix(col, paint_color, wear * paint * 0.81);
-	vec4 crest = texture(seal, p / 6.22 + 0.5);
-	col = mix(col, crest.rgb, crest.a * wear * 0.85);
-	// Two independent sets of old cuts break up reflected silhouettes.
-	float line = texture(grooves_map, p / 9.4).r;
-	float scar = texture(grooves_map, mat2(vec2(0.8,-0.6),vec2(0.6,0.8)) * p / 14.0).r;
+	bool in_seal = abs(p.x) < 3.15 && abs(p.y) < 3.15;
 	// Stopping lanes just in front of the net get chewed up first.
 	vec2 slot = (abs(p) - vec2(goal_x - 1.65, 0.0)) / vec2(3.15, 3.25);
 	float traffic = 1.0 - smoothstep(0.1, 1.08, length(slot) + 0.34*(fine-0.5));
 	traffic += 0.44 * (1.0 - smoothstep(0.32, 2.9, abs(length(dot_pos)-2.0)));
-	float skate_turns = texture(grooves_map, (p.yx + vec2(2.3, 4.7)) / 5.4).r;
+	float scuff = (paint > 0.01 || in_seal || traffic > 0.01) ? texture(cloud_noise, p * vec2(1.8, 5.6)).r : 0.5;
+	wear *= 0.74 + 0.26 * smoothstep(0.24, 0.58, scuff);
+	col = mix(col, paint_color, wear * paint * 0.81);
+	if (in_seal) {
+		vec4 crest = texture(seal, p / 6.22 + 0.5);
+		col = mix(col, crest.rgb, crest.a * wear * 0.85);
+	}
+	// Two independent sets of old cuts break up reflected silhouettes.
+	float line = texture(grooves_map, p / 9.4).r;
+	float scar = texture(grooves_map, mat2(vec2(0.8,-0.6),vec2(0.6,0.8)) * p / 14.0).r;
+	float skate_turns = traffic > 0.01 ? texture(grooves_map, (p.yx + vec2(2.3, 4.7)) / 5.4).r : 0.0;
 	float scour = clamp((line + scar) * 2.2 + traffic * (skate_turns * 3.8 + scuff * 0.22), 0.0, 1.0);
 	float clean = (1.0-dust)*(1.0-scour);
 	col = mix(col, vec3(0.91,0.95,0.99), (0.13 + 0.08*traffic)*scour);
