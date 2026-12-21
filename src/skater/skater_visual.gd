@@ -1104,25 +1104,29 @@ func _pose_top_hand(dt: float, i: int, side: float, shoulder: Vector3, down: Vec
 func _pose_lower_hand(dt: float, i: int, side: float, shoulder: Vector3, hand: Vector3, axis: Vector3, release: float) -> void:
 	var pole := Vector3(side * 0.72, -0.35, -0.78)
 	var elbow := _solve_joint(shoulder, hand, UPPER_ARM, FOREARM + WRIST_TO_GRIP, pole)
-	var reach := (hand - elbow).normalized()
-	var forward := _wrist_roll(dt, i, axis, reach + FORWARD * 0.35)
-	var grip := Basis(axis.cross(forward), axis, forward)
+	var span := hand - elbow
+	var reach := span.normalized() if span.length_squared() > 0.000001 else FORWARD
+	var shaft := axis.normalized() if axis.length_squared() > 0.000001 else Vector3.UP
+	var forward := _wrist_roll(dt, i, shaft, reach + FORWARD * 0.35)
+	var grip := Basis(shaft.cross(forward), shaft, forward).orthonormalized()
 	if release > 0.0:
-		var thumb := Vector3.UP.slide(reach).normalized()
+		var thumb := Vector3.UP.slide(reach)
 		if thumb.length_squared() < 0.001:
-			thumb = FORWARD.slide(reach).normalized()
-		grip = grip.slerp(Basis(thumb.cross(reach), thumb, reach), release)
+			thumb = FORWARD.slide(reach)
+		thumb = thumb.normalized() if thumb.length_squared() > 0.000001 else Vector3.RIGHT
+		var free_grip := Basis(thumb.cross(reach), thumb, reach).orthonormalized()
+		grip = grip.slerp(free_grip, release)
 	_pose_arm(i, side, shoulder, hand, grip, pole)
 
 
 func _wrist_roll(dt: float, i: int, axis: Vector3, target: Vector3) -> Vector3:
-	var forward := target.slide(axis).normalized()
-	var last := _wrist_forward[i].slide(axis).normalized()
-	if last != Vector3.ZERO:
+	var flat_target := target.slide(axis)
+	var forward := flat_target.normalized() if flat_target.length_squared() > 0.000001 else _basis_along(axis).z
+	var flat_last := _wrist_forward[i].slide(axis)
+	if flat_last.length_squared() > 0.000001:
+		var last := flat_last.normalized()
 		var turn := last.signed_angle_to(forward, axis)
-		forward = last.rotated(axis, clampf(turn, -12.0 * dt, 12.0 * dt))
-	elif forward == Vector3.ZERO:
-		forward = _basis_along(axis).z
+		forward = last.rotated(axis, clampf(turn, -12.0 * dt, 12.0 * dt)).normalized()
 	_wrist_forward[i] = forward
 	return forward
 
@@ -1326,6 +1330,7 @@ func _build() -> void:
 		label.font = lettering()
 		label.pixel_size = 0.0028
 		label.outline_size = 9
+		label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_upper.add_child(label)
 	_numeral.position = Vector3(0, 0.352, -0.159)
 	_numeral.rotation.y = PI
@@ -1347,6 +1352,7 @@ func _build() -> void:
 	_patch.shaded = true
 	_patch.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_patch.double_sided = false
+	_patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_upper.add_child(_patch)
 	_blink_key = _face_mesh.find_blend_shape_by_name("Blink")
 	_blink_in = 1.25 + 0.21 * (skater.number % 11)
@@ -1386,6 +1392,7 @@ func _build() -> void:
 		number.font_size = 64
 		number.pixel_size = 0.00125
 		number.outline_size = 6
+		number.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		number.position = Vector3(0.088 if suffix == "L" else -0.088, -0.086, 0)
 		number.rotation.y = PI * 0.5 if suffix == "L" else -PI * 0.5
 		_upper_arms.back().add_child(number)
@@ -1395,6 +1402,7 @@ func _build() -> void:
 		badge.shaded = true
 		badge.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		badge.double_sided = false
+		badge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		badge.position = Vector3(0.097 if suffix == "L" else -0.097, -0.016, 0.0)
 		badge.rotation = Vector3(0.0, PI * 0.5 if suffix == "L" else -PI * 0.5, 0.0)
 		_upper_arms.back().add_child(badge)
@@ -1440,6 +1448,7 @@ func _build() -> void:
 	_badge.font_size = 54
 	_badge.outline_size = 18
 	_badge.outline_modulate = Color("081727")
+	_badge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_badge.visible = false
 	add_child(_badge)
 
@@ -1451,6 +1460,7 @@ func _build() -> void:
 	_action.modulate = Color("ffdc74")
 	_action.outline_size = 14
 	_action.outline_modulate = Color("081727")
+	_action.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_action.visible = false
 	add_child(_action)
 

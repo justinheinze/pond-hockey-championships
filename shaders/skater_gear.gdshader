@@ -48,17 +48,33 @@ void fragment() {
 	w /= max(0.0001, w.x + w.y + w.z);
 	vec3 p = obj_p * tex_scale;
 
-	vec3 tx = texture(gear_tex, p.zy).rgb;
-	vec3 ty = texture(gear_tex, p.xz).rgb;
-	vec3 tz = texture(gear_tex, p.xy).rgb;
-	vec3 grain = mix(vec3(1.0), tx * w.x + ty * w.y + tz * w.z, tex_amount);
-
-	if (normal_strength > 0.01) {
-		vec2 nx = texture(gear_normal, p.zy).rg * 2.0 - 1.0;
-		vec2 ny = texture(gear_normal, p.xz).rg * 2.0 - 1.0;
-		vec2 nz = texture(gear_normal, p.xy).rg * 2.0 - 1.0;
-		vec3 pert_local = (vec3(0.0, nx.y, nx.x) * w.x + vec3(ny.x, 0.0, ny.y) * w.y + vec3(nz.x, nz.y, 0.0) * w.z) * normal_strength;
-		vec3 pert_world = (MODEL_MATRIX * vec4(pert_local, 0.0)).xyz;
+	vec3 grain_raw = vec3(0.0);
+	vec3 pert_local = vec3(0.0);
+	bool do_nrm = normal_strength > 0.01;
+	if (w.x > 0.01) {
+		grain_raw += texture(gear_tex, p.zy).rgb * w.x;
+		if (do_nrm) {
+			vec2 nx = texture(gear_normal, p.zy).rg * 2.0 - 1.0;
+			pert_local += vec3(0.0, nx.y, nx.x) * w.x;
+		}
+	}
+	if (w.y > 0.01) {
+		grain_raw += texture(gear_tex, p.xz).rgb * w.y;
+		if (do_nrm) {
+			vec2 ny = texture(gear_normal, p.xz).rg * 2.0 - 1.0;
+			pert_local += vec3(ny.x, 0.0, ny.y) * w.y;
+		}
+	}
+	if (w.z > 0.01) {
+		grain_raw += texture(gear_tex, p.xy).rgb * w.z;
+		if (do_nrm) {
+			vec2 nz = texture(gear_normal, p.xy).rg * 2.0 - 1.0;
+			pert_local += vec3(nz.x, nz.y, 0.0) * w.z;
+		}
+	}
+	vec3 grain = mix(vec3(1.0), grain_raw, tex_amount);
+	if (do_nrm) {
+		vec3 pert_world = (MODEL_MATRIX * vec4(pert_local * normal_strength, 0.0)).xyz;
 		vec3 pert_view = (VIEW_MATRIX * vec4(pert_world, 0.0)).xyz;
 		NORMAL = normalize(NORMAL + pert_view - NORMAL * dot(NORMAL, pert_view));
 	}

@@ -3,20 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cwc0ydweva25f"
-path="res://.godot/imported/grooves.png-b36d726a43ddca7177c0ef7c9c39c173.ctex"
+path.bptc="res://.godot/imported/grooves.png-b36d726a43ddca7177c0ef7c9c39c173.bptc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://art/marks/grooves.png"
-dest_files=["res://.godot/imported/grooves.png-b36d726a43ddca7177c0ef7c9c39c173.ctex"]
+dest_files=["res://.godot/imported/grooves.png-b36d726a43ddca7177c0ef7c9c39c173.bptc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0

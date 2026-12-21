@@ -14,9 +14,14 @@ static var _grain_tex: NoiseTexture2D
 static var _grain_nrm: NoiseTexture2D
 static var _stone_nrm: NoiseTexture2D
 static var _icicle_shared: StandardMaterial3D
+static var _wood_cache: Dictionary = {}
+static var _brick_cache: Dictionary = {}
 
 
 static func _wood_grain(color: Color, roughness := 0.86, logs := false) -> StandardMaterial3D:
+	var key := "%s_%.2f_%d" % [color.to_html(false), roughness, int(logs)]
+	if _wood_cache.has(key):
+		return _wood_cache[key]
 	if _grain_tex == null:
 		var noise := FastNoiseLite.new()
 		noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -47,10 +52,14 @@ static func _wood_grain(color: Color, roughness := 0.86, logs := false) -> Stand
 	mat.normal_scale = 0.85 if logs else 0.55
 	mat.uv1_triplanar = true
 	mat.uv1_scale = Vector3(0.32, 2.2, 0.32) if logs else Vector3(0.45, 3.2, 0.45)
+	_wood_cache[key] = mat
 	return mat
 
 
 static func _brick_mat(color: Color) -> StandardMaterial3D:
+	var key := color.to_html(false)
+	if _brick_cache.has(key):
+		return _brick_cache[key]
 	if _stone_nrm == null:
 		var noise := FastNoiseLite.new()
 		noise.noise_type = FastNoiseLite.TYPE_CELLULAR
@@ -71,6 +80,7 @@ static func _brick_mat(color: Color) -> StandardMaterial3D:
 	mat.normal_scale = 0.85
 	mat.uv1_triplanar = true
 	mat.uv1_scale = Vector3.ONE * 1.4
+	_brick_cache[key] = mat
 	return mat
 
 
@@ -98,6 +108,7 @@ static func bare_tree_mesh(seed_value: int) -> ArrayMesh:
 	var crown := Vector3(rng.randf_range(-0.2, 0.2), 3.1, rng.randf_range(-0.2, 0.2))
 	Kit.limb(st, Vector3.ZERO, crown, 0.26, 0.17, 6)
 	_fork(st, rng, crown, Vector3.UP, 2.9, 0.16, 3)
+	st.index()
 	st.generate_normals()
 	st.set_material(Kit.painted())
 	return st.commit()
@@ -140,6 +151,7 @@ static func birch_mesh(seed_value: int) -> ArrayMesh:
 			var tip := b + dir * rng.randf_range(1.2, 2.2)
 			Kit.limb(st, b, tip, r * 0.5, 0.012, 3)
 			Kit.limb(st, b.lerp(tip, 0.5), b.lerp(tip, 0.5) + dir.rotated(Vector3.UP, 0.9) * 0.9, r * 0.3, 0.01, 3)
+	st.index()
 	st.generate_normals()
 	st.set_material(Kit.painted())
 	return st.commit()
@@ -173,6 +185,7 @@ static func rock_mesh(seed_value: int) -> ArrayMesh:
 				var snowy := smoothstep(0.62, 0.86, p.y)
 				st.set_color(Color("63666b").lerp(Color("8a8c8f"), 0.5 + 0.5 * lumps.get_noise_3dv(p * 4.0)).lerp(SNOW, snowy))
 				st.add_vertex(p)
+	st.index()
 	st.generate_normals()
 	st.set_material(Kit.painted(false))
 	return st.commit()
@@ -290,6 +303,7 @@ static func cabin(parent: Node3D, at: Vector3, turn: float, siding: Color, logs 
 		st.rotation = Vector3(-0.22, 0.15 * i, 0.14 - 0.10 * i)
 		Kit.add(st, Kit.box(Vector3(0.032, 1.38, 0.024)), Vector3(0, 0.69, 0), stick_wood)
 		Kit.add(st, Kit.box(Vector3(0.28, 0.065, 0.018)), Vector3(0.12, 0.05, 0), tape).rotation.z = 0.25
+	Kit.bake_group(house, true, 0.75)
 	return house
 
 
@@ -335,6 +349,8 @@ static func house(parent: Node3D, at: Vector3, turn: float, siding: Color, rng: 
 			Kit.add(home, Kit.box(Vector3(0.06, 1.48, 0.08)), Vector3(x, y, deep * 0.5 + 0.08), trim)
 			for side: float in [-1.0, 1.0]:
 				Kit.add(home, Kit.box(Vector3(0.28, 1.60, 0.05)), Vector3(x + side * 0.78, y, deep * 0.5 + 0.03), shutter)
+	# Parkway houses sit >50m from the rink behind the trees.
+	Kit.bake_group(home, at.z > -42.0, 1.2)
 	return home
 
 
@@ -369,6 +385,7 @@ static func fish_house(parent: Node3D, at: Vector3, turn: float, paint: Color, r
 	var pipe := Vector3(wide * 0.26, tall + 0.82, -deep * 0.2)
 	Kit.add(shack, Kit.cyl(0.07, 0.07, 0.9, 8), pipe, dark)
 	Kit.add(shack, Kit.cyl(0.02, 0.13, 0.12, 8), pipe + Vector3.UP * 0.5, dark)
+	Kit.bake_group(shack, at.z > -32.0 and absf(at.x) < 44.0, 0.85)
 	return shack
 
 
@@ -434,6 +451,7 @@ static func truck(parent: Node3D, at: Vector3, turn: float, paint: Color) -> Nod
 	for side: float in [-1.0, 1.0]:
 		Kit.add(rig, Kit.box(Vector3(0.06, 0.16, 0.3)), Vector3(2.56, 1.08, side * 0.7), Kit.lit(Color("fff4d2"), 0.6))
 		Kit.add(rig, Kit.box(Vector3(0.06, 0.16, 0.22)), Vector3(-2.56, 1.08, side * 0.78), Kit.flat(Color("a3161c")))
+	Kit.bake_group(rig, true, 0.65)
 	return rig
 
 
@@ -450,6 +468,7 @@ static func sled(parent: Node3D, at: Vector3, turn: float, paint: Color) -> Node
 	for side: float in [-1.0, 1.0]:
 		Kit.add(rig, Kit.box(Vector3(1.0, 0.05, 0.14)), Vector3(0.95, 0.14, side * 0.46), dark)
 		Kit.add(rig, Kit.box(Vector3(0.06, 0.4, 0.06)), Vector3(0.85, 0.36, side * 0.46), dark).rotation.z = 0.3
+	Kit.bake_group(rig, true, 0.45)
 	return rig
 
 
@@ -469,6 +488,7 @@ static func canoe(parent: Node3D, at: Vector3, turn: float, paint: Color) -> Nod
 		Kit.add(rack, Kit.box(Vector3(0.1, 0.1, 1.1)), Vector3(end * 1.3, 0.78, 0), wood)
 		for side: float in [-1.0, 1.0]:
 			Kit.add(rack, Kit.box(Vector3(0.08, 0.8, 0.08)), Vector3(end * 1.3, 0.42, side * 0.42), wood).rotation.x = side * 0.2
+	Kit.bake_group(rack, true, 0.5)
 	return rack
 
 
@@ -503,6 +523,7 @@ static func flood_tower(parent: Node3D, at: Vector3, toward: Vector3) -> Node3D:
 		var lamp := Kit.add(head, Kit.box(Vector3(0.34, 0.26, 0.14)), Vector3(x, -0.12, 0.08), steel)
 		lamp.rotation.x = 0.55
 		Kit.add(lamp, Kit.box(Vector3(0.28, 0.2, 0.03)), Vector3(0, 0, 0.075), beam)
+	Kit.bake_group(tower, true, 0.5)
 	return tower
 
 
@@ -520,6 +541,7 @@ static func lantern_post(parent: Node3D, at: Vector3, with_light := true) -> Nod
 	if with_light:
 		# Soft on the ice, which would otherwise mirror each lantern as a bright dot.
 		Kit.lamp(post, Vector3(0, 2.1, 0.7), Color("ffac55"), 3.4, 7.5).light_specular = 0.1
+	Kit.bake_group(post, true, 0.5)
 	return post
 
 
@@ -534,6 +556,7 @@ static func street_lamp(parent: Node3D, at: Vector3, with_light := true) -> Node
 	Kit.add(post, Kit.cyl(0.03, 0.14, 0.1, 8), Vector3(0, 3.0, 0), iron)
 	if with_light:
 		Kit.lamp(post, Vector3(0, 2.8, 0.3), Color("ffd08a"), 1.6, 6.0)
+	Kit.bake_group(post, true, 0.5)
 	return post
 
 
@@ -612,6 +635,7 @@ static func paul(parent: Node3D, at: Vector3, turn := 0.0) -> Node3D:
 	Kit.add(statue, Kit.cyl(0.5, 0.54, 0.3, 14), Vector3(0, 5.08, 0), shirt)
 	Kit.add(statue, Kit.box(Vector3(0.7, 0.07, 0.42)), Vector3(0, 4.97, 0.5), shirt)
 	Kit.add(statue, Kit.cyl(0.4, 0.5, 0.1, 14), Vector3(0, 5.27, 0), snow)
+	Kit.bake_group(statue, true, 0.55)
 	return statue
 
 
@@ -642,6 +666,7 @@ static func babe(parent: Node3D, at: Vector3, turn := 0.0) -> Node3D:
 		Kit.add(statue, Kit.box(Vector3(0.1, 0.1, 0.05)), Vector3(2.0, 2.52, side * 0.46), black)
 		Kit.add(statue, Kit.box(Vector3(0.07, 0.1, 0.1)), Vector3(2.56, 2.14, side * 0.16), black)
 	Kit.add(statue, Kit.cyl(0.04, 0.06, 1.2, 6), Vector3(-2.05, 1.7, 0), hide).rotation.z = 0.25
+	Kit.bake_group(statue, true, 0.55)
 	return statue
 
 
@@ -693,6 +718,7 @@ static func lighthouse(parent: Node3D, at: Vector3) -> Node3D:
 	Kit.add(light, Kit.cyl(0.0, 0.62, 0.5, 10), Vector3(0, 4.46, 0), black)
 	Kit.add(light, Kit.ball(0.07), Vector3(0, 4.76, 0), black)
 	Kit.lamp(light, Vector3(0, 3.9, 1.2), Color(0.6, 1.0, 0.8), 2.2, 8.0)
+	Kit.bake_group(light, true, 0.65)
 	return light
 
 
@@ -728,7 +754,7 @@ static func lift_bridge(parent: Node3D, at: Vector3, turn := 0.0) -> Node3D:
 	for i in panels + 1:
 		var x := lerpf(-half + 1.6, half - 1.6, float(i) / panels)
 		_beam(pieces, Vector3(x, 9.0, -deep), Vector3(x, 9.0, deep), 0.24)
-	Kit.copies(bridge, "Steel", Kit.box(Vector3.ONE), pieces).material_override = steel
+	Kit.copies(bridge, "Steel", Kit.box(Vector3.ONE), pieces, false).material_override = steel
 	Kit.add(bridge, Kit.box(Vector3(half * 2.0 - 3.2, 0.5, deep * 2.0)), Vector3(0, 8.8, 0), Kit.flat(Color("3c4249")))
 	for end: float in [-1.0, 1.0]:
 		Kit.add(bridge, Kit.box(Vector3(8.0, 3.0, deep * 2.0 + 3.0)), Vector3(end * (half + 0.5), 1.5, 0), Kit.flat(Color("8c9097")))
@@ -739,6 +765,7 @@ static func lift_bridge(parent: Node3D, at: Vector3, turn := 0.0) -> Node3D:
 	Kit.copies(bridge, "Lamps", Kit.ball(0.3, -1.0, 6), bulbs, false).material_override = Kit.lit(Color(1.0, 0.86, 0.6), 4.0)
 	for end: float in [-1.0, 1.0]:
 		Kit.add(bridge, Kit.ball(0.45, -1.0, 6), Vector3(end * half, tall + 0.9, 0), Kit.lit(Color(1.0, 0.2, 0.15), 5.0))
+	Kit.bake_group(bridge, false)
 	return bridge
 
 
@@ -795,6 +822,7 @@ static func laker(parent: Node3D, at: Vector3, turn := 0.0) -> Node3D:
 		Kit.add(ship, Kit.box(Vector3(0.9, 0.6, 0.1)), Vector3(x, 6.5, 4.22), lamp)
 	Kit.add(ship, Kit.cyl(0.08, 0.1, 6.0, 6), Vector3(33.0, 12.6, 0), black)
 	Kit.add(ship, Kit.ball(0.22, -1.0, 6), Vector3(33.0, 15.7, 0), Kit.lit(Color.WHITE, 5.0))
+	Kit.bake_group(ship, false)
 	return ship
 
 

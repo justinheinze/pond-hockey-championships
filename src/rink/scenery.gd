@@ -15,16 +15,29 @@ extends Node3D
 var pond: Pond
 const QUALITY := ["PERFORMANCE", "BALANCED", "CINEMATIC"]
 var _quality := 1
+## How many pixels the pond is drawn with. See render_scale.gd.
+var resolution := RenderScale.new()
 
 var _rng := RandomNumberGenerator.new()
 var _flurries: CPUParticles3D
 var _pine: ArrayMesh
+var _spruce_cached: ArrayMesh
 var _white_pine: ArrayMesh
 var _fire_lights: Array = []
 var _crowds: Array = []
+var _sky_mat: ShaderMaterial
+var _sky_time := 0.0
+var _sky_lit_at := -INF
+var _env: Environment
+var _glow_layers := PackedFloat32Array()   ## how strong each layer of glow was designed
+var _glow_fitted := 0.0                    ## the picture size the glow was last fitted to
+var _sss_on := false                       ## whether full-screen subsurface scattering is active
 
-## Snow starts this high, over a patch this far in front of the camera.
 const SKY_SHADER := preload("res://shaders/winter_sky.gdshader")
+## Seconds between nudging the sky's incremental reflection update.
+## The clouds cross the sky in minutes, so nothing they light changes faster.
+const SKY_LIGHT_EVERY := 4.0
+## Snow starts this high, over a patch this far in front of the camera.
 const SNOW_CEILING := 13.0
 const SNOW_AHEAD := 19.0
 const NAVY := Color("122741")
@@ -33,27 +46,89 @@ const CREAM := Color("fff2db")
 
 
 func set_quality(level: int) -> void:
+	var changed := clampi(level, 0, QUALITY.size() - 1) != _quality
 	_quality = clampi(level, 0, QUALITY.size() - 1)
 	var viewport := get_viewport()
 	viewport.use_taa = _quality == 2
-	viewport.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_DISABLED][_quality]
+	viewport.msaa_3d = Viewport.MSAA_DISABLED
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if _quality == 1 else Viewport.SCREEN_SPACE_AA_DISABLED
 	for child in get_children():
 		if child is WorldEnvironment:
 			var env: Environment = child.environment
 			env.ssao_enabled = _quality > 0
 			env.ssr_enabled = _quality > 0
-			env.ssr_max_steps = 48 if _quality == 1 else 96
+			env.ssr_max_steps = 24 if _quality == 1 else 96
 			env.glow_enabled = _quality > 0
 			env.volumetric_fog_enabled = _quality > 0
 			env.ssil_enabled = _quality == 2
 		elif child is DirectionalLight3D and child.name == &"Sun":
-			child.directional_shadow_max_distance = [48.0, 76.0, 96.0][_quality]
-			child.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if _quality == 0 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			child.directional_shadow_max_distance = [48.0, 58.0, 96.0][_quality]
+			child.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if _quality == 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][_quality], true)
+	RenderingServer.directional_soft_shadow_filter_set_quality([
+		RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
+		RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
+	][_quality])
+	RenderingServer.environment_set_ssao_quality(
+			RenderingServer.ENV_SSAO_QUALITY_MEDIUM if _quality == 2 else RenderingServer.ENV_SSAO_QUALITY_LOW,
+			true, 0.5, 2, 50.0, 300.0)
+	RenderingServer.environment_glow_set_use_bicubic_upscale(_quality == 2)
+	RenderingServer.environment_set_volumetric_fog_volume_size(64 if _quality == 2 else 32, 64 if _quality == 2 else 32)
+	_sync_sss(true)
+	# Skip MetalFX Spatial on 5K+ backing stores (>8M px) in Balanced where
+	# upscaling to 11M pixels costs ~2 ms and pushes 3D pixels down instead of
+	# up; Cinematic and <=4K Retina screens still use MetalFX Spatial.
+	resolution.sharpen = _quality == 2 or (_quality == 1 and resolution._pixels() <= 8500000.0)
+	if changed:
+		resolution.reassess()
+
+
+## Immediately refit glow and subsurface scattering for the current scale and
+## camera (safe to call while paused in Pause -> Settings).
+func sync_picture() -> void:
+	var want_sharpen := _quality == 2 or (_quality == 1 and resolution._pixels() <= 8500000.0)
+	if resolution.sharpen != want_sharpen:
+		resolution.sharpen = want_sharpen
+	if _env != null and not is_equal_approx(_glow_fitted, resolution.scale):
+		_fit_glow()
+	_sync_sss(false)
+
+
+## Full-screen SSS runs over every pixel whenever any visible skin surface is
+## drawn. On Balanced, skip it during wide broadcast play (where faces are ~10px
+## tall) and turn it back on for portraits, celebrations and close-ups.
+func _sync_sss(force: bool) -> void:
+	var want := _quality == 2
+	if _quality == 1 and is_inside_tree():
+		var cam := get_viewport().get_camera_3d() as BroadcastCamera
+		want = cam != null and cam.is_closeup_view()
+	if not force and want == _sss_on:
+		return
+	_sss_on = want
+	RenderingServer.sub_surface_scattering_set_quality(
+			RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_LOW if want
+			else RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_DISABLED)
 
 
 func _ready() -> void:
+	resolution.setup(get_viewport())
 	if pond == null:
 		show_pond(Pond.Id.NOKOMIS)
+
+
+## Each layer of glow is twice as wide as the one before, measured in drawn
+## pixels. When the pond is drawn smaller than the window (see render_scale.gd)
+## every halo would spread wider across the screen, so the layers slide down
+## to keep the bulbs and the bonfires glowing the size they were designed.
+func _fit_glow() -> void:
+	_glow_fitted = resolution.scale
+	var slide := -log(_glow_fitted) / log(2.0)
+	for layer in 7:
+		var designed := layer + slide
+		var below := int(floor(designed))
+		var above := _glow_layers[below + 1] if below + 1 < 7 else 0.0
+		_env.set_glow_level(layer, lerpf(_glow_layers[below] if below < 7 else 0.0, above, designed - below))
 
 
 ## Replace the scenery with another pond's. Does nothing if it is already up.
@@ -65,6 +140,8 @@ func show_pond(which: int) -> void:
 		remove_child(child)
 		child.queue_free()
 	_flurries = null
+	_sky_mat = null
+	_env = null
 	_fire_lights.clear()
 	_crowds.clear()
 	pond = Pond.named(which)
@@ -80,12 +157,26 @@ func show_pond(which: int) -> void:
 	_near_bank()
 	_winter_shore()
 	_build_flurries()
+	var switching := _sky_time > 0.0
 	set_quality(_quality)
+	sync_picture()
+	if switching:
+		resolution.reassess()
 
 
-func _process(_dt: float) -> void:
-	# Keep the snowfall over whatever the camera is looking at.
+func _process(dt: float) -> void:
 	var cam := get_viewport().get_camera_3d()
+	# Don't let the brief DoF-blurred opening camera pan drop the match's frame-rate cadence.
+	if not (cam is BroadcastCamera and (cam as BroadcastCamera).establishing()):
+		resolution.tick()
+	sync_picture()
+	# Drift the clouds and twinkle the stars.
+	_sky_time += dt
+	RenderingServer.global_shader_parameter_set(&"sky_time", _sky_time)
+	if _sky_mat != null and _sky_time - _sky_lit_at >= SKY_LIGHT_EVERY:
+		_sky_lit_at = _sky_time
+		_sky_mat.set_shader_parameter(&"reflection_tick", _sky_time)
+	# Keep the snowfall over whatever the camera is looking at.
 	if cam != null and _flurries != null:
 		# The snow falls on the patch of pond in front of the lens, wherever
 		# that is, so every flake is one the camera can see.
@@ -94,7 +185,7 @@ func _process(_dt: float) -> void:
 		var over := cam.global_position + ahead.normalized() * SNOW_AHEAD
 		_flurries.global_position = Vector3(over.x, SNOW_CEILING, over.z)
 	if not _fire_lights.is_empty():
-		var t := Time.get_ticks_msec() * 0.001
+		var t := _sky_time
 		for item: Dictionary in _fire_lights:
 			var light: OmniLight3D = item.light
 			if not is_instance_valid(light):
@@ -121,10 +212,10 @@ func _dress_nokomis() -> void:
 	var house := Vector3(-10.0, 0.1, -19.5)
 	_scatter("Pines", _pine_mesh(), tree_count, Rect2(-130.0, -120.0, 260.0, 165.0),
 		func(p: Vector3) -> bool: return (absf(p.x) < 40.0 and p.z > -25.0) or p.distance_to(Vector3(-10.0, 0.0, -19.5)) < 7.0)
-	_scatter("NearSpruce", _spruce(), 58, Rect2(-53, -40, 106, 17),
+	_scatter("NearSpruce", _spruce_mesh(), 58, Rect2(-53, -40, 106, 17),
 		func(p: Vector3) -> bool: return p.distance_to(house) < 7.0, Vector2(0.83, 1.6))
 	_scatter("TallPines", _white_pine_mesh(), 34, Rect2(-115.0, -95.0, 230.0, 58.0),
-		func(p: Vector3) -> bool: return absf(p.x) < 28.0 and p.z > -44.0, Vector2(0.95, 1.65))
+		func(p: Vector3) -> bool: return absf(p.x) < 28.0 and p.z > -44.0, Vector2(0.95, 1.65), false)
 	_shore_ridge(-62.0, 290.0, 5.2, 612)
 	var warming := Landmarks.cabin(self, house, 0.12, Color(0.45, 0.13, 0.1))
 	Landmarks.smoke(warming, Vector3(1.9, 5.1, -0.6), Vector3(0.45, 0.0, 0.12))
@@ -210,7 +301,7 @@ func _dress_gull() -> void:
 	_scatter("Pines", _pine_mesh(), 420, Rect2(-300.0, -215.0, 600.0, 250.0),
 		func(p: Vector3) -> bool: return absf(p.x) < 185.0 and p.z > -118.0, Vector2(1.2, 2.3))
 	_scatter("TallPines", _white_pine_mesh(), 54, Rect2(-260.0, -195.0, 520.0, 72.0),
-		func(p: Vector3) -> bool: return absf(p.x) < 175.0 and p.z > -122.0, Vector2(1.4, 2.4))
+		func(p: Vector3) -> bool: return absf(p.x) < 175.0 and p.z > -122.0, Vector2(1.4, 2.4), false)
 	_shore_ridge(-140.0, 540.0, 9.5, 709)
 	var paints := [Color("b5332b"), Color("1f7c78"), Color("e3b23c"), Color("3b6fb5"), Color("ece7da"),
 		Color("b98a57"), Color("2f5d3a"), Color("d9662b"), Color("6d4a7d")]
@@ -258,7 +349,7 @@ func _dress_bemidji() -> void:
 	var on_pond := func(p: Vector3) -> bool:
 		return (absf(p.x) < 38.0 and p.z > -24.5) or p.distance_to(cabin_at) < 7.0 or (absf(p.x + 8.5) < 9.0 and p.z > -29.0)
 	_scatter("Pines", _pine_mesh(), 620, Rect2(-125.0, -110.0, 250.0, 152.0), on_pond)
-	_scatter("TallPines", _white_pine_mesh(), 44, Rect2(-110.0, -96.0, 220.0, 62.0), on_pond, Vector2(1.0, 1.75))
+	_scatter("TallPines", _white_pine_mesh(), 44, Rect2(-110.0, -96.0, 220.0, 62.0), on_pond, Vector2(1.0, 1.75), false)
 	_scatter("Birches", Landmarks.birch_mesh(5), 190, Rect2(-80.0, -62.0, 160.0, 46.0), on_pond, Vector2(0.8, 1.35))
 	_shore_ridge(-64.0, 260.0, 6.2, 811)
 	Landmarks.paul(self, Vector3(-12.0, 0.1, -20.8), 0.1).scale = Vector3.ONE * 0.86
@@ -339,7 +430,7 @@ func _dress_gunflint() -> void:
 	var on_pond := func(p: Vector3) -> bool:
 		return (absf(p.x) < 42.0 and p.z > -25.0 and p.distance_to(Vector3(36.0, 0.0, -30.0)) > 9.0) or p.distance_to(cabin_at) < 7.0
 	_scatter("Pines", _pine_mesh(), 700, Rect2(-150.0, -135.0, 300.0, 180.0), on_pond, Vector2(0.9, 2.0))
-	_scatter("TallPines", _white_pine_mesh(), 58, Rect2(-135.0, -112.0, 270.0, 72.0), on_pond, Vector2(1.1, 2.15))
+	_scatter("TallPines", _white_pine_mesh(), 58, Rect2(-135.0, -112.0, 270.0, 72.0), on_pond, Vector2(1.1, 2.15), false)
 	_shore_ridge(-74.0, 340.0, 8.8, 923)
 	var rocks: Array = []
 	for i in 64:
@@ -391,9 +482,11 @@ func _build_sky_and_light() -> void:
 	sky_mat.set_shader_parameter(&"milky_way", pond.milky_way)
 	sky_mat.set_shader_parameter(&"city_glow", pond.city_glow)
 	sky_mat.set_shader_parameter(&"aurora_glow", pond.aurora_glow)
+	_sky_mat = sky_mat
+	_sky_lit_at = -INF
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
-	sky.process_mode = Sky.PROCESS_MODE_REALTIME
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	sky.radiance_size = Sky.RADIANCE_SIZE_256
 
 	var env := Environment.new()
@@ -440,6 +533,11 @@ func _build_sky_and_light() -> void:
 	env.ssil_radius = 2.8
 	env.ssil_intensity = 0.55
 	env.ssil_sharpness = 0.92
+	_env = env
+	_glow_layers.clear()
+	for layer in 7:
+		_glow_layers.append(env.get_glow_level(layer))
+	_glow_fitted = 0.0
 	var world := WorldEnvironment.new()
 	world.environment = env
 	add_child(world)
@@ -483,7 +581,9 @@ func _build_sky_and_light() -> void:
 		beam.position = flood[0]
 		beam.light_color = pond.flood_color
 		beam.light_energy = flood[2]
-		beam.spot_range = 95.0
+		# 56m covers the whole rink and far bank without dragging distant
+		# parkway houses into the spotlight shadow passes.
+		beam.spot_range = 56.0
 		# Floodlights are a long way off, so their light hardly thins across the rink.
 		beam.spot_attenuation = 0.2
 		beam.spot_angle = flood[3]
@@ -526,6 +626,7 @@ func _near_bank() -> void:
 			_add(bank, Kit.cyl(0.02, 0.044, 0.065, 10), Vector3(x + dx, 0.86, 13.8), _flat(CREAM))
 
 	_bank_gear(bank, wood, metal)
+	Kit.bake_group(bank, true, 0.55)
 	var shadows := []
 	for x in [-12.0, 12.0]:
 		shadows.append(Transform3D(Basis.from_scale(Vector3(5.6,1,1.5)),Vector3(x,0.102,13.8)))
@@ -600,9 +701,16 @@ func _winter_shore() -> void:
 			st.set_color(Color("dae4ed"))
 			Kit.limb(st, fork + Vector3.UP * 0.013, end, 0.018, 0.003, 3)
 			st.set_color(Color("80503a"))
+	st.index()
 	st.generate_normals()
 	st.set_material(Kit.painted())
-	_scatter("Willows", st.commit(), 39, Rect2(-50, -29, 100, 6), blocked, Vector2(0.55, 1.25))
+	_scatter("Willows", st.commit(), 39, Rect2(-50, -29, 100, 6), blocked, Vector2(0.55, 1.25), false)
+
+
+func _spruce_mesh() -> ArrayMesh:
+	if _spruce_cached == null:
+		_spruce_cached = _spruce()
+	return _spruce_cached
 
 
 func _spruce() -> ArrayMesh:
@@ -613,34 +721,35 @@ func _spruce() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_color(Color("3b2c23"))
-	Kit.limb(st, Vector3.ZERO, Vector3.UP * 8.6, 0.16, 0.025, 7)
-	for tier in 19:
-		var f := tier / 19.0
+	Kit.limb(st, Vector3.ZERO, Vector3.UP * 8.6, 0.16, 0.025, 6)
+	for tier in 13:
+		var f := tier / 13.0
 		var base := Vector3.UP * (0.72 + 8.03 * f)
-		for j in 9:
-			var angle := tier * 2.4 + j * TAU/9.0 + rng.randf_range(-0.22, 0.22)
+		for j in 7:
+			var angle := tier * 2.4 + j * TAU/7.0 + rng.randf_range(-0.22, 0.22)
 			var out := Vector3(cos(angle), 0, sin(angle))
 			var side := out.cross(Vector3.UP)
-			var span := (2.65 - f * 2.4)*rng.randf_range(0.68, 1.12)
+			var span := (2.68 - f * 2.4)*rng.randf_range(0.68, 1.12)
 			var shade := Color("102e2e").lerp(Color("476260"), rng.randf())
 			var snow := Color("98adbe").lerp(Color("f7fbff"), rng.randf())
 			var tip := base + out * span - Vector3.UP * span * rng.randf_range(0.09, 0.38)
 			tip.y += rng.randf_range(-0.19, 0.14)
-			for k in 7:
-				var t := k/7.0
+			for k in 5:
+				var t := k/5.0
 				var root := base.lerp(tip, t) - Vector3.UP * sin(PI * t) * 0.24
-				var reach := span*(0.39 - 0.27 * t)
+				var reach := span*(0.44 - 0.28 * t)
 				for sign_value: float in [-1.0, 1.0]:
 					var end := root + reach*(out + side * sign_value * rng.randf_range(0.49, 0.90))
 					end.y -= rng.randf_range(0.1, 0.36)
 					st.set_color(shade)
 					st.add_vertex(root)
 					st.add_vertex(end)
-					st.add_vertex(root + out * span * 0.32-Vector3.UP * 0.16)
+					st.add_vertex(root + out * span * 0.36-Vector3.UP * 0.16)
 					st.set_color(snow)
 					st.add_vertex(root + Vector3.UP * 0.065)
 					st.add_vertex(end.lerp(root, 0.21)+Vector3.UP * 0.045)
-					st.add_vertex(root + out * span * 0.30-Vector3.UP * 0.08)
+					st.add_vertex(root + out * span * 0.34-Vector3.UP * 0.08)
+	st.index()
 	st.generate_normals()
 	st.set_material(Kit.painted())
 	return st.commit()
@@ -825,18 +934,26 @@ func _shore_ridge(z_back: float, span: float, height: float, seed_value: int) ->
 func _build_benches() -> void:
 	var hay := ShaderMaterial.new()
 	hay.shader = preload("res://shaders/straw.gdshader")
-	var rope := _flat(Color("503517"))
+	var bale_mesh := _box_mesh(Vector3(1.1, 0.5, 0.55))
+	bale_mesh.material = hay
+	var rope_mesh := _box_mesh(Vector3(0.018, 0.51, 0.56))
+	rope_mesh.material = _flat(Color("503517"))
+	var bale_poses: Array[Transform3D] = []
+	var rope_poses: Array[Transform3D] = []
 	var shadows := []
 	for cluster: float in [-9.0, 9.0]:
 		for i in 5:
-			var bale := _add(self, _box_mesh(Vector3(1.1, 0.5, 0.55)),
-				Vector3(cluster + (i - 2) * 1.2, 0.35, -13.6 + _rng.randf_range(-0.1, 0.1)), hay)
-			bale.rotation.y = _rng.randf_range(-0.12, 0.12)
-			var shadow := bale.transform.scaled_local(Vector3(2.3,1,1.19))
+			var xf := Transform3D(Basis(Vector3.UP, _rng.randf_range(-0.12, 0.12)),
+				Vector3(cluster + (i - 2) * 1.2, 0.35, -13.6 + _rng.randf_range(-0.1, 0.1)))
+			bale_poses.append(xf)
+			var shadow := xf.scaled_local(Vector3(2.3, 1, 1.19))
 			shadow.origin.y = 0.102
 			shadows.append(shadow)
 			for x: float in [-0.32, 0.32]:
-				_add(bale, _box_mesh(Vector3(0.018, 0.51, 0.56)), Vector3(x, 0, 0), rope)
+				rope_poses.append(xf * Transform3D(Basis.IDENTITY, Vector3(x, 0, 0)))
+	# Instanced rather than world-baked so straw.gdshader keeps each bale's local coordinates.
+	Kit.copies(self, "HayBales", bale_mesh, bale_poses, true)
+	Kit.copies(self, "HayRopes", rope_mesh, rope_poses, false)
 	Kit.snow_shadows(self, shadows)
 	# Bundled-up spectators / resting players seated casually on the hay bales.
 	var bench_fans := Kit.group(self, "BenchSitters")
@@ -875,6 +992,7 @@ func _build_benches() -> void:
 			# Spare hockey stick resting across their lap/knees!
 			var st := _add(s, Kit.box(Vector3(0.03, 1.32, 0.024)), Vector3(0.28, 0.26, 0.38), _flat(Color("8c5e35")))
 			st.rotation = Vector3(-0.18, 0.0, -0.16)
+		Kit.bake_group(s, true, 0.45)
 
 
 ## A row of poles along the far bank. Returns where their tops are.
@@ -936,10 +1054,12 @@ func _build_string_lights() -> void:
 	lights.multimesh = multimesh
 	lights.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(lights)
-	# Warm festoon pools light the spectators, banners and hay bales beneath the bulbs.
-	var festoon_energy := 2.1 if (pond.stars > 0.0 or pond.id == Pond.Id.BEMIDJI) else 1.25
-	for x: float in [-14.0, 0.0, 14.0]:
-		Kit.lamp(self, Vector3(x, 3.15, -13.3), Color("ffc070"), festoon_energy, 9.2).light_specular = 0.10
+	# Warm festoon pools light the spectators, banners and hay bales beneath the bulbs
+	# on dark/overcast ponds; on sunny afternoon ponds the sun and emissive bulbs carry it.
+	if pond.stars > 0.0 or pond.id in [Pond.Id.BEMIDJI, Pond.Id.DULUTH]:
+		var festoon_energy := 2.1 if (pond.stars > 0.0 or pond.id == Pond.Id.BEMIDJI) else 1.25
+		for x: float in [-14.0, 0.0, 14.0]:
+			Kit.lamp(self, Vector3(x, 3.15, -13.3), Color("ffc070"), festoon_energy, 7.6).light_specular = 0.10
 
 
 func _build_flurries() -> void:
@@ -1033,9 +1153,11 @@ func _pine_mesh() -> ArrayMesh:
 
 ## Stand copies of a tree mesh at random spots in `area` (x and z), skipping
 ## anywhere `blocked` says no. Trees are grouped into patches so the ones
-## outside the camera's view are culled together.
-func _scatter(node_name: String, mesh: Mesh, count: int, area: Rect2, blocked: Callable, sizes := Vector2(0.8, 1.7)) -> void:
-	var patches: Dictionary[Vector2i, Array] = {}
+## outside the camera's view are culled together; distant patches skip shadow
+## passes where their shadows cannot reach the rink or visible bank.
+func _scatter(node_name: String, mesh: Mesh, count: int, area: Rect2, blocked: Callable, sizes := Vector2(0.8, 1.7), shadows := true) -> void:
+	var near_patches: Dictionary[Vector2i, Array] = {}
+	var far_patches: Dictionary[Vector2i, Array] = {}
 	var placed := 0
 	var attempts := 0
 	while placed < count and attempts < count * 20:
@@ -1045,14 +1167,18 @@ func _scatter(node_name: String, mesh: Mesh, count: int, area: Rect2, blocked: C
 			continue
 		var s := _rng.randf_range(sizes.x, sizes.y)
 		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.9, 1.25), s))
-		var cell := Vector2i((Vector2(p.x, p.z) / 32.0).floor())
-		if not patches.has(cell):
-			patches[cell] = []
-		patches[cell].append(Transform3D(basis, p))
+		var cell := Vector2i((Vector2(p.x, p.z) / 56.0).floor())
+		var casts := shadows and absf(p.x) < 56.0 and p.z > -48.0
+		var target := near_patches if casts else far_patches
+		if not target.has(cell):
+			target[cell] = []
+		target[cell].append(Transform3D(basis, p))
 		placed += 1
 	var grove := Kit.group(self, node_name)
-	for spots: Array in patches.values():
-		Kit.copies(grove, "Patch", mesh, spots)
+	for spots: Array in near_patches.values():
+		Kit.copies(grove, "Patch", mesh, spots, true)
+	for spots: Array in far_patches.values():
+		Kit.copies(grove, "FarPatch", mesh, spots, false)
 
 
 ## The bundled-up spectators along the far bank. Pass false to change where
@@ -1068,6 +1194,7 @@ func _crowd(add := true) -> Node3D:
 
 ## A canvas festival tent with snow-dusted ridge, counter urns and cups, and warm under-canopy light.
 func _tent(x: float, canvas_color: Color, words: String) -> void:
+	var tent := Kit.group(self, "Tent")
 	var canvas := _flat(canvas_color)
 	var cream := _flat(CREAM)
 	var steel := _flat(Color("c4ccd4"))
@@ -1075,30 +1202,31 @@ func _tent(x: float, canvas_color: Color, words: String) -> void:
 	steel.metallic = 0.72
 	var canopy := PrismMesh.new()
 	canopy.size = Vector3(5.8, 1.6, 4.0)
-	_add(self, canopy, Vector3(x, 3.69, -19), canvas)
+	_add(tent, canopy, Vector3(x, 3.69, -19), canvas)
 	# Snow dusting settled along the canopy ridge & eaves.
 	var ridge_snow := PrismMesh.new()
 	ridge_snow.size = Vector3(5.65, 0.34, 3.85)
-	_add(self, ridge_snow, Vector3(x, 4.35, -19), Rink.make_snow_material())
-	_add(self, _box_mesh(Vector3(5.8, 0.43, 4.0)), Vector3(x, 2.76, -19), canvas)
-	_add(self, _box_mesh(Vector3(5.86, 0.06, 4.06)), Vector3(x, 2.55, -19), cream)
+	_add(tent, ridge_snow, Vector3(x, 4.35, -19), Rink.make_snow_material())
+	_add(tent, _box_mesh(Vector3(5.8, 0.43, 4.0)), Vector3(x, 2.76, -19), canvas)
+	_add(tent, _box_mesh(Vector3(5.86, 0.06, 4.06)), Vector3(x, 2.55, -19), cream)
 	for side in [-1, 1]:
 		for z in [-17.2, -20.8]:
-			_add(self, _box_mesh(Vector3(0.09, 2.6, 0.09)), Vector3(x + side * 2.6, 1.32, z), cream)
+			_add(tent, _box_mesh(Vector3(0.09, 2.6, 0.09)), Vector3(x + side * 2.6, 1.32, z), cream)
 		# Diagonal corner braces under the canopy eaves.
-		var brace := _add(self, _box_mesh(Vector3(0.06, 0.65, 0.06)), Vector3(x + side * 2.38, 2.38, -17.2), cream)
+		var brace := _add(tent, _box_mesh(Vector3(0.06, 0.65, 0.06)), Vector3(x + side * 2.38, 2.38, -17.2), cream)
 		brace.rotation.z = side * 0.72
 	# Counter skirt, snow-brushed serving shelf, stainless cocoa/soup urn and stacked cups.
-	_add(self, _box_mesh(Vector3(4.9, 1.1, 0.76)), Vector3(x, 0.65, -18), canvas)
-	_add(self, _box_mesh(Vector3(5.1, 0.07, 0.86)), Vector3(x, 1.24, -18), cream)
-	_add(self, Kit.cyl(0.18, 0.20, 0.56, 12), Vector3(x - 1.35, 1.56, -17.95), steel)
-	_add(self, Kit.cyl(0.20, 0.20, 0.06, 12), Vector3(x - 1.35, 1.86, -17.95), _flat(Color("1c2026")))
+	_add(tent, _box_mesh(Vector3(4.9, 1.1, 0.76)), Vector3(x, 0.65, -18), canvas)
+	_add(tent, _box_mesh(Vector3(5.1, 0.07, 0.86)), Vector3(x, 1.24, -18), cream)
+	_add(tent, Kit.cyl(0.18, 0.20, 0.56, 12), Vector3(x - 1.35, 1.56, -17.95), steel)
+	_add(tent, Kit.cyl(0.20, 0.20, 0.06, 12), Vector3(x - 1.35, 1.86, -17.95), _flat(Color("1c2026")))
 	for cup_i in 3:
-		_add(self, Kit.cyl(0.048, 0.036, 0.14, 8), Vector3(x - 0.80 + cup_i * 0.14, 1.35, -17.85), cream)
+		_add(tent, Kit.cyl(0.048, 0.036, 0.14, 8), Vector3(x - 0.80 + cup_i * 0.14, 1.35, -17.85), cream)
 	# Warm under-canopy bulb glow illuminating the serving counter & tent sign.
-	_add(self, Kit.ball(0.07, -1.0, 8), Vector3(x, 2.52, -18.3), Kit.lit(Color("ffd082"), 4.2))
-	if pond.stars > 0.0 or pond.id in [Pond.Id.NOKOMIS, Pond.Id.BEMIDJI]:
-		Kit.lamp(self, Vector3(x, 2.32, -18.1), Color("ffbe68"), 1.65, 5.4).light_specular = 0.06
+	_add(tent, Kit.ball(0.07, -1.0, 8), Vector3(x, 2.52, -18.3), Kit.lit(Color("ffd082"), 4.2))
+	Kit.bake_group(tent, true, 0.75)
+	if pond.stars > 0.0 or pond.id == Pond.Id.BEMIDJI:
+		Kit.lamp(self, Vector3(x, 2.32, -18.1), Color("ffbe68"), 1.65, 5.0).light_specular = 0.06
 	_sign(words, Vector3(x, 2.76, -16.97), 0.005)
 
 
@@ -1196,21 +1324,23 @@ func _fire_pit(pit: Vector3) -> void:
 
 ## Three timber-framed tournament boards on the far bank. The middle one names the pond.
 func _banners(words: Array, board := NAVY) -> void:
+	var boards := Kit.group(self, "Banners")
 	var xs := [-17.0, 0.0, 17.0]
 	var timber := _flat(Color("453124"))
 	var rail := _flat(Color("c9ced6"))
 	rail.roughness = 0.55
 	for i in 3:
 		var bx: float = xs[i]
-		_add(self, _box_mesh(Vector3(5.2, 0.87, 0.14)), Vector3(bx, 0.85, -12.64), _flat(board))
+		_add(boards, _box_mesh(Vector3(5.2, 0.87, 0.14)), Vector3(bx, 0.85, -12.64), _flat(board))
 		# Top & bottom steel/canvas frame trim plus wooden backing posts.
-		_add(self, _box_mesh(Vector3(5.26, 0.055, 0.18)), Vector3(bx, 1.30, -12.64), rail)
-		_add(self, _box_mesh(Vector3(5.26, 0.055, 0.18)), Vector3(bx, 0.40, -12.64), timber)
+		_add(boards, _box_mesh(Vector3(5.26, 0.055, 0.18)), Vector3(bx, 1.30, -12.64), rail)
+		_add(boards, _box_mesh(Vector3(5.26, 0.055, 0.18)), Vector3(bx, 0.40, -12.64), timber)
 		for side: float in [-1.0, 1.0]:
-			_add(self, _box_mesh(Vector3(0.09, 1.24, 0.09)), Vector3(bx + side * 2.48, 0.72, -12.74), timber)
+			_add(boards, _box_mesh(Vector3(0.09, 1.24, 0.09)), Vector3(bx + side * 2.48, 0.72, -12.74), timber)
 		var text: String = words[i]
 		# Long names are set a little smaller so they stay on the board.
 		_sign(text, Vector3(bx, 0.86, -12.55), 0.007 * minf(1.0, 13.5 / text.length()))
+	Kit.bake_group(boards, true, 0.8)
 
 
 func _box_mesh(size: Vector3) -> BoxMesh:

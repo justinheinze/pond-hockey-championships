@@ -122,7 +122,7 @@ func run() -> void:
 	check(menu.index == 3 and menu.rows[3] == "SETTINGS", "mouse hover highlights row under cursor")
 	await mouse_click(row_center(3))
 	await frames(3)
-	check(menu.page == Clubhouse.Page.SETTINGS and menu.rows.size() == 9 and menu.rows[0].begins_with("POND|")
+	check(menu.page == Clubhouse.Page.SETTINGS and menu.rows.size() == 10 and menu.rows[0].begins_with("POND|")
 		and menu.rows[4].begins_with("ANNOUNCERS|"),
 		"clicking Settings opens off-ice Settings with Pond, Audio, Announcers, and Gamepad")
 	# Direct Save test for Settings (Pond, Volumes, Gamepad Pro persistence).
@@ -143,6 +143,32 @@ func run() -> void:
 	await mouse_click(menu._hit_right[6].get_center())
 	check(menu.rows[6] == "CAMERA|BROADCAST", "camera choices wrap back to Broadcast")
 	await mouse_click(menu._hit_left[7].get_center())
+
+	# The Resolution slider: always visible, Auto at the left end, then 50%..100%.
+	var sizing: RenderScale = game.scenery.resolution
+	check(menu.rows[8] == "RESOLUTION|AUTO" and is_zero_approx(locker.resolution) and is_zero_approx(sizing.chosen)
+		and menu._hit_slider[8].size.x > 50.0,
+		"the picture sizes itself until told otherwise and still shows its slider bar")
+	await mouse_click(menu._hit_right[8].get_center())
+	check(menu.rows[8] == "RESOLUTION|50%" and is_equal_approx(locker.resolution, 0.5) and is_equal_approx(sizing.chosen, 0.5),
+		"one step right of Auto draws half the window")
+	check(menu.scout.begins_with("PICTURE SIZE|") and " × " in menu.scout, "the note under the slider gives the size in pixels")
+	var bar: Rect2 = menu._hit_slider[8]
+	await mouse_drag(Vector2(bar.position.x + bar.size.x * 0.2, bar.get_center().y), bar.size.x * 0.78, 5)
+	check(menu.rows[8] == "RESOLUTION|100%" and is_equal_approx(sizing.chosen, 1.0), "dragging to the far end of the slider draws every pixel")
+	await mouse_click(menu._hit_right[8].get_center())
+	check(menu.rows[8] == "RESOLUTION|100%", "and it stops there")
+	var sized := Locker.new()
+	sized.path = SAVE
+	check(sized.load_file() and is_equal_approx(sized.resolution, 1.0) and sized.graphics == 1, "the chosen size is saved with the preset")
+	await mouse_click(menu._hit_left[8].get_center())
+	check(menu.rows[8] == "RESOLUTION|90%", "left steps down a tenth")
+	bar = menu._hit_slider[8]
+	await mouse_click(Vector2(bar.position.x + 1.0, bar.get_center().y))
+	check(menu.rows[8] == "RESOLUTION|AUTO" and is_zero_approx(locker.resolution) and is_zero_approx(sizing.chosen)
+		and "Auto" in menu.scout, "below half hands the size back to the game")
+	await mouse_click(menu._hit_left[8].get_center())
+	check(menu.rows[8] == "RESOLUTION|AUTO", "and Auto is the end of the line")
 
 	# Click › arrow on POND row (row 0).
 	var pond_before: int = game._pond
@@ -329,8 +355,8 @@ func run() -> void:
 	check(paused and menu.page == Clubhouse.Page.PAUSE, "Esc pauses Free Skate")
 	await mouse_click(row_center(3)) # SETTINGS
 	await frames(3)
-	check(menu.page == Clubhouse.Page.SETTINGS and menu.rows.size() == 8 and not menu.rows[0].begins_with("POND|")
-		and menu.rows[3].begins_with("ANNOUNCERS|") and menu.rows[4].begins_with("GAMEPAD|"),
+	check(menu.page == Clubhouse.Page.SETTINGS and menu.rows.size() == 9 and not menu.rows[0].begins_with("POND|")
+		and menu.rows[3].begins_with("ANNOUNCERS|") and menu.rows[4].begins_with("GAMEPAD|") and menu.rows[7] == "RESOLUTION|AUTO",
 		"Pause Settings omits Pond while exposing Audio, Announcers, and Gamepad layout")
 	await mouse_click(menu._hit_back.get_center())
 	await frames(2)

@@ -88,6 +88,7 @@ static func words(parent: Node3D, text: String, at: Vector3, pixel: float, color
 	label.pixel_size = pixel
 	label.modulate = color
 	label.outline_size = 0
+	label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(label)
 	return label
 
@@ -128,6 +129,131 @@ static func painted(two_sided := true) -> StandardMaterial3D:
 	if two_sided:
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return mat
+
+
+static var _baked_flat_mats: Dictionary = {}
+
+
+static func _baked_flat_mat(rough_bucket: int) -> StandardMaterial3D:
+	if not _baked_flat_mats.has(rough_bucket):
+		var mat := StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo = true
+		mat.vertex_color_is_srgb = true
+		mat.roughness = float(rough_bucket) * 0.1
+		_baked_flat_mats[rough_bucket] = mat
+	return _baked_flat_mats[rough_bucket]
+
+
+static func _can_vcol_merge(mesh: Mesh, mat: Material) -> bool:
+	if not (mesh is PrimitiveMesh) or not (mat is StandardMaterial3D):
+		return false
+	var sm := mat as StandardMaterial3D
+	return sm.albedo_texture == null and not sm.normal_enabled and not sm.emission_enabled \
+		and sm.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and sm.metallic < 0.05 \
+		and not sm.clearcoat_enabled and not sm.vertex_color_use_as_albedo
+
+
+## Collapse static MeshInstance3D children of `group` into at most two merged
+## meshes (shadow-casting body + no-shadow fine detail), merging plain flat
+## primitives by vertex colour so a 100-piece building renders in 1-3 draws.
+## Preserves Lights, Labels, MultiMeshes, Particles and the group node itself.
+static func bake_group(group: Node3D, cast_shadows := true, min_shadow_diag := 0.55) -> void:
+	var items: Array = []  # [{node, xf}]
+	var stack: Array = [[group, Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var pair: Array = stack.pop_back()
+		var parent_node: Node3D = pair[0]
+		var parent_xf: Transform3D = pair[1]
+		for child in parent_node.get_children():
+			if child is MeshInstance3D and child.visible and child.mesh != null:
+				items.append({"node": child, "xf": parent_xf * (child as Node3D).transform})
+			elif child.get_class() == "Node3D":
+				stack.append([child, parent_xf * (child as Node3D).transform])
+	if items.size() < 2:
+		return
+
+	var shdw_vcol: Dictionary = {}  # rough_bucket -> SurfaceTool
+	var trim_vcol: Dictionary = {}
+	var shdw_mats: Dictionary = {}  # Material -> SurfaceTool
+	var trim_mats: Dictionary = {}
+
+	for entry: Dictionary in items:
+		var mi: MeshInstance3D = entry.node
+		var xf: Transform3D = entry.xf
+		var mesh: Mesh = mi.mesh
+		var diag := (xf * mesh.get_aabb()).size.length()
+		var wants_shadow := cast_shadows \
+			and mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF \
+			and diag >= min_shadow_diag
+		var flip := xf.basis.determinant() < 0.0
+		var nrm_basis := xf.basis.inverse().transposed()
+		for s in mesh.get_surface_count():
+			var mat := mi.get_active_material(s)
+			if _can_vcol_merge(mesh, mat):
+				var sm := mat as StandardMaterial3D
+				var rb := clampi(roundi(sm.roughness * 10.0), 0, 10)
+				var dict := shdw_vcol if wants_shadow else trim_vcol
+				var st: SurfaceTool
+				if dict.has(rb):
+					st = dict[rb]
+				else:
+					st = SurfaceTool.new()
+					st.begin(Mesh.PRIMITIVE_TRIANGLES)
+					dict[rb] = st
+				var arrays := mesh.surface_get_arrays(s)
+				var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+				var nrms: Variant = arrays[Mesh.ARRAY_NORMAL]
+				var idx: Variant = arrays[Mesh.ARRAY_INDEX]
+				var count: int = idx.size() if idx != null else verts.size()
+				st.set_color(sm.albedo_color)
+				for k in range(0, count, 3):
+					var i0: int = idx[k] if idx != null else k
+					var i1: int = idx[k + (2 if flip else 1)] if idx != null else (k + (2 if flip else 1))
+					var i2: int = idx[k + (1 if flip else 2)] if idx != null else (k + (1 if flip else 2))
+					for vi: int in [i0, i1, i2]:
+						if nrms != null:
+							st.set_normal((nrm_basis * (nrms as PackedVector3Array)[vi]).normalized())
+						st.add_vertex(xf * verts[vi])
+			else:
+				var dict := shdw_mats if wants_shadow else trim_mats
+				var st: SurfaceTool
+				if dict.has(mat):
+					st = dict[mat]
+				else:
+					st = SurfaceTool.new()
+					st.begin(Mesh.PRIMITIVE_TRIANGLES)
+					dict[mat] = st
+				st.append_from(mesh, s, xf)
+
+	for entry: Dictionary in items:
+		var mi: MeshInstance3D = entry.node
+		mi.get_parent().remove_child(mi)
+		mi.free()
+
+	for pass_i in 2:
+		var is_shdw := pass_i == 0
+		var vcol_dict := shdw_vcol if is_shdw else trim_vcol
+		var mat_dict := shdw_mats if is_shdw else trim_mats
+		if vcol_dict.is_empty() and mat_dict.is_empty():
+			continue
+		var merged := ArrayMesh.new()
+		for rb: int in vcol_dict:
+			var st: SurfaceTool = vcol_dict[rb]
+			st.index()
+			st.set_material(_baked_flat_mat(rb))
+			st.commit(merged)
+		for mat: Variant in mat_dict:
+			var st: SurfaceTool = mat_dict[mat]
+			st.index()
+			if mat != null:
+				st.set_material(mat)
+			st.commit(merged)
+		var out := MeshInstance3D.new()
+		out.name = "BakedBody" if is_shdw else "BakedDetail"
+		out.mesh = merged
+		if not is_shdw:
+			out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		group.add_child(out)
 
 
 ## A tapered limb from a to b with `sides` faces, added to a SurfaceTool.

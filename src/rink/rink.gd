@@ -211,7 +211,7 @@ func _build_banks() -> void:
 	add_child(banks)
 	var clod := Kit.ball(1.0, 1.5, 6)
 	clod.material = make_snow_material()
-	Kit.copies(banks, "ShovelChips", clod, chips)
+	Kit.copies(banks, "ShovelChips", clod, chips, false)
 
 
 ## Colliders: low banks stop a sliding puck, tall invisible walls stop skaters.

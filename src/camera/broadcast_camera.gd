@@ -202,16 +202,7 @@ func _process(dt: float) -> void:
 
 func _place() -> void:
 	_frame()
-	# Restrict far blur to the cinematic shots, keeping the entire playing
-	# surface in focus once the puck drops.
-	var lens := attributes as CameraAttributesPractical
-	lens.dof_blur_far_enabled = use_lens and (attract or closeup or is_instance_valid(showcase) or _opening_left > 0.0 or _celly_mix > 0.12)
-	lens.dof_blur_far_distance = 16.0 if _opening_left > 0.0 else (10.5 if attract else (8.5 if _celly_mix > 0.12 else 7.0))
-	lens.dof_blur_far_distance = lerpf(lens.dof_blur_far_distance, 3.0, _portrait_mix)
-	lens.dof_blur_far_transition = lerpf(16.0, 7.0, _portrait_mix)
-	lens.dof_blur_amount = 0.092 if _opening_left <= 0.0 else 0.075 * smoothstep(0.0, 0.6, _opening_left)
-	if _celly_mix > 0.12 and _opening_left <= 0.0 and not is_instance_valid(showcase) and not attract and not closeup:
-		lens.dof_blur_amount = 0.075 * _celly_mix
+	sync_lens()
 	if _opening_left <= 0.0 or is_instance_valid(showcase) or closeup:
 		return
 	var t := 1.0 - _opening_left / _opening_length
@@ -220,6 +211,31 @@ func _place() -> void:
 	var rise := smoothstep(0.55, 1.0, t)
 	transform = wide.interpolate_with(transform, rise)
 	fov = lerpf(43.0, fov, rise)
+
+
+## Update depth-of-field parameters immediately (including while paused in Settings).
+func sync_lens() -> void:
+	# Restrict far blur to the cinematic shots, keeping the entire playing
+	# surface in focus once the puck drops.
+	var lens := attributes as CameraAttributesPractical
+	if lens == null:
+		return
+	lens.dof_blur_far_enabled = use_lens and (attract or closeup or is_instance_valid(showcase) or _opening_left > 0.0 or _celly_mix > 0.12)
+	lens.dof_blur_far_distance = 16.0 if _opening_left > 0.0 else (10.5 if attract else (8.5 if _celly_mix > 0.12 else 7.0))
+	lens.dof_blur_far_distance = lerpf(lens.dof_blur_far_distance, 3.0, _portrait_mix)
+	lens.dof_blur_far_transition = lerpf(16.0, 7.0, _portrait_mix)
+	lens.dof_blur_amount = 0.092 if _opening_left <= 0.0 else 0.075 * smoothstep(0.0, 0.6, _opening_left)
+	if _celly_mix > 0.12 and _opening_left <= 0.0 and not is_instance_valid(showcase) and not attract and not closeup:
+		lens.dof_blur_amount = 0.075 * _celly_mix
+	# The blur is measured in drawn pixels. When the pond is drawn smaller than
+	# the window (see render_scale.gd) it takes fewer of them to look the same.
+	if is_inside_tree():
+		lens.dof_blur_amount *= get_viewport().scaling_3d_scale
+
+
+## True when the camera is close enough to a skater for skin subsurface scattering to read.
+func is_closeup_view() -> bool:
+	return closeup or is_instance_valid(showcase) or _celly_mix > 0.12
 
 
 ## The broadcast framing for this frame.
