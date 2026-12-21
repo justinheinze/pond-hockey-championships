@@ -17,7 +17,7 @@ GLB_PATH = os.path.normpath(os.path.join(HERE, "..", "models", "skater.glb"))
 REQUIRED = [
     "torso", "head", "stick",
     "thigh_L", "thigh_R", "shin_L", "shin_R", "skate_L", "skate_R",
-    "upper_arm_L", "upper_arm_R", "forearm_L", "forearm_R", "glove_L", "glove_R",
+    "upper_arm_L", "upper_arm_R", "forearm_L", "forearm_R", "glove_L", "glove_R", "glove_top",
     # Gear the game shows or hides per skater.
     "hat_toque", "hat_beanie", "hat_helmet", "hat_cap", "hat_trapper", "hat_band",
     "hair_top", "hair_short", "hair_flow", "beard", "mustache", "shades", "hood",

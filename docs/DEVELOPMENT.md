@@ -31,8 +31,8 @@ On a Mac, double-clicking **Play.command** in Finder does the same. The launcher
 **Package.command** builds the two zips that go on the [releases page](https://github.com/justinheinze/pond-hockey-championships/releases): a Mac app and a Windows program, each with a short **READ ME FIRST** note. It runs on a Mac. Double-click it or run `./Package.command`, and both zips land in `build/dist`:
 
 ```
-build/dist/Pond-Hockey-Championships-0.15.1-Mac.zip        Apple silicon and Intel
-build/dist/Pond-Hockey-Championships-0.15.1-Windows.zip    64-bit Windows 10 and 11
+build/dist/Pond-Hockey-Championships-0.15.2-Mac.zip        Apple silicon and Intel
+build/dist/Pond-Hockey-Championships-0.15.2-Windows.zip    64-bit Windows 10 and 11
 ```
 
 Mac and Windows copies play online together, and everybody needs a copy from the same build.
@@ -89,12 +89,16 @@ The head and neck source is bundled in `art/blender/head.json`. See [head geomet
 
 All eight club crests and the championship emblem in `art/marks` are original SVGs. Run `python3 art/marks/build_ice.py` with Pillow to regenerate the ice grooves and centre seal. The maps are checked in, so playing does not require Python. The interface uses [Archivo](https://github.com/google/fonts/tree/main/ofl/archivo) under the [SIL Open Font License](../art/fonts/archivo/OFL.txt). The weight and width presets live in `src/ui/pond_style.gd`. For jersey numbers and ice lettering, Barlow Condensed comes from [Google Fonts](https://github.com/google/fonts/tree/main/ofl/barlowcondensed) under the [SIL Open Font License](../art/fonts/OFL.txt).
 
-The Blender scene contains 30 objects.
+The Blender scene contains 31 objects.
 
-- **15 moving parts** include `torso`, `head`, `thigh_L/R`, `shin_L/R`, `skate_L/R`, `upper_arm_L/R`, `forearm_L/R`, `glove_L/R` and `stick`.
+- **16 moving parts** include `torso`, `head`, `thigh_L/R`, `shin_L/R`, `skate_L/R`, `upper_arm_L/R`, `forearm_L/R`, `glove_L/R`, `glove_top` and `stick`.
 - **15 pieces of gear** that ride on the head or torso. The game shows the ones a skater has chosen and hides the rest: `hat_toque`, `hat_beanie`, `hat_helmet`, `hat_cap`, `hat_trapper`, `hat_band`, `hair_top`, `hair_short`, `hair_flow`, `beard`, `mustache`, `shades`, `visor`, `hood`, `flannel`.
 
-The blade and shaft share a single mesh with a 53° lie. The stick pivots at the heel and mirrors for a left shot. Each glove turns independently of its cuff. The top hand holds the knob in the palm with the shaft passing between the thumb and index finger. The lower hand slides along the shaft and can let go during a sprint or tuck. If you move the finger pads or change the shaft length, update the grip points in `skater_visual.gd` too.
+The blade and shaft share a single mesh with a 53° lie. The stick pivots at the heel and mirrors for a left shot. Each glove turns independently of its cuff. The knob sits low in front of the top-hand hip. The shaft can rock back onto the heel as far as `SHAFT_LOW` (46°) so the knob can sit at the belt. `TOP_ELBOW_RATE` smooths elbow swings as the arm folds.
+
+The top hand wears `glove_top` (true left-hand chirality for a right shot, mirrored in X onto the right hand for a left shot by `apply_look()`). Its wrist heel and three backhand rolls angle ~52° toward the knob end (ulnar tilt) so the forearm flows naturally into the butt of the stick, with the padded back of the glove facing forward/out, the palm hidden against the knob, the four fingers wrapping over the front and curling underneath (pinky at the knob), and the thumb running down the shaft toward the blade (+Y).
+
+The lower hand wears `glove_L` or `glove_R` palm-up (palm −Z cradling the shaft from below, knuckle row +Z facing down toward the ice, thumb on the outside pointing down the shaft), and slides along the shaft or releases during a sprint or tuck. If you change the pads or shaft length, check `TOP_GRIP` and `TOP_WRIST` in `skater_visual.gd` and the pad positions in `check_glove_shape()` in `locker_regression.gd`.
 
 **To change how the skater looks**, open `skater.blend` in Blender, edit, save, then export:
 

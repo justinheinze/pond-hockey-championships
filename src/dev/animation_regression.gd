@@ -101,6 +101,46 @@ func run() -> void:
 	var rest_skate_span := absf(v._skates[0].position.x - v._skates[1].position.x)
 	check(grip_fits(me, true) and limbs_healthy(me), "resting stance keeps natural grip and healthy limbs")
 
+	# ------------------------------------------- top arm hangs into the knob --
+	var top_i := 0 if me.stick_side > 0 else 1
+	check(v._forearms[top_i].position.y > v._gloves[top_i].position.y,
+		"the top elbow rests above the knob so the forearm drops into it")
+	me.teleport(Vector3(-15, 0, 3), PI * 0.5)
+	p.place(me.get_blade_position())
+	p.attach(me)
+	me.intent_move = Vector2.RIGHT
+	await frames(50)
+	var climb := -INF
+	var elbow_step := 0.0
+	var carry_grip := true
+	var knuckles_down := true
+	var last_elbow := v._forearms[top_i].position - v._upper_arms[top_i].position
+	for f in 100:
+		await process_frame
+		var forearm := v._forearms[top_i]
+		var wrist := forearm.transform * (Vector3.DOWN * SkaterVisual.FOREARM)
+		climb = maxf(climb, rad_to_deg(asin(clampf((wrist.y - forearm.position.y) / SkaterVisual.FOREARM, -1.0, 1.0))))
+		var elbow := forearm.position - v._upper_arms[top_i].position
+		elbow_step = maxf(elbow_step, elbow.distance_to(last_elbow))
+		last_elbow = elbow
+		carry_grip = carry_grip and grip_fits(me) and limbs_healthy(me)
+		# Top glove holds overhand (padded backhand forward/up, palm hidden
+		# against the knob); lower glove stays palm-up (knuckles toward ice).
+		var top_back := v._gloves[top_i].basis.z
+		var low_knuck := v._gloves[1 - top_i].basis.z
+		knuckles_down = knuckles_down \
+			and top_back.y > 0.2 and top_back.dot(v._shaft.basis.z) > 0.5 \
+			and low_knuck.y < -0.3 and low_knuck.dot(v._shaft.basis.z) < -0.5
+	check(me.puck == p and carry_grip, "both hands keep their grip through a carry at speed")
+	check(knuckles_down, "top hand stays overhand and bottom knuckles face the ice through the stride")
+	check(climb < 32.0, "the top forearm does not climb up to the knob during a carry (%.0f degrees)" % climb)
+	check(elbow_step < 0.09, "the top elbow swings without jumping during a carry (%.3f m a frame)" % elbow_step)
+	me.intent_move = Vector2.ZERO
+	me.teleport(Vector3.ZERO, 0.0)
+	p.place(me.get_blade_position())
+	p.attach(me)
+	await frames(12)
+
 	# --------------------------------------------- dekes & puck protect --
 	var dekes_ok := true
 	var legs_wide := false

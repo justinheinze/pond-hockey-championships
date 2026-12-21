@@ -23,7 +23,8 @@ Each body part is its own object whose origin sits at the joint it pivots on:
     skate_L/R    origin: on the ice under the ankle
     upper_arm_L/R  origin: shoulder                elbow at 0.34 m, sleeve to cuff
     forearm_L/R  origin: elbow                     extends down 0.25 m to the wrist
-    glove_L/R    origin: centre of the grip        +up runs through the fingers toward the index
+    glove_L/R    origin: centre of the grip        +up runs down the shaft along the thumb
+    glove_top    origin: on the tape below knob    +up runs down the shaft, cuff angled into knob
     stick        origin: centre of blade heel      shaft up 1.393 m, blade at a 53 degree lie
 
 Keep those names, origins and lengths if you remodel a part and the game will
@@ -1211,57 +1212,191 @@ def build_forearm(side, suffix):
 
 
 def build_glove(side, suffix):
-    """Closed grip with a clear bore along local up. The knuckles point
-    forward, the index finger is highest and the backhand faces outwards.
+    """Both palms support the stick, with the wrist and thumb on the outside
+    of each hand and the four fingers curling up from underneath.
+
+    Work in a cross section of the handle. Positive left is down towards
+    the ice, forward runs from wrist to fingers, up runs towards the blade.
     """
     p = Part("glove_" + suffix)
-
-    def pad(x, y, z, width, height, depth, material="glove"):
-        # Rolled edges on the individual foam blocks leave a narrow channel
-        # of the underlying shell visible as the glove turns.
-        p.loft([(z + depth * t, width * scale, height * scale, y, side * x, 0.27)
-                for t, scale in [(-1, 0.73), (-0.68, 0.97), (0, 1), (0.68, 0.97), (1, 0.73)]],
-               material, axis="fwd", sides=12)
-
-    # Leather palm narrows toward the shaft, backed by four padded rolls.
+    # Flat leather bed below the tape, rising into the heel of the hand.
     p.loft([
-        (-0.133, 0.034, 0.041, 0, side * 0.012),
-        (-0.095, 0.052, 0.059, 0, side * 0.012),
-        (-0.067, 0.049, 0.065, 0, side * 0.014),
-        (-0.040, 0.040, 0.065, 0, side * 0.023),
-        (-0.018, 0.023, 0.063, 0, side * 0.040),
-        (0.016, 0.022, 0.060, 0, side * 0.041),
-        (0.032, 0.016, 0.056, 0, side * 0.041),
-    ], ["glove_trim", "palm", "palm", "palm", "glove_trim", "glove_trim"], axis="fwd")
-    # A dark gusset joins the rolls and individual finger stalls.
-    pad(0.049, 0, -0.028, 0.015, 0.063, 0.073, "dark")
-    pad(0.001, 0, 0.037, 0.046, 0.060, 0.012, "dark")
-    pad(-0.031, 0, 0.006, 0.012, 0.059, 0.033, "dark")
-    for i in range(4):
-        pad(0.060, 0, -0.087 + 0.029 * i, 0.019, 0.069 - 0.001 * i, 0.014)
-    pad(0.021, -0.061, -0.045, 0.031, 0.013, 0.044, "glove_trim")
+        (-0.125, 0.032, 0.042, -0.005, 0.030),
+        (-0.090, 0.044, 0.054, -0.005, 0.030),
+        (-0.058, 0.038, 0.060, -0.004, 0.031),
+        (-0.038, 0.027, 0.061, -0.003, 0.035),
+        (-0.016, 0.020, 0.058, -0.003, 0.037),
+        (0.009, 0.019, 0.055, -0.002, 0.037),
+        (0.031, 0.014, 0.050, -0.002, 0.033),
+    ], ["glove_trim", "palm", "palm", "palm", "palm", "glove_trim"], axis="fwd")
+    # Three backhand rolls run underneath the palm from cuff to knuckles.
+    for i in range(3):
+        fwd = -0.082 + 0.028 * i
+        p.loft([(fwd + t * 0.013, 0.016 * scale, (0.056 + i * 0.002) * scale,
+                 -0.004, 0.060 - 0.002 * i, 0.27)
+                for t, scale in [(-1, 0.81), (-0.74, 0.98), (0, 1), (0.74, 0.98), (1, 0.81)]],
+               "glove", axis="fwd", sides=12)
 
-    # Four hooked fingers, each with separate proximal and fingertip pads.
-    # In side view the knuckles wrap over the far edge of the handle, then
-    # fold back towards the palm. The little finger is shorter.
-    for i, y in enumerate((-0.048, -0.016, 0.016, 0.048)):
-        reach = (0.049, 0.056, 0.058, 0.055)[i]
-        pad(0.043, y, 0.018, 0.024, 0.015, reach * 0.48)
-        pad(0.005, y, reach - 0.012, 0.032, 0.0155, 0.016, "glove_trim")
-        pad(0.005, y, reach + 0.001, 0.030, 0.0145, 0.012)
-        pad(-0.033, y, 0.016, 0.016, 0.015, reach * 0.54)
-        pad(-0.032, y, -0.019, 0.014, 0.014, 0.014, "glove_trim")
+    def curl(up, half_width, sections, material):
+        # Sections give angle, inner radius and outer radius. Start under
+        # the shaft (0 degrees), turn up the far face (90) and over it (180).
+        start = len(p.bm.verts)
+        p.loft([(math.radians(angle), (outer - inner) / 2, half_width, up,
+                 (outer + inner) / 2, 0.29) for angle, inner, outer in sections],
+               material, sides=12)
+        for v in p.bm.verts[start:]:
+            radius, across, angle = v.co
+            v.co = P(radius * math.cos(angle), radius * math.sin(angle), -across)
 
-    # Two-piece thumb guard crosses the index finger from the palm side.
-    p.loft([(-0.095, 0.025, 0.028, 0.036, -side * 0.015),
-            (-0.062, 0.027, 0.029, 0.048, -side * 0.031),
-            (-0.042, 0.024, 0.025, 0.053, -side * 0.043),
-            (-0.029, 0.019, 0.020, 0.052, -side * 0.048)], "glove", axis="fwd")
-    pad(-0.050, 0.044, -0.010, 0.018, 0.021, 0.029, "glove_trim")
-    pad(-0.059, 0.044, -0.010, 0.013, 0.018, 0.025)
+    # A continuous gusset joins the four fingers. The index and middle
+    # fingertips reach farther around the tape than the little finger.
+    curl(0.001, 0.053, [(a, 0.021, 0.038) for a in range(10, 171, 20)], "dark")
+    for i, up in enumerate((-0.038, -0.010, 0.019, 0.048)):
+        finger = 3 - i
+        reach = (0.061, 0.065, 0.063, 0.056)[finger]
+        curl(up, 0.0135, [(-10, 0.029, reach - 0.005), (-3, 0.020, reach),
+                          (20, 0.020, reach + 0.002), (45, 0.023, reach),
+                          (54, 0.029, reach - 0.008)], "glove")
+        curl(up, 0.0135, [(55, 0.028, reach - 0.009), (64, 0.023, reach),
+                          (88, 0.021, reach), (108, 0.021, reach - 0.004),
+                          (117, 0.026, reach - 0.013)], "glove")
+        curl(up, 0.013, [(118, 0.027, 0.042), (130, 0.021, 0.051),
+                         (153, 0.020, 0.047), (172 - 4 * finger, 0.020, 0.043),
+                         (191 - 5 * finger, 0.025, 0.036)], "glove_trim")
+
+    # Hinged thumb guard lies lengthwise along the tape towards the blade.
+    thumb = [(0.000, 0.018, 0.023, -0.065, 0.014),
+             (0.017, 0.027, 0.027, -0.053, 0.002),
+             (0.032, 0.028, 0.025, -0.046, -0.012),
+             (0.044, 0.025, 0.021, -0.036, -0.024),
+             (0.053, 0.022, 0.022, -0.028, -0.030),
+             (0.057, 0.018, 0.019, -0.023, -0.032),
+             (0.061, 0.021, 0.020, -0.018, -0.034),
+             (0.070, 0.021, 0.021, -0.008, -0.035),
+             (0.078, 0.020, 0.021, -0.004, -0.035),
+             (0.092, 0.016, 0.017, -0.002, -0.031),
+             (0.098, 0.010, 0.012, -0.002, -0.027)]
+    p.loft(thumb, ["glove"] * 4 + ["glove_trim"] * 2 + ["glove"] * 4, sides=16)
+
+    # Godot hand frame: +Y along the shaft towards the blade, +Z down through
+    # the back of the hand (palm faces -Z), wrist at +side * X.
+    shot = -side
+    for v in p.bm.verts:
+        v.co.x, v.co.y = -shot * v.co.y, -v.co.x
     elbow = HIP_HEIGHT + SHOULDER_UP - UPPER_ARM
     obj = p.build((side * SHOULDER_HALF_WIDTH, 0, elbow - FOREARM - WRIST_TO_GRIP))
-    obj.rotation_euler.x = math.pi / 2  # Point down in Blender's rest pose.
+    obj.rotation_euler.y = side * math.pi / 2
+
+
+def build_glove_top():
+    """True left-hand top glove with ~52 deg ulnar wrist tilt toward the knob.
+
+    In Godot's hand frame: +Y runs down the shaft toward the blade (pinky at
+    the knob -Y, index and thumb at +Y), +Z faces out through the padded back
+    of the glove (palm faces -Z against the knob), -X is the finger wrap side,
+    and the wrist cuff enters at (+0.042, -0.082, +0.020). Godot mirrors this
+    mesh in X for a left-handed shot to produce an exact right-hand top glove.
+    """
+    p = Part("glove_top")
+
+    def curved_loft(rings, material, sides=24, smooth=True):
+        """Loft along a curved palm/wrist centerline in the (fwd, up) plane.
+        Each ring is (fwd, up, left, hw_left, hd_width, tilt_deg, corner).
+        """
+        loops = []
+        for fwd_c, up_c, left_c, hw, hd, tilt_deg, corner in rings:
+            th = math.radians(tilt_deg)
+            ct, st = math.cos(th), math.sin(th)
+            power = 2.0 / (2.0 + (0.5 - corner) * 10.0)
+            loop = []
+            for k in range(sides):
+                ang = 2.0 * math.pi * k / sides
+                ca, sa = math.cos(ang), math.sin(ang)
+                x = hw * math.copysign(abs(ca) ** power, ca)
+                y = hd * math.copysign(abs(sa) ** power, sa)
+                loop.append(p.bm.verts.new(P(left_c + x, fwd_c - y * st, up_c + y * ct)))
+            loops.append(loop)
+        bands = [material] * (len(loops) - 1) if isinstance(material, str) else material
+        for a, b, band in zip(loops, loops[1:], bands):
+            faces = [p.bm.faces.new((a[i], a[(i + 1) % sides], b[(i + 1) % sides], b[i]))
+                     for i in range(sides)]
+            p._finish_faces(faces, band, smooth)
+        p._finish_faces([p.bm.faces.new(list(reversed(loops[0])))], bands[0], False)
+        p._finish_faces([p.bm.faces.new(loops[-1])], bands[-1], False)
+
+    # Palm bed stays flat under all four fingers before curving into the
+    # ~52 deg ulnar-tilted heel and wrist cuff.
+    curved_loft([
+        (-0.056, -0.106, 0.017, 0.032, 0.042, 54.0, 0.44),
+        (-0.042, -0.082, 0.022, 0.040, 0.050, 50.0, 0.44),
+        (-0.031, -0.054, 0.028, 0.038, 0.056, 36.0, 0.42),
+        (-0.024, -0.026, 0.034, 0.027, 0.059, 16.0, 0.44),
+        (-0.016, -0.003, 0.037, 0.020, 0.058,  0.0, 0.44),
+        ( 0.009, -0.002, 0.037, 0.019, 0.055,  0.0, 0.44),
+        ( 0.031, -0.002, 0.033, 0.014, 0.050,  0.0, 0.44),
+    ], ["glove_trim", "palm", "palm", "palm", "palm", "glove_trim"])
+
+    # Three articulated backhand rolls following the ulnar tilt from wrist to knuckles.
+    for i, (fc, uc, lc, tilt_deg, width) in enumerate([
+        (-0.040, -0.068, 0.054, 44.0, 0.054),
+        (-0.029, -0.040, 0.058, 26.0, 0.057),
+        (-0.021, -0.008, 0.059,  6.0, 0.059),
+    ]):
+        th = math.radians(tilt_deg)
+        ct, st = math.cos(th), math.sin(th)
+        rings = []
+        for t, scale in [(-1, 0.81), (-0.74, 0.98), (0, 1), (0.74, 0.98), (1, 0.81)]:
+            ds = t * 0.013
+            rings.append((fc + ds * ct, uc + ds * st, lc,
+                          0.016 * scale, width * scale, tilt_deg, 0.27))
+        curved_loft(rings, "glove", sides=12)
+
+    def curl(up, half_width, sections, material):
+        start = len(p.bm.verts)
+        p.loft([(math.radians(angle), (outer - inner) / 2, half_width, up,
+                 (outer + inner) / 2, 0.29) for angle, inner, outer in sections],
+               material, sides=12)
+        for v in p.bm.verts[start:]:
+            radius, across, angle = v.co
+            v.co = P(radius * math.cos(angle), radius * math.sin(angle), -across)
+
+    # Four true left-hand fingers: pinky at knob (-0.038), index toward blade (+0.048).
+    curl(0.001, 0.053, [(a, 0.021, 0.038) for a in range(10, 171, 20)], "dark")
+    for i, up in enumerate((-0.038, -0.010, 0.019, 0.048)):
+        finger = 3 - i
+        reach = (0.061, 0.065, 0.063, 0.056)[finger]
+        curl(up, 0.0135, [(-10, 0.029, reach - 0.005), (-3, 0.020, reach),
+                          (20, 0.020, reach + 0.002), (45, 0.023, reach),
+                          (54, 0.029, reach - 0.008)], "glove")
+        curl(up, 0.0135, [(55, 0.028, reach - 0.009), (64, 0.023, reach),
+                          (88, 0.021, reach), (108, 0.021, reach - 0.004),
+                          (117, 0.026, reach - 0.013)], "glove")
+        curl(up, 0.013, [(118, 0.027, 0.042), (130, 0.021, 0.051),
+                         (153, 0.020, 0.047), (172 - 4 * finger, 0.020, 0.043),
+                         (191 - 5 * finger, 0.025, 0.036)], "glove_trim")
+
+    # Hinged left-hand thumb guard starting from the tilted heel and lying
+    # lengthwise down the shaft toward the blade.
+    thumb = [(-0.020, 0.019, 0.023, -0.052, 0.015),
+             ( 0.002, 0.027, 0.027, -0.047, 0.002),
+             ( 0.022, 0.027, 0.025, -0.042, -0.012),
+             ( 0.040, 0.025, 0.022, -0.033, -0.024),
+             ( 0.053, 0.022, 0.022, -0.026, -0.030),
+             ( 0.058, 0.018, 0.019, -0.022, -0.032),
+             ( 0.063, 0.021, 0.020, -0.017, -0.034),
+             ( 0.072, 0.021, 0.021, -0.008, -0.035),
+             ( 0.080, 0.020, 0.021, -0.004, -0.035),
+             ( 0.092, 0.016, 0.017, -0.002, -0.031),
+             ( 0.098, 0.010, 0.012, -0.002, -0.027)]
+    p.loft(thumb, ["glove"] * 4 + ["glove_trim"] * 2 + ["glove"] * 4, sides=16)
+
+    # True left-hand mapping (shot = -1.0): gx = -fwd, gy = +up, gz = +left.
+    for v in p.bm.verts:
+        v.co.x, v.co.y = v.co.y, -v.co.x
+    stick = bpy.data.objects["stick"]
+    obj = p.build((0, 0, 0))
+    obj.location = stick.location + stick.rotation_euler.to_matrix() @ P(0, 0, 1.315)
+    obj.rotation_euler.x = stick.rotation_euler.x + math.pi
 
 
 def build_stick():
@@ -1314,7 +1449,7 @@ def build_stick():
                              (1.034, "shaft"), (1.048, "shaft_accent"), (1.217, "shaft")]:
         rings.append((height, 0.012, 0.016, 0, 0, 0.16))
         bands.append(material)
-    # Raised overlapping wraps, then a wider stop just beyond the pinky.
+    # Raised overlapping wraps, then a wider stop at the end of the grip.
     for i in range(8):
         z = 1.218 + 0.018 * i
         rings.extend([(z, 0.0138, 0.0178, 0, 0, 0.25), (z + 0.017, 0.013, 0.017, 0, 0, 0.25)])
@@ -1402,6 +1537,7 @@ def main():
         build_forearm(side, suffix)
         build_glove(side, suffix)
     build_stick()
+    build_glove_top()
     bpy.ops.wm.save_as_mainfile(filepath=BLEND_PATH)
     export_glb(GLB_PATH)
     export_spectator()

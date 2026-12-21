@@ -61,13 +61,15 @@ const NECK_UP := 0.60
 const UPPER_ARM := 0.34
 const FOREARM := 0.25
 const WRIST_TO_GRIP := 0.09
+const TOP_WRIST := Vector3(0.042, -0.082, 0.022)
 const ARM_REACH := UPPER_ARM + FOREARM + WRIST_TO_GRIP - 0.012
 const TOP_GRIP := 1.315
-# Where the shaft seats inside the top palm and curled fingers.
-const TOP_EXIT := TOP_GRIP - 0.012
-const GLOVE_V := Vector3(-0.018, 0.014, 0.012)
 const HEEL_HEIGHT := 0.04
 const STICK_LIE := deg_to_rad(53.0)
+## The shaft may rock back onto the heel this far, which brings the knob down to the belt.
+const SHAFT_LOW := deg_to_rad(46.0)
+## How fast the top elbow may swing around the arm, in radians a second.
+const TOP_ELBOW_RATE := 7.0
 const FORWARD := Vector3(0.0, 0.0, 1.0)
 
 ## Materials the game recolours, by their name in Blender. Each skater gets
@@ -95,7 +97,10 @@ var _skates: Array[Node3D] = []
 var _upper_arms: Array[Node3D] = []
 var _forearms: Array[Node3D] = []
 var _gloves: Array[Node3D] = []
-var _wrist_forward: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _sliding_gloves: Array[Node3D] = []
+var _knob_glove: Node3D
+var _grip_roll: Array[float] = [0.0, 0.0]
+var _top_pole := Vector3.ZERO   ## which way the top elbow bent last frame
 var _shaft: Node3D
 var _stick_mesh: Node3D
 var _aim_line: MeshInstance3D
@@ -263,8 +268,9 @@ func _process(dt: float) -> void:
 		_one_ramp = 0
 		_cheer = 0
 		_cheer_time = 0
-		_grip = Vector3(-stick_x * 0.23, 0.085, 0.40)
-		_wrist_forward.fill(Vector3.ZERO)
+		_grip = Vector3(-stick_x * 0.30, 0.085, 0.28)
+		_grip_roll.fill(0.0)
+		_top_pole = Vector3.ZERO
 		_fore = 1.0
 		_blade_pos = skater.blade_local() / visual_scale
 		_cloth_pos = Vector3.ZERO
@@ -439,7 +445,7 @@ func _process(dt: float) -> void:
 	# Weight shift on shots, passes, dekes, pokes, and physical hits.
 	hips.x += coil_sign * 0.055 * _load - stick_x * float(shot_prof["side"]) * 0.085 * _finish
 	hips.z += float(shot_prof["lunge"]) * _finish - 0.035 * _load + 0.055 * _pass_follow + 0.14 * _poke - 0.035 * _catch
-	hips.x += skill.side * (0.15 * fake - 0.11 * toe_drag - 0.15 * loose_arc - 0.14 * tuck_arc + 0.09 * kick_arc)
+	hips.x += skill.side * (0.15 * fake - 0.11 * toe_drag - 0.15 * loose_arc - 0.14 * tuck_arc + 0.09 * kick_arc) - 0.06 * _handling * (1.0 - _finish)
 	hips.x += -signf(skater.deke) * 0.08 * _protect if absf(skater.deke) > 0.1 else stick_x * 0.06 * _protect
 	hips += local_hit * (0.12 * _bump + 0.13 * _bumped)
 	if _fall_sprawl > 0.0:
@@ -940,18 +946,23 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	var top_shoulder := body * Vector3(-stick_x * _shoulder_width, SHOULDER_UP + 0.014 * reach, roll)
 	var low_shoulder := body * Vector3(stick_x * _shoulder_width, SHOULDER_UP - 0.014 * reach, -roll)
 
-	# Lead with the knob in front of the jersey. Carry it across the body
-	# on the backhand and make room for the knees as the skater crouches.
+	# Carry the knob in front of the top-hand hip. Bring it across the body
+	# on the backhand, and out in front of the jersey to shoot.
 	var backhand := smoothstep(-0.10, 0.60, -stick_x * _blade_pos.x)
 	var close := 1.0 - smoothstep(0.5, 0.95, Vector2(_blade_pos.x, _blade_pos.z).length())
 	var thru_legs := sin(PI * skill.progress) if skill.move == SkateSkills.Move.LEGS else 0.0
+	var shooting := smoothstep(0.0, 0.35, maxf(_load, _finish))
 	var grip := Vector3(
-		-stick_x * (0.23 - 0.22 * backhand + 0.12 * _load + 0.08 * _poke) + 0.025 * weight,
+		-stick_x * (0.30 - 0.07 * shooting + 0.12 * backhand * (1.0 - _finish) + 0.12 * _load + 0.08 * _poke) + 0.025 * weight,
 		0.085 + 0.07 * backhand + 0.14 * _load + 0.16 * _finish - 0.08 * _block_pose + 0.12 * close
 			- 0.10 * thru_legs + 0.14 * _lift + 0.10 * _stick_lock + 0.05 * _pass_follow,
-		0.40 + 0.12 * backhand + 0.08 * _drive + 0.085 * _finish - 0.05 * _catch + 0.16 * _poke - 0.08 * thru_legs)
+		0.28 + 0.12 * shooting + 0.08 * backhand + 0.08 * _drive + 0.085 * _finish - 0.05 * _catch + 0.16 * _poke - 0.08 * thru_legs)
 	_grip = _grip.lerp(grip, 1.0 - exp(-16.0 * dt))
 	var top := hips + _grip.rotated(Vector3.UP, chest_yaw)
+	# Keep the knob out in front as the shoulders turn through a backhand.
+	# Otherwise the wrist can fold all the way into the shoulder.
+	if skill.shot == "BACKHAND":
+		top += Vector3(stick_x * 0.14, 0, 0.14) * _finish
 
 	var reach_out := (_blade_pos - top).slide(Vector3.UP)
 	var natural := reach_out.normalized() if reach_out.length() > 0.05 else FORWARD
@@ -1041,24 +1052,30 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 				heel = heel.lerp(w_heel, _cheer)
 
 	var spacing := 0.375 + 0.13 * _load - 0.11 * backhand - 0.04 * _finish + 0.04 * _pass_load
-	var horizontal := ((top - heel) / TOP_GRIP).slide(Vector3.UP).limit_length(cos(STICK_LIE))
+	var horizontal := ((top - heel) / TOP_GRIP).slide(Vector3.UP).limit_length(cos(SHAFT_LOW))
 	# Let the knob travel out to the top-hand side when the puck moves in.
 	# A vertical shaft lifts the heel and drives the upper glove into the chin.
 	var carry := _drive * (1.0 - backhand) * (1.0 - maxf(_load, _finish))
 	carry *= 1.0 - maxf(_one_hand, maxf(_cheer, _fall_sprawl))
 	var spread := sqrt(maxf(0.0, pow(cos(STICK_LIE), 2) - horizontal.z * horizontal.z))
+	spread = maxf(spread, -stick_x * horizontal.x)
 	horizontal.x = lerpf(horizontal.x, -stick_x * spread, carry * smoothstep(0.05, 0.32, -stick_x * horizontal.x))
 	var planted := horizontal + Vector3.UP * sqrt(1.0 - horizontal.length_squared())
 	var lift := maxf(maxf(_one_hand, maxf(_fall_sprawl, _cheer)), smoothstep(0.0, 0.30, heel.y - HEEL_HEIGHT))
 	var along := planted.slerp((top - heel).normalized(), lift)
 	var both := along
-	var top_reach := UPPER_ARM + FOREARM - 0.01 - 0.06 * backhand
-	var low_reach := ARM_REACH - 0.06 * backhand
+	var top_reach := UPPER_ARM + FOREARM - 0.01 - 0.06 * backhand - 0.08 * _fall_sprawl
+	var low_reach := ARM_REACH - 0.06 * backhand - 0.07 * thru_legs
 	for step in 4:
+		both = _clear_axis(heel, both, top_shoulder, TOP_GRIP, 0.26, Vector3(stick_x, -0.4, 0.5))
 		both = _reach_axis(heel, both, low_shoulder, TOP_GRIP - spacing + 0.10, low_reach)
 		both = _reach_axis(heel, both, top_shoulder, TOP_GRIP, top_reach)
-	var single := _reach_axis(heel, along, top_shoulder, TOP_GRIP, top_reach)
+	var single := _clear_axis(heel, along, top_shoulder, TOP_GRIP, 0.26, Vector3(stick_x, -0.4, 0.5))
+	single = _clear_axis(heel, single, top_shoulder, TOP_GRIP + 0.08, 0.20, Vector3(stick_x, -0.4, 0.5))
+	single = _reach_axis(heel, single, top_shoulder, TOP_GRIP, top_reach)
 	along = both.lerp(single, release).normalized()
+	if _fall_sprawl > 0.0:
+		along = _clear_axis(heel, along, top_shoulder, TOP_GRIP + 0.08, 0.18, Vector3(stick_x, -0.4, 0.5))
 	var square := Vector3.UP.slide(along)
 	if square.length_squared() < 0.001:
 		square = toe.slide(along)
@@ -1077,63 +1094,139 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	var lower_hand := on_shaft.lerp(free_hand, release)
 
 	var top_index := 0 if stick_x < 0 else 1
-	_pose_top_hand(dt, top_index, -stick_x, top_shoulder, -along)
-	_pose_lower_hand(dt, 1 - top_index, stick_x, low_shoulder, lower_hand, along, release)
+	_pose_top_hand(dt, top_index, -stick_x, top_shoulder)
+	_pose_lower_hand(dt, 1 - top_index, stick_x, low_shoulder, lower_hand, release)
 
 
-## Seat the knob in the palm. Keep the elbow low and out to the side, align
-## the cuff with the forearm, and roll the back of the glove up and forward.
-func _pose_top_hand(dt: float, i: int, side: float, shoulder: Vector3, down: Vector3) -> void:
-	var contact := _shaft.transform * (Vector3.UP * TOP_EXIT)
-	var raised := smoothstep(-0.10, 0.25, contact.y - shoulder.y)
-	var pole := Vector3(side * 0.82, lerpf(0.10, -0.60, raised) - 0.70 * _drive, -0.58)
-	var pre_elbow := _solve_joint(shoulder, contact, UPPER_ARM, FOREARM + WRIST_TO_GRIP, pole)
-	var reach := (contact - pre_elbow).normalized()
-	var bend := minf(reach.angle_to(down) * 0.40, deg_to_rad(28.0))
-	var bend_axis := reach.cross(down)
-	var knuck := reach.rotated(bend_axis.normalized(), bend) if bend_axis.length_squared() > 0.0001 else reach
-	var back := _wrist_roll(dt, i, knuck, Vector3(-side * 0.05, 0.70, 0.70))
-	var gx := back * side
-	var gy := knuck.cross(gx).normalized()
-	var grip := Basis(gx, gy, knuck)
-	var hand := contact - grip * Vector3(GLOVE_V.x * side, GLOVE_V.y, GLOVE_V.z)
-	_pose_arm(i, side, shoulder, hand, grip, pole)
+## Real NHL / foosball top-hand grip: wrist enters the knob end at an ulnar
+## tilt (~52 deg), padded back of the glove faces forward/out (palm hidden
+## behind/on top of the knob), fingers wrap over the front and curl under,
+## and the thumb runs down the shaft toward the blade.
+func _pose_top_hand(dt: float, i: int, side: float, shoulder: Vector3) -> void:
+	var hand := _shaft.transform * (Vector3.UP * TOP_GRIP)
+	# Relax the top shoulder as the hand drops to the belt. Ease off when
+	# the arm reaches up or out so the sleeve stays seated on the shoulder.
+	var relax := smoothstep(0.15, 0.34, shoulder.y - hand.y)
+	shoulder.y -= 0.045 * relax * (1.0 - smoothstep(0.4, 0.55, shoulder.distance_to(hand)))
+	var target := _overhand_angle(side)
+	var angle := move_toward(_grip_roll[i], target, 18.0 * dt)
+	_grip_roll[i] = angle
+	var grip := _overhand_basis(angle)
+	var wrist_local := Vector3(side * TOP_WRIST.x, TOP_WRIST.y, TOP_WRIST.z)
+	var wrist := Transform3D(grip, hand) * wrist_local
+	var pole := _top_elbow(side, shoulder, wrist).normalized()
+	# A folded arm can ask for the elbow on the other side from one frame to the
+	# next. Swing it there instead of letting it jump.
+	var line := (wrist - shoulder).normalized()
+	var last := _top_pole.slide(line)
+	if last.length_squared() > 0.01:
+		last = last.normalized()
+		var turn := last.angle_to(pole)
+		if turn > TOP_ELBOW_RATE * dt:
+			pole = last.slerp(pole, TOP_ELBOW_RATE * dt / turn).normalized()
+	_top_pole = pole
+	_pose_arm_at(i, shoulder, hand, grip, wrist_local, pole)
 
 
-## The lower hand slides on the shaft, with the thumb toward the knob.
-func _pose_lower_hand(dt: float, i: int, side: float, shoulder: Vector3, hand: Vector3, axis: Vector3, release: float) -> void:
+## Which way the top elbow bends. It hangs tucked outside and behind the ribs,
+## and in a deep crouch swings out just enough to stay level with the knob
+## wrist so the forearm never climbs steeply upward into the cuff.
+func _top_elbow(side: float, shoulder: Vector3, wrist: Vector3) -> Vector3:
+	var span := wrist - shoulder
+	var hang := Vector3(side * 0.55, -0.45, -0.75)
+	var lower := FOREARM
+	var dist := minf(span.length(), UPPER_ARM + lower - 0.002)
+	if dist < 0.05:
+		return hang
+	var dir := span / span.length()
+	var rise := Vector3.UP.slide(dir)
+	var steep := rise.length()
+	var foot := (UPPER_ARM * UPPER_ARM + dist * dist - lower * lower) / (2.0 * dist)
+	var radius := sqrt(maxf(0.0, UPPER_ARM * UPPER_ARM - foot * foot))
+	hang = hang.slide(dir)
+	if steep < 0.05 or radius < 0.02 or hang.length_squared() < 0.0001:
+		return hang
+	hang = hang.normalized()
+	rise /= steep
+	# Level with the ice and out from the body. No sign test here: one would flip
+	# the elbow to the other side of the arm as the hand crosses the chest.
+	var level := dir.cross(rise) * -side
+	# Swing around the shoulder-to-wrist line, measured from straight down.
+	var floor_y := minf(wrist.y - 0.02, shoulder.y - 0.08)
+	var need := (floor_y - shoulder.y - dir.y * foot) / (radius * steep)
+	var swing := acos(clampf(-need, -0.45, 1.0))
+	swing += atan2(hang.dot(level), -hang.dot(rise)) * (1.0 - smoothstep(0.0, 0.6, swing))
+	return level * sin(swing) - rise * cos(swing)
+
+
+## Keep the sliding hand on the same side of the shaft as the top palm.
+func _pose_lower_hand(dt: float, i: int, side: float, shoulder: Vector3, hand: Vector3, release: float) -> void:
 	var pole := Vector3(side * 0.72, -0.35, -0.78)
 	var elbow := _solve_joint(shoulder, hand, UPPER_ARM, FOREARM + WRIST_TO_GRIP, pole)
 	var span := hand - elbow
 	var reach := span.normalized() if span.length_squared() > 0.000001 else FORWARD
-	var shaft := axis.normalized() if axis.length_squared() > 0.000001 else Vector3.UP
-	var forward := _wrist_roll(dt, i, shaft, reach + FORWARD * 0.35)
-	var grip := Basis(shaft.cross(forward), shaft, forward).orthonormalized()
+	var grip := _palm_up(dt, i, side, reach, false)
 	if release > 0.0:
 		var thumb := Vector3.UP.slide(reach)
 		if thumb.length_squared() < 0.001:
 			thumb = FORWARD.slide(reach)
-		thumb = thumb.normalized() if thumb.length_squared() > 0.000001 else Vector3.RIGHT
-		var free_grip := Basis(thumb.cross(reach), thumb, reach).orthonormalized()
+		thumb = thumb.normalized()
+		var across := -side * reach
+		var free_grip := Basis(across, thumb, across.cross(thumb)).orthonormalized()
 		grip = grip.slerp(free_grip, release)
 	_pose_arm(i, side, shoulder, hand, grip, pole)
 
 
-func _wrist_roll(dt: float, i: int, axis: Vector3, target: Vector3) -> Vector3:
-	var flat_target := target.slide(axis)
-	var forward := flat_target.normalized() if flat_target.length_squared() > 0.000001 else _basis_along(axis).z
-	var flat_last := _wrist_forward[i].slide(axis)
-	if flat_last.length_squared() > 0.000001:
-		var last := flat_last.normalized()
-		var turn := last.signed_angle_to(forward, axis)
-		forward = last.rotated(axis, clampf(turn, -12.0 * dt, 12.0 * dt)).normalized()
-	_wrist_forward[i] = forward
-	return forward
+## Overhand / foosball roll around the shaft for the top hand.
+## At angle = 0 the back of the glove faces +shaft.z (up/forward). Positive
+## side * angle rolls the back of the glove outward toward the top-hand side
+## (opening the blade on a backhand); rolling toward 0 closes the blade on a
+## forehand shot follow-through.
+func _overhand_angle(side: float) -> float:
+	var shaft := _shaft.basis
+	var back := 1.0 - smoothstep(-0.20, 0.28, shaft.y.x * side)
+	var angle := lerpf(0.60, 0.32, back) - 0.28 * _finish * (1.0 - back)
+	return side * angle
 
 
-func _pose_arm(i: int, side: float, shoulder: Vector3, hand: Vector3, grip: Basis, pole: Vector3) -> void:
+func _overhand_basis(angle: float) -> Basis:
+	var shaft := _shaft.basis
+	var back := shaft.z * cos(angle) + shaft.x * sin(angle)
+	var across := -shaft.x * cos(angle) + shaft.z * sin(angle)
+	return Basis(across, -shaft.y, back)
+
+
+## The shaft frame's +Z is the projection of up onto the cross section.
+## Start the lower glove with its palm on that axis and roll toward the
+## forearm within the lower half of the shaft, keeping knuckles below it.
+func _palm_up_angle(hand_side: float, reach: Vector3, top: bool) -> float:
+	var shaft := _shaft.basis
+	var shot := hand_side if top else -hand_side
+	var back := 1.0 - smoothstep(-0.20 if top else -0.40, 0.28 if top else 0.35, shaft.y.x * shot)
+	var lim := lerpf(0.96, 1.24, back)
+	return clampf(atan2(hand_side * shaft.z.dot(reach), -hand_side * shaft.x.dot(reach)), -lim, lim)
+
+
+func _palm_up_basis(angle: float) -> Basis:
+	var shaft := _shaft.basis
+	var across := shaft.x * cos(angle) - shaft.z * sin(angle)
+	return Basis(across, -shaft.y, across.cross(-shaft.y))
+
+
+func _palm_up(dt: float, i: int, hand_side: float, reach: Vector3, top: bool) -> Basis:
+	var target := _palm_up_angle(hand_side, reach, top)
+	var angle := move_toward(_grip_roll[i], target, 18.0 * dt)
+	_grip_roll[i] = angle
+	return _palm_up_basis(angle)
+
+
+func _pose_arm(i: int, hand_side: float, shoulder: Vector3, hand: Vector3, grip: Basis, pole: Vector3) -> void:
+	_pose_arm_at(i, shoulder, hand, grip, Vector3(hand_side * WRIST_TO_GRIP, -0.005, 0.030), pole)
+
+
+func _pose_arm_at(i: int, shoulder: Vector3, hand: Vector3, grip: Basis, wrist_local: Vector3, pole: Vector3) -> void:
 	_gloves[i].transform = Transform3D(grip, hand)
-	var wrist := hand - grip.z * WRIST_TO_GRIP + grip.x * side * 0.012
+	var wrist := _gloves[i].transform * wrist_local
 	var reach := wrist - shoulder
 	shoulder += reach.normalized() * clampf(reach.length() - UPPER_ARM - FOREARM, 0.0, 0.04)
 	var elbow := _solve_joint(shoulder, wrist, UPPER_ARM, FOREARM, pole)
@@ -1156,6 +1249,27 @@ func _reach_axis(heel: Vector3, along: Vector3, shoulder: Vector3, distance: flo
 	if tangent.length_squared() < 0.0001:
 		tangent = _basis_along(axis).z
 	return axis * cosine + tangent.normalized() * sqrt(1.0 - cosine * cosine)
+
+
+## Keep the knob from jamming straight back into the shoulder socket when a
+## follow-through brings the blade up close to the body.
+func _clear_axis(heel: Vector3, along: Vector3, shoulder: Vector3, distance: float, clearance: float, fallback: Vector3) -> Vector3:
+	var delta := shoulder - heel
+	var length := delta.length()
+	if length < 0.001:
+		return along
+	var axis := delta / length
+	var cosine := (length * length + distance * distance - clearance * clearance) / (2.0 * length * distance)
+	if along.dot(axis) <= cosine or cosine <= -1.0:
+		return along
+	if cosine >= 1.0:
+		return along
+	var tangent := along.slide(axis)
+	if tangent.length_squared() < 0.0004:
+		tangent = fallback.slide(axis)
+	if tangent.length_squared() < 0.0001:
+		tangent = _basis_along(axis).z
+	return (axis * cosine + tangent.normalized() * sqrt(maxf(0.0, 1.0 - cosine * cosine))).normalized()
 
 
 func _apply_down() -> void:
@@ -1261,7 +1375,8 @@ func _leave_mark(i: int, on_ice: bool) -> void:
 
 func _solve_joint(from: Vector3, to: Vector3, upper: float, lower: float, bend: Vector3) -> Vector3:
 	var span := to - from
-	var dist := clampf(span.length(), 0.05, upper + lower - 0.002)
+	var min_dist := maxf(absf(upper - lower) + 0.02, 0.05)
+	var dist := clampf(span.length(), min_dist, upper + lower - 0.002)
 	var dir := span.normalized()
 	var cos_a := (upper * upper + dist * dist - lower * lower) / (2.0 * upper * dist)
 	var angle := acos(clampf(cos_a, -1.0, 1.0))
@@ -1382,7 +1497,7 @@ func _build() -> void:
 		_skin(parts, "upper_arm_" + suffix, arm, [SkaterRig.CLAVICLE + offset, arm, elbow], "arm")
 		_adopt(parts, "skate_" + suffix, rig.socket(boot))
 		_adopt(parts, "forearm_" + suffix, rig.socket(elbow))
-		_adopt(parts, "glove_" + suffix, rig.socket(SkaterRig.HAND + offset))
+		_sliding_gloves.append(_adopt(parts, "glove_" + suffix, rig.socket(SkaterRig.HAND + offset)))
 		var shadow := MeshInstance3D.new()
 		shadow.mesh = contact
 		shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1410,6 +1525,7 @@ func _build() -> void:
 	_shaft = Node3D.new()
 	add_child(_shaft)
 	_stick_mesh = _adopt(parts, "stick", _shaft)
+	_knob_glove = _adopt(parts, "glove_top", _sliding_gloves[0].get_parent())
 	for gear: String in SkaterLook.HEAD_GEAR:
 		_gear[gear] = _adopt(parts, gear, skull)
 	for gear: String in SkaterLook.BODY_GEAR:
@@ -1779,6 +1895,14 @@ func apply_look() -> void:
 	if _stick_mesh.basis.x.x != skater.stick_side:
 		_pose_id = -1
 		_stick_mesh.basis = Basis.from_scale(Vector3(skater.stick_side, 1, 1))
+	var top_i := 0 if skater.stick_side > 0.0 else 1
+	var top_socket := _sliding_gloves[top_i].get_parent()
+	if _knob_glove.get_parent() != top_socket:
+		_knob_glove.reparent(top_socket, false)
+	_knob_glove.basis = Basis.from_scale(Vector3(skater.stick_side, 1, 1))
+	_knob_glove.show()
+	_sliding_gloves[top_i].hide()
+	_sliding_gloves[1 - top_i].show()
 	var colours := Team.kit_colours(skater.kit, skater.jersey_color, skater.trim_color)
 	colours["sock"] = skater.sock_color
 	colours["sock_stripe"] = skater.trim_color
