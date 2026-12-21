@@ -4,7 +4,7 @@ extends "res://src/dev/local_regression.gd"
 
 const SAVE := "user://locker_test.cfg"
 const BASE_PARTS := ["torso", "head", "thigh_L", "thigh_R", "shin_L", "shin_R", "skate_L", "skate_R",
-	"upper_arm_L", "upper_arm_R", "forearm_L", "forearm_R", "glove_L", "glove_R", "stick"]
+	"upper_arm_L", "upper_arm_R", "forearm_L", "forearm_R", "glove_L", "glove_R", "glove_top", "stick"]
 
 
 func visual(skater: Skater) -> SkaterVisual:
@@ -15,6 +15,36 @@ func same(a: SkaterLook, b: SkaterLook) -> bool:
 	return a.to_dict() == b.to_dict()
 
 
+## Probe the actual pads. A glove can be centred on the shaft while its
+## thumb still points across the fingers. Local +Y runs towards the blade.
+func check_glove_shape(node: MeshInstance3D) -> void:
+	var glove := node.mesh.generate_triangle_mesh()
+	var outward := Vector3.LEFT if node.name in ["glove_L", "glove_top"] else Vector3.RIGHT
+	var thumb := true
+	for y: float in [0.073, 0.084, 0.096]:
+		# Past the fingers the guard hugs the upper face of the shaft.
+		var hit := glove.intersect_ray(Vector3.UP * y, Vector3.FORWARD)
+		thumb = thumb and not hit.is_empty() and absf(hit.position.z + 0.016) < 0.005
+	check(thumb, "%s thumb follows the shaft all the way to its tip" % node.name)
+	var curled := true
+	var knuckles := true
+	var palm := true
+	for y: float in [-0.038, -0.010, 0.019, 0.048]:
+		var center := Vector3.UP * y
+		# Probe the leather on the wrist side, then the fingers as they
+		# turn from below (+Z) up the far face and back towards the thumb.
+		var bed := glove.intersect_ray(center - outward * 0.014, Vector3.BACK)
+		palm = palm and not bed.is_empty() and bed.position.z > 0.009 and bed.position.z < 0.026 and bed.normal.z < -0.7
+		for direction: Vector3 in [Vector3.BACK, outward, (Vector3.FORWARD + outward * 0.5).normalized()]:
+			var hit := glove.intersect_ray(center, direction)
+			curled = curled and not hit.is_empty() and center.distance_to(hit.position) < 0.025
+		var pad := glove.intersect_ray(center + Vector3.BACK * 0.09, Vector3.FORWARD)
+		knuckles = knuckles and not pad.is_empty() and pad.position.z > 0.053 and pad.normal.z > 0.8
+	check(palm, "%s palm supports the shaft from underneath" % node.name)
+	check(curled, "%s fingers curl up around the shaft" % node.name)
+	check(knuckles, "%s has all four knuckle pads on the underside" % node.name)
+
+
 func grip_fits(skater: Skater, resting := false) -> bool:
 	var v := visual(skater)
 	var side := skater.stick_side
@@ -22,23 +52,32 @@ func grip_fits(skater: Skater, resting := false) -> bool:
 	var top := v._gloves[i].transform
 	var lower := v._gloves[1 - i].transform
 	var shaft := v._shaft.transform
-	var gap := SkaterVisual.GLOVE_V
-	gap.x *= side
-	# The top palm stays over the handle with a natural wrist angle, and the
-	# top elbow hangs comfortably below the shoulder at rest.
-	var exit_point := shaft * (Vector3.UP * SkaterVisual.TOP_EXIT)
+	# Both thumbs run down the shaft toward the blade. The top glove holds
+	# overhand / foosball (+Z padded backhand facing forward/up, palm hidden
+	# against the knob); the lower glove stays palm-up (+Z knuckles toward ice).
+	var top_local := shaft.inverse() * top
 	var bottom := shaft.inverse() * lower
 	var forearm := v._forearms[i]
-	var forearm_dir := (forearm.transform * (Vector3.DOWN * SkaterVisual.FOREARM) - forearm.position).normalized()
-	var low_elbow := true
+	var top_overhand := top.basis.z.y > 0.0 and top.basis.z.dot(shaft.basis.z) > 0.35
+	var low_palm_up := lower.basis.z.y < 0.0 and lower.basis.z.dot(shaft.basis.z) < -0.25
+	var low_thumb_out := (lower * Vector3(-side * 0.053, 0.017, 0.002) - lower.origin).x * (-side)
+	var rest_ok := true
 	if resting:
 		var body := v._lean.transform * v._upper.transform
 		var shoulder := body * Vector3(side * SkaterVisual.SHOULDER_HALF_WIDTH, SkaterVisual.SHOULDER_UP, 0)
-		low_elbow = forearm.position.y < shoulder.y - 0.15
-	return (top * gap).distance_to(exit_point) < 0.001 \
-		and top.basis.x.y * side > 0.1 and forearm_dir.dot(top.basis.z) > 0.55 and low_elbow \
+		rest_ok = forearm.position.y < shoulder.y - 0.15 \
+			and top.basis.z.z > 0.6 and top.basis.z.y > 0.3 \
+			and lower.basis.z.y < -0.45 and low_thumb_out > 0.01
+	var mount := v._knob_glove.get_parent() as BoneAttachment3D
+	return mount.bone_idx == SkaterRig.HAND + i * SkaterRig.SIDE \
+		and v._knob_glove.visible and v._knob_glove.basis.x.x == side \
+		and not v._sliding_gloves[i].visible and v._sliding_gloves[1 - i].visible \
+		and Vector2(top_local.origin.x, top_local.origin.z).length() < 0.001 \
+		and absf(top_local.origin.y - SkaterVisual.TOP_GRIP) < 0.001 \
+		and top_local.basis.y.y < -0.999 \
+		and top_overhand and low_palm_up and rest_ok \
 		and Vector2(bottom.origin.x, bottom.origin.z).length() < 0.001 \
-		and bottom.basis.y.y > 0.999 and bottom.origin.y < SkaterVisual.TOP_EXIT \
+		and bottom.basis.y.y < -0.999 and bottom.origin.y < SkaterVisual.TOP_GRIP - 0.15 \
 		and v._stick_mesh.basis.x.x == side
 
 
@@ -55,6 +94,8 @@ func run() -> void:
 	var materials := {}
 	for node: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		names[String(node.name)] = true
+		if node.name in ["glove_top", "glove_L", "glove_R"]:
+			check_glove_shape(node)
 		for surface in node.mesh.get_surface_count():
 			materials[String(node.mesh.surface_get_material(surface).resource_name)] = true
 	model.free()
@@ -346,6 +387,7 @@ func run() -> void:
 		game.puck.attach(me)
 		await frames(12)
 		var held := true
+		var knuckles_down := true
 		var widest := 0.0
 		var narrowest := INF
 		var v := visual(me)
@@ -361,10 +403,17 @@ func run() -> void:
 				me.release_shot()
 			await process_frame
 			held = held and grip_fits(me)
+			var ti := 0 if me.stick_side > 0 else 1
+			var top_b := v._gloves[ti].basis
+			var low_b := v._gloves[1 - ti].basis
+			knuckles_down = knuckles_down \
+				and top_b.z.y > 0.0 and top_b.z.dot(v._shaft.basis.z) > 0.35 \
+				and low_b.z.y < 0.0 and low_b.z.dot(v._shaft.basis.z) < -0.25
 			var spacing := v._gloves[0].position.distance_to(v._gloves[1].position)
 			widest = maxf(widest, spacing)
 			narrowest = minf(narrowest, spacing)
 		check(held and me.puck == null, "both grips stay on the stick through a deke and shot, side %d" % shoots)
+		check(knuckles_down, "both palms support the shaft throughout the deke and shot, side %d" % shoots)
 		check(widest - narrowest > 0.1, "the lower hand slides to change leverage, side %d" % shoots)
 	game._title()
 	await frames(6)
