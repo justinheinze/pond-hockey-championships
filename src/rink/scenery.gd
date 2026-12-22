@@ -206,8 +206,8 @@ func cheer_goal(duration := 2.6, strength := 1.0) -> void:
 
 # ------------------------------------------------------------------ the six ponds --
 
-## Minneapolis, late afternoon: the pond hockey festival with its tents, fires
-## and warming house in front of the pines.
+## Minneapolis, late afternoon: a busy day at the pond, with tents, fires and
+## the warming house in front of the pines.
 func _dress_nokomis() -> void:
 	var house := Vector3(-10.0, 0.1, -19.5)
 	_scatter("Pines", _pine_mesh(), tree_count, Rect2(-130.0, -120.0, 260.0, 165.0),
@@ -232,7 +232,7 @@ func _dress_nokomis() -> void:
 	rear.far_z = -16.0
 	rear.ground = 0.13
 	add_child(rear)
-	# A mix of bare deciduous trees, lake cabins and festival parking.
+	# A mix of bare deciduous trees, lake cabins and parked trucks.
 	_scatter("Shoreline", Landmarks.bare_tree_mesh(193), 54, Rect2(-52, -49, 104, 26),
 		func(p: Vector3) -> bool: return absf(p.x) < 5.0, Vector2(0.65, 1.3))
 	for side: float in [-1.0, 1.0]:
@@ -240,11 +240,12 @@ func _dress_nokomis() -> void:
 		Landmarks.cabin(self, Vector3(side * 31, 0.1, -25), -side * 0.4, Color("684032"), true)
 		Landmarks.flood_tower(self, Vector3(side * 22.8, 0.1, -17.7), Vector3.ZERO)
 		Landmarks.bunting(self, [Vector3(side * 22.8, 4.4, -17.7), Vector3(side * 12.0, 3.9, -17.7), Vector3(side * 3.0, 4.2, -17.7)], [RED, CREAM, NAVY])
-	for x: float in [-18.0, 9.0, 18.0]:
-		_tent(x, RED if x == 9.0 else NAVY, "HOT COCOA" if x == 9.0 else "NOKOMIS CUP")
+	var stalls := {-18.0: "SHARPENING", 9.0: "HOT COCOA", 18.0: "BRATS & CHILI"}
+	for x: float in stalls:
+		_tent(x, RED if x == 9.0 else NAVY, stalls[x])
 	for x: float in [-15.0, 2.7, 15.0]:
 		_fire_pit(Vector3(x, 0.36, -16.4))
-	_banners(["MINNESOTA", "LAKE NOKOMIS", "NOKOMIS CUP"])
+	_banners(["MINNESOTA", "LAKE NOKOMIS", "WARMING HOUSE CUP"])
 	for x in [-17, 0, 17]:
 		for side in [-1, 1]:
 			_add(self, Kit.box(Vector3(0.16, 0.87, 0.02)), Vector3(x + side * 2.4, 0.85, -12.55), _flat(RED))
@@ -600,7 +601,7 @@ func _build_sky_and_light() -> void:
 
 # ---------------------------------------------------------------- shared pieces --
 
-## The end cameras see both banks. Keep the festival foot traffic outside
+## The end cameras see both banks. Keep the foot traffic outside
 ## the lip of the snow and the taller spectators back from the puck.
 func _near_bank() -> void:
 	var bank := Kit.group(self, "NearBank")
@@ -1192,7 +1193,7 @@ func _crowd(add := true) -> Node3D:
 	return crowd
 
 
-## A canvas festival tent with snow-dusted ridge, counter urns and cups, and warm under-canopy light.
+## A canvas tent with snow-dusted ridge, counter urns and cups, and warm under-canopy light.
 func _tent(x: float, canvas_color: Color, words: String) -> void:
 	var tent := Kit.group(self, "Tent")
 	var canvas := _flat(canvas_color)

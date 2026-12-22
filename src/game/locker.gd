@@ -4,10 +4,13 @@ extends RefCounted
 ## players (player 1's is also the solo player's), the clubs made in the Team
 ## Builder, the career in progress, and the counts the trophies are earned
 ## from. Saved as plain text in user://locker.cfg
-## (on a Mac: ~/Library/Application Support/Godot/app_userdata/Pond Hockey Championships/).
+## (on a Mac: ~/Library/Application Support/Godot/app_userdata/Warming House Hockey/).
 
 const SLOTS := 4
 const DEFAULT_PATH := "user://locker.cfg"
+## The folder the save was kept in before the game was renamed. A save found
+## there is carried over the first time the game runs under its new name.
+const OLD_FOLDER := "Pond Hockey Championships"
 
 ## Where the looks are kept. Empty keeps them in memory only, which is what
 ## the tests, the demo and the simulator use so they never depend on a save.
@@ -91,9 +94,20 @@ func remove_club(slot: int) -> bool:
 	return true
 
 
+## Copies a save from where the game used to keep it. Leaves a save that is
+## already in the new place alone.
+static func adopt(from: String, to: String) -> bool:
+	if FileAccess.file_exists(to) or not FileAccess.file_exists(from):
+		return false
+	return DirAccess.copy_absolute(from, to) == OK
+
+
 func load_file() -> bool:
 	if path == "":
 		return false
+	if path == DEFAULT_PATH:
+		adopt(OS.get_user_data_dir().get_base_dir().path_join(OLD_FOLDER).path_join("locker.cfg"),
+			ProjectSettings.globalize_path(path))
 	var file := ConfigFile.new()
 	if file.load(path) != OK:
 		return false

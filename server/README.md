@@ -1,6 +1,6 @@
-# Pond Hockey Room Server (Cloudflare Worker)
+# Warming House Hockey Room Server (Cloudflare Worker)
 
-Tiny signaling + WebSocket relay server for Pond Hockey Championships online play.
+Tiny signaling + WebSocket relay server for Warming House Hockey online play.
 
 - **Direct first:** coordinates UDP hole punching between host and guests using free STUN servers (zero extra latency, zero open router ports).
 - **Automatic fallback:** if a guest's router or mobile hotspot blocks direct UDP, only that guest falls back through this Worker's WebSocket relay — inside the exact same match.

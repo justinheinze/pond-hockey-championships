@@ -31,7 +31,7 @@ if head -c 40 audio/organ.wav | grep -q 'git-lfs'; then
   exit 1
 fi
 version="$(sed -n 's/^application\/short_version="\(.*\)"$/\1/p' export_presets.cfg | head -1)"
-name='Pond Hockey Championships'
+name='Warming House Hockey'
 out='build/dist'
 mac="$out/$name (Mac)"
 win="$out/$name (Windows)"
@@ -78,7 +78,7 @@ codesign --verify --deep --strict "$app" || { echo 'The Mac app is not signed pr
 cp "$note" "$mac/READ ME FIRST.txt"
 cp art/fonts/OFL.txt "$mac/Barlow License.txt"
 cp art/fonts/archivo/OFL.txt "$mac/Archivo License.txt"
-ditto -c -k --keepParent "$mac" "$out/Pond-Hockey-Championships-$version-Mac.zip" || exit 1
+ditto -c -k --keepParent "$mac" "$out/Warming-House-Hockey-$version-Mac.zip" || exit 1
 
 echo 'Building the Windows program…'
 "$engine" --headless --path . --export-release Windows >"$out/stage/windows.log" 2>&1
@@ -92,7 +92,7 @@ cp art/fonts/OFL.txt "$win/Barlow License.txt"
 cp art/fonts/archivo/OFL.txt "$win/Archivo License.txt"
 # Windows wants CRLF line ends in a text file.
 perl -pi -e 's/\r?\n/\r\n/' "$win/READ ME FIRST.txt"
-(cd "$out" && zip -r -X -q "Pond-Hockey-Championships-$version-Windows.zip" "$name (Windows)") || exit 1
+(cd "$out" && zip -r -X -q "Warming-House-Hockey-$version-Windows.zip" "$name (Windows)") || exit 1
 
 rm -rf "$out/stage"
 echo

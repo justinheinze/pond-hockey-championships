@@ -1,4 +1,4 @@
-class_name Championship
+class_name Cup
 extends RefCounted
 ## Single elimination. The player always occupies the top slot of the draw.
 const ROUNDS := ["QUARTERFINALS", "SEMIFINALS", "FINAL"]

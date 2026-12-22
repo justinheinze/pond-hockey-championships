@@ -1011,7 +1011,7 @@ def build_headwear():
     p.box((-0.024, 0.024), (0.145, 0.157), (0.184, 0.194), "dark")
     finish_head_part(p)
 
-    # NHL Pro Half-Visor: curved polycarbonate shield wrapping from temple to temple
+    # Pro half-visor: curved polycarbonate shield wrapping from temple to temple
     # with dark helmet mount brackets and steel mounting screws.
     p = head_part("visor")
     cols = 28

@@ -1,9 +1,9 @@
-POND HOCKEY CHAMPIONSHIPS for Mac
-=================================
+WARMING HOUSE HOCKEY for Mac
+============================
 
 GETTING IT RUNNING (once)
 
-1. Drag "Pond Hockey Championships" out of this folder to Applications,
+1. Drag "Warming House Hockey" out of this folder to Applications,
    or anywhere you like.
 
 2. Double-click it. The first time, macOS says it was downloaded from
@@ -35,7 +35,7 @@ this same copy of the game. Mac and Windows play together.
 
 LICENSES
 
-Pond Hockey Championships — Copyright (c) 2026 Marluni Labs (MIT License).
+Warming House Hockey — Copyright (c) 2026 Marluni Labs (MIT License).
 Built with Godot Engine — Copyright (c) 2014-present Godot Engine
 contributors; Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur
 (MIT License, https://godotengine.org/license).

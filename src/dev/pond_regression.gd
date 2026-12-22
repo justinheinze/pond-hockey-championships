@@ -247,9 +247,9 @@ func run() -> void:
 	for club in Team.CLUBS.size():
 		for draw in 40:
 			seed(1000 + draw)
-			var cup := Championship.new(club)
+			var cup := Cup.new(club)
 			seed(1000 + draw)
-			var again := Championship.new(club)
+			var again := Cup.new(club)
 			sound_draws = sound_draws and cup.ponds.size() == 3 and cup.ponds[2] == Pond.Id.NOKOMIS \
 				and cup.ponds[0] in road and cup.ponds[1] in road and cup.ponds[0] != cup.ponds[1] \
 				and cup.ponds == again.ponds and cup.pond() == cup.ponds[0]
@@ -274,7 +274,7 @@ func run() -> void:
 		travelled = travelled and game.mode == game.Mode.GAME and game._cup.stage == r and scenery.pond.id == tour[r] \
 			and game.menu.place == Pond.title(tour[r])
 		introduced = introduced and game.camera.establishing() and game.hud._banner.text == Pond.title(tour[r]) \
-			and Championship.ROUNDS[r] in game.hud._banner_sub.text
+			and Cup.ROUNDS[r] in game.hud._banner_sub.text
 		await snap("pond_cup_%d" % r)
 		game.home.score = 2
 		game.away.score = 1
