@@ -1,4 +1,4 @@
-// Pond Hockey Championships — Cloudflare Worker signaling + WebSocket relay.
+// Warming House Hockey — Cloudflare Worker signaling + WebSocket relay.
 // Pure MIT-licensed Workers + SQLite Durable Objects (Free Plan compatible)
 // using the WebSocket Hibernation API so direct matches cost near-zero quota.
 

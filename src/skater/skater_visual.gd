@@ -1098,7 +1098,7 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	_pose_lower_hand(dt, 1 - top_index, stick_x, low_shoulder, lower_hand, release)
 
 
-## Real NHL / foosball top-hand grip: wrist enters the knob end at an ulnar
+## Real pro / foosball top-hand grip: wrist enters the knob end at an ulnar
 ## tilt (~52 deg), padded back of the glove faces forward/out (palm hidden
 ## behind/on top of the knob), fingers wrap over the front and curl under,
 ## and the thumb runs down the shaft toward the blade.
@@ -1985,7 +1985,7 @@ func apply_look() -> void:
 	_patch.texture = Team.CRESTS.get(skater.team.name) if skater.team != null else null
 	_patch.visible = _patch.texture != null
 	_crest.visible = not _patch.visible
-	# Winter Classic shoulder patches: championship crest on right shoulder, club mark on left.
+	# Shoulder patches: the game emblem on the right shoulder, the club mark on the left.
 	if _shoulder_patches.size() == 2:
 		_shoulder_patches[0].texture = _patch.texture if _patch.texture != null else Team.EVENT_PATCH
 		_shoulder_patches[1].texture = Team.EVENT_PATCH

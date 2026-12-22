@@ -695,7 +695,7 @@ func _refuse(id: int, why: String) -> void:
 
 func _welcome(id: int, hello: Dictionary) -> void:
 	if hello.get("v") != VERSION:
-		_refuse(id, "That game is on a different version of Pond Hockey")
+		_refuse(id, "That game is on a different version of Warming House Hockey")
 		return
 	for entry: Dictionary in seats:
 		if entry.peer == id:

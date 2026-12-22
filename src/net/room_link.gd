@@ -1,6 +1,6 @@
 class_name RoomLink
 extends RefCounted
-## Client for the Pond Hockey Cloudflare Worker room (signaling + WS relay).
+## Client for the Warming House Hockey Cloudflare Worker room (signaling + WS relay).
 ## Handles 6-character room registration, STUN endpoint exchange for direct UDP
 ## hole punching, and seamless binary WebSocket relay fallback.
 

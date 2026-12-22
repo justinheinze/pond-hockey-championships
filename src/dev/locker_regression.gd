@@ -431,5 +431,24 @@ func run() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	locker.path = ""
 
+	# A save left where the game kept it under its first name.
+	var old_save := ProjectSettings.globalize_path("user://locker_old_test.cfg")
+	var new_save := ProjectSettings.globalize_path(SAVE)
+	file = ConfigFile.new()
+	file.set_value("player1", "hat", 5)
+	file.save(old_save)
+	var moved := Locker.new()
+	moved.path = SAVE
+	check(Locker.adopt(old_save, new_save) and moved.load_file() and moved.look(0).hat == 5,
+		"a save from before the game was renamed is carried over")
+	file.set_value("player1", "hat", 2)
+	file.save(old_save)
+	check(not Locker.adopt(old_save, new_save) and moved.load_file() and moved.look(0).hat == 5,
+		"and never replaces a save made since")
+	DirAccess.remove_absolute(old_save)
+	DirAccess.remove_absolute(new_save)
+	check(not Locker.adopt(old_save, new_save) and not FileAccess.file_exists(new_save),
+		"with no old save there is nothing to carry over")
+
 	print("LOCKER REGRESSION failures=", failed)
 	quit(int(failed > 0))

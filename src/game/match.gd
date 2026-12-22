@@ -18,7 +18,7 @@ const SKATER_SCENE := preload("res://scenes/skater.tscn")
 const FEET_PER_METRE := 3.28084
 const MENU := ["PLAY", "PRACTICE", "CLUBHOUSE", "SETTINGS", "QUIT"]
 const TITLE_NOTES := [
-	"4-on-4 game, Nokomis Cup, Career, Local or Online Play",
+	"4-on-4 game, Warming House Cup, Career, Local or Online Play",
 	"Free Skate, Skills drills and Field Guide",
 	"Locker Room, Team Builder and Trophy Case",
 	"Choose pond, sound mix and gamepad controls",
@@ -57,7 +57,7 @@ var _difficulty := 1
 var _rules := 0
 var arcade: Arcade
 var _last_boom := 0
-var _cup: Championship
+var _cup: Cup
 var _cup_setup := false
 ## The season a game belongs to. Null outside career games.
 var _career: Career
@@ -164,7 +164,7 @@ var _stats := {"shots": 0, "passes": 0, "catches": 0, "steals": 0, "lost": 0}
 func _ready() -> void:
 	# Puck moves at priority 10, goals resolve at 20, then the clock ticks.
 	process_physics_priority = 30
-	print("Pond Hockey ready")
+	print("Warming House Hockey ready")
 	_default_skill = ai_skill
 	add_child(sound)
 	sound.puck = puck
@@ -435,7 +435,7 @@ func _start(new_mode: Mode, with_player: bool = true) -> void:
 		var where := scenery.pond
 		var billing := "%s    •    %s  vs  %s" % [where.town.to_upper(), home.name, away.name]
 		if _cup != null:
-			billing = "%s    •    %s" % [where.town.to_upper(), Championship.ROUNDS[_cup.stage]]
+			billing = "%s    •    %s" % [where.town.to_upper(), Cup.ROUNDS[_cup.stage]]
 		elif _career != null:
 			billing = "%s    •    %s    •    %s" % [where.town.to_upper(), Career.LEAGUES[_career.league], _career.stage_title()]
 		_banner(where.name, billing, opening_seconds - 0.7, Hud.ICE)
@@ -870,7 +870,7 @@ func _finish() -> void:
 	var had := Trophies.won(locker.records)
 	var cup_won := false
 	if _cup != null:
-		label = Championship.ROUNDS[_cup.stage] + "    /    " + label
+		label = Cup.ROUNDS[_cup.stage] + "    /    " + label
 		_cup.record(home, away, overtime)
 		if _cup.champion == _club and not _cup.eliminated:
 			cup_won = true
@@ -1438,7 +1438,7 @@ func _play_menu(row := _play_index) -> void:
 	var career_row := "CAREER"
 	if locker.career != null:
 		career_row = "CAREER|S%d • %s" % [locker.career.season, locker.career.stage_title()]
-	var options := ["4-ON-4 GAME", "NOKOMIS CUP", career_row, "LOCAL PLAY", "ONLINE PLAY", "BACK"]
+	var options := ["4-ON-4 GAME", "WARMING HOUSE CUP", career_row, "LOCAL PLAY", "ONLINE PLAY", "BACK"]
 	_play_index = clampi(row, 0, options.size() - 1)
 	menu.show_page(Clubhouse.Page.PLAY, "PLAY", options, _play_index,
 		"Pick a mode on " + scenery.pond.name, "MAIN    /    PLAY")
@@ -1524,7 +1524,7 @@ func _setup(row := 0) -> void:
 			"POND|" + scenery.pond.name, "DIFFICULTY|" + LEVELS[_difficulty],
 			"RULES|" + RULES[_rules], "DROP THE PUCK"]
 		if roster.count_side(true) == 0:
-			choices.append("PLAY NOKOMIS CUP")
+			choices.append("PLAY THE CUP")
 		var line := "%d home    /    %d away    •    Computer fills open spots" % [roster.count_side(false), roster.count_side(true)]
 		menu.show_page(Clubhouse.Page.SETUP, "LOCAL PLAY", choices, row, line, "LOCAL PLAY    /    SETUP")
 		menu.scout = _scout(menu.index)
@@ -1536,7 +1536,7 @@ func _setup(row := 0) -> void:
 	options.append("DIFFICULTY|" + LEVELS[_difficulty])
 	options.append("RULES|" + RULES[_rules])
 	options.append("DRAW BRACKET" if _cup_setup else "DROP THE PUCK")
-	var title := "NOKOMIS CUP" if _cup_setup else "4-ON-4 GAME"
+	var title := "WARMING HOUSE CUP" if _cup_setup else "4-ON-4 GAME"
 	var town := Team.town(_club)
 	menu.show_page(Clubhouse.Page.SETUP, title, options, row,
 		town + "    /    " + ("Win three games to lift the cup" if _cup_setup else "Three minutes  •  Sudden death OT"),
@@ -1564,8 +1564,8 @@ func _scout(row: int) -> String:
 			return "%s|%s" % [RULES[_rules], RULE_NOTES[_rules]]
 		"DROP THE PUCK":
 			return "%s  VS  %s|%s  •  %s" % [Team.title(_club), Team.title(_rival), scenery.pond.name, RULES[_rules].capitalize()]
-		"DRAW BRACKET", "PLAY NOKOMIS CUP":
-			return "NOKOMIS CUP|Two road ponds, then the championship final on Lake Nokomis"
+		"DRAW BRACKET", "PLAY THE CUP":
+			return "WARMING HOUSE CUP|Two road ponds, then the final back at the warming house"
 	return ""
 
 
@@ -1780,8 +1780,8 @@ func _resume() -> void:
 func _bracket() -> void:
 	hud.show_play(false)
 	menu.cup = _cup
-	var title := "ROUND %d    /    %s" % [_cup.stage + 1, Championship.ROUNDS[_cup.stage]]
-	var action: String = "PLAY " + Championship.ROUNDS[_cup.stage]
+	var title := "ROUND %d    /    %s" % [_cup.stage + 1, Cup.ROUNDS[_cup.stage]]
+	var action: String = "PLAY " + Cup.ROUNDS[_cup.stage]
 	if _cup.champion >= 0:
 		title = ("CHAMPIONS    /    " if not _cup.eliminated else "CUP WINNER    /    ") + Team.title(_cup.champion)
 		action = "MAIN MENU"
@@ -2149,7 +2149,7 @@ func _choose(row: int) -> void:
 				"4-ON-4 GAME":
 					_cup_setup = false
 					_setup()
-				"NOKOMIS CUP":
+				"WARMING HOUSE CUP":
 					_cup_setup = true
 					_setup()
 				"CAREER":
@@ -2304,9 +2304,9 @@ func _choose(row: int) -> void:
 					ai_skill = [0.18, _default_skill, 0.94][_difficulty]
 					_open_wide = true
 					_start(Mode.GAME)
-				"DRAW BRACKET", "PLAY NOKOMIS CUP":
+				"DRAW BRACKET", "PLAY THE CUP":
 					ai_skill = [0.18, _default_skill, 0.94][_difficulty]
-					_cup = Championship.new(_club)
+					_cup = Cup.new(_club)
 					_bracket()
 				_:
 					_adjust(row, 1)
@@ -2574,7 +2574,7 @@ func _refresh_tip() -> void:
 	if menu.page == Clubhouse.Page.PLAY:
 		match label:
 			"4-ON-4 GAME": menu.scout = "4-ON-4 GAME|Single three-minute game on any Minnesota pond"
-			"NOKOMIS CUP": menu.scout = "NOKOMIS CUP|Three-round playoff: two road lakes and the final at Lake Nokomis"
+			"WARMING HOUSE CUP": menu.scout = "WARMING HOUSE CUP|Three-round playoff: two road lakes, then the final back at the warming house"
 			"CAREER": menu.scout = "CAREER|Park, City and State leagues with promotion, playoffs and trophies"
 			"LOCAL PLAY": menu.scout = "LOCAL PLAY|2 to 4 players on one screen with gamepads, WASD or arrow keys"
 			"ONLINE PLAY": menu.scout = "ONLINE PLAY|2 to 4 players, each on their own computer. One hosts, the rest join"

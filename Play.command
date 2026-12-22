@@ -13,13 +13,13 @@ if [[ "${1:-}" == --silent ]]; then
   shift
   exec "$engine" --path . --audio-driver Dummy "$@"
 fi
-log="$(mktemp -t pond-hockey)" || exit 1
+log="$(mktemp -t warming-house-hockey)" || exit 1
 trap 'rm -f "$log"' EXIT
-echo 'Starting Pond Hockey Championships…'
+echo 'Starting Warming House Hockey…'
 "$engine" --path . "$@" >"$log" 2>&1 &
 game_pid=$!
 for attempt in {1..100}; do
-  if ! kill -0 "$game_pid" 2>/dev/null || grep -q 'Pond Hockey ready' "$log"; then
+  if ! kill -0 "$game_pid" 2>/dev/null || grep -q 'Warming House Hockey ready' "$log"; then
     wait "$game_pid"
     result=$?
     cat "$log"
@@ -28,7 +28,7 @@ for attempt in {1..100}; do
   sleep 0.1
 done
 # Only stop the child this launcher created, and never interrupt active play.
-if kill -0 "$game_pid" 2>/dev/null && ! grep -q 'Pond Hockey ready' "$log"; then
+if kill -0 "$game_pid" 2>/dev/null && ! grep -q 'Warming House Hockey ready' "$log"; then
   echo 'Startup timed out. Retrying without audio.'
   kill -TERM "$game_pid"
   sleep 0.4

@@ -89,7 +89,7 @@ func run() -> void:
 		and side.kit == 2 and side.club_index == 8 and Team.town(8) == "Mankato", "a made club is club nine")
 	check(style.name == "THE RUSH" and style.roles == made.roles and side.style.roles == made.roles
 		and TeamStyle.for_club(2).roles != made.roles, "it borrows a style and brings its own lineup")
-	var cup := Championship.new(8)
+	var cup := Cup.new(8)
 	var drawn := {}
 	for tie: Dictionary in cup.rounds[0]:
 		drawn[tie.home] = true

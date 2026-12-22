@@ -62,7 +62,7 @@ static func for_club(index: int) -> TeamStyle:
 			return _make("THE CYCLE", "Patient. They keep the puck until the look is right",
 				[0.45, 0.8, 0.35, 0.45, 0.45, 0.4, 0.55],
 				[r.PLAYMAKER, r.TWO_WAY, r.SNIPER, r.GRINDER])
-		2:  # Frost
+		2:  # Gales
 			return _make("THE RUSH", "Fast up the ice and quick to shoot",
 				[0.55, 0.55, 0.7, 0.95, 0.4, 0.5, 0.4],
 				[r.SPEEDSTER, r.SPEEDSTER, r.SNIPER, r.TWO_WAY])

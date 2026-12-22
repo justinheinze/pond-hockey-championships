@@ -1,4 +1,4 @@
-# Pond Hockey Championships: the manual
+# Warming House Hockey: the manual
 
 Everything about playing the game. To get the game, see [Download and install](../README.md#download-and-install). The short version of this page is in the game itself, under **Practice**, **Field Guide**.
 
@@ -20,7 +20,7 @@ Navigate menus with **mouse** (hover, click rows, click `‹`/`›` arrows, clic
 
 The main menu groups everything into five clean entries:
 
-- **Play** — **4-on-4 Game** (pick two teams, pond, Rookie/Pro/All-Star difficulty, and Pond Rules or [Arcade](#arcade)), **Nokomis Cup** (travelling eight-team knockout bracket across the lakes), **Career** (multi-season promotion/relegation leagues — see [Career](#career)), **Local Play** (two to four players on any mix of gamepads and keyboards), and **Online Play** (two to four players, each on their own computer — see [Online Play](#online-play)).
+- **Play** — **4-on-4 Game** (pick two teams, pond, Rookie/Pro/All-Star difficulty, and Pond Rules or [Arcade](#arcade)), **Warming House Cup** (travelling eight-team knockout bracket across the lakes), **Career** (multi-season promotion/relegation leagues — see [Career](#career)), **Local Play** (two to four players on any mix of gamepads and keyboards), and **Online Play** (two to four players, each on their own computer — see [Online Play](#online-play)).
 - **Practice** — **Free Skate** (open ice with shot speed and instant puck reset), **Skills & Drills** (five drills, six roles and two controller layouts), and the five-tab **Field Guide**.
 - **Clubhouse** — **Locker Room** (tabbed skater customization — see [Locker Room](#locker-room)), **Team Builder** (up to four custom clubs), and **Trophy Case** (14 unlockable prizes).
 - **Settings** — pick the active **Pond** (updates the lake scenery live behind the menu — see [The six ponds](#the-six-ponds)), adjust **On-Ice SFX**, **Lake Ambience**, **Clubhouse Music** and **Announcers** volumes (announcers at 0% also hides what they say on screen), and choose the saved **Gamepad** layout (`Classic` or `Skill Stick`). Also available from the pause menu.
@@ -38,7 +38,7 @@ Every pond has the same rink, ice and rules, so the hockey plays the same everyw
 
 | Pond | Where | What it is like |
 |---|---|---|
-| Lake Nokomis | Minneapolis | Golden hour at the pond hockey festival: tents, fire pits, the warming house and light flurries. |
+| Lake Nokomis | Minneapolis | Golden hour at the warming house: tents, fire pits and light flurries. |
 | Lake of the Isles | Minneapolis | A night game under floodlights, with candles in ice along the boards, houses on the shore and the skyline behind the trees. |
 | Gull Lake | Brainerd | A clear, bright noon in the middle of an ice fishing village: fish houses, trucks, sleds and a bait shop. The lake ice booms now and then. |
 | Lake Bemidji | Bemidji | Heavy snow among the birches, with Paul Bunyan and Babe the Blue Ox watching from the bank. |
@@ -79,7 +79,7 @@ The gear "to win" is unlocked by trophies and stays out of the lists until you h
 
 Each club wears one of four jersey designs (classic, yoke, hoops, clean) in its own colours, with its initial on the chest. Computer skaters get a look of their own that stays the same from game to game, so you can learn who is who.
 
-Looks, the pond you picked, your career, your clubs and your trophies are kept in a small text file, `locker.cfg`, in the game's user folder (on a Mac: `~/Library/Application Support/Godot/app_userdata/Pond Hockey Championships/`; on Windows: `%APPDATA%\Godot\app_userdata\Pond Hockey Championships\`). A new version of the game picks it up where you left off. Delete it to start over.
+Looks, the pond you picked, your career, your clubs and your trophies are kept in a small text file, `locker.cfg`, in the game's user folder (on a Mac: `~/Library/Application Support/Godot/app_userdata/Warming House Hockey/`; on Windows: `%APPDATA%\Godot\app_userdata\Warming House Hockey\`). A new version of the game picks it up where you left off, and a save from a version older than 0.16, when the game had another name, is copied over the first time you start this one. Delete it to start over.
 
 ## Career
 
@@ -106,7 +106,7 @@ Make up to four clubs of your own. The builder opens on a new club that the game
 | Style | How the computer runs the club: one of the eight styles in [The eight clubs](#the-eight-clubs) |
 | Skater 1 to 4 | The role of each skater in the lineup |
 
-**Surprise Me** changes the colours, design, style and lineup and keeps the name and town. **Delete Team** asks twice, and refuses while your career is with that club. A club you have made appears after the stock eight in every team list: 4-on-4, the Nokomis Cup, Local Play, the Locker Room's jersey row and a new career. In the cup and in a career it takes the place of one of the eight.
+**Surprise Me** changes the colours, design, style and lineup and keeps the name and town. **Delete Team** asks twice, and refuses while your career is with that club. A club you have made appears after the stock eight in every team list: 4-on-4, the Warming House Cup, Local Play, the Locker Room's jersey row and a new career. In the cup and in a career it takes the place of one of the eight.
 
 ### Trophy Case
 
@@ -120,7 +120,7 @@ Fourteen trophies, each of which unlocks one thing. The Trophy Case shows how fa
 | Shutout | Win without letting one in | Ice blue skates |
 | Sudden Death | Win a game in overtime | Gold tape |
 | Pond Hopper | Win on all six ponds | Teal hat |
-| Cup Winner | Win the Nokomis Cup | Throwback jersey design |
+| Cup Winner | Win the Warming House Cup | Throwback jersey design |
 | Giant Killer | Beat an All-Star team | Red hoodie |
 | Bruiser | Land 25 big hits in Arcade | Purple gloves |
 | Long Range | Score 5 long-shot doubles in Arcade | Neon stick |
@@ -135,7 +135,7 @@ A new prize is named on the result screen of the game that won it. Gear goes int
 
 1. Choose **Local Play**. Press **A** on each gamepad to join. For two players on one keyboard, press **1** for WASD and **2** for arrows. Mix any of these controls up to four players. Press **B** on a pad or repeat its keyboard join key to leave.
 2. Choose **Home** or **Away** with the D-pad, A/D or left/right arrows. Each person moves their own player number. Use D-pad up/down, W/S or the up/down arrows to change your starting role.
-3. Press **Start** or **Enter**. Pick teams and difficulty, then select **Drop the Puck**. For a co-op tournament, put everyone on **Home** and select **Play Nokomis Cup**. The bracket determines your opponents.
+3. Press **Start** or **Enter**. Pick teams and difficulty, then select **Drop the Puck**. For a co-op tournament, put everyone on **Home** and select **Play the Cup**. The bracket determines your opponents.
 
 Follow your coloured ring and P1–P4 label. Passing to a friend keeps both of you on your skaters. An ordinary pass to a computer teammate gives the passer control of the receiver. Use a give-and-go to stay with the original skater and get the puck back. If a computer teammate picks up a loose puck, the nearest player on that side takes control. Switching skips skaters controlled by friends.
 
@@ -277,13 +277,13 @@ Tap the modifier alone for a shoulder fake. For the following moves, hold the mo
 
 ## The eight clubs
 
-Each club plays its own way when the computer runs it. Its computer skaters also come from the club's own lineup, so the Frost really are faster and the Iron really do hit harder. If you pick a club, your computer teammates play its style.
+Each club plays its own way when the computer runs it. Its computer skaters also come from the club's own lineup, so the Gales really are faster and the Iron really do hit harder. If you pick a club, your computer teammates play its style.
 
 | Club | Style | What to expect |
 |---|---|---|
 | Loons (Minneapolis) | All-round | Balanced in everything. Nothing to pick on. |
 | Walleyes (Brainerd) | The cycle | Lots of passes, give-and-gos, and they wait for a good look. |
-| Frost (Duluth) | The rush | Two speedsters. Fast up the ice and quick to shoot. |
+| Gales (Duluth) | The rush | Two speedsters. Fast up the ice and quick to shoot. |
 | Pines (Bemidji) | The trap | They don't chase in your end. A second skater sits in front of their goal, then they counter. |
 | Ravens (Saint Paul) | Forecheck | Two skaters come at the puck in your end. Move it early. |
 | Foxes (Rochester) | Danglers | They carry it and try to beat you with their hands rather than pass. |
@@ -312,7 +312,7 @@ Each club plays its own way when the computer runs it. Its computer skaters also
 
 ## Arcade
 
-Set **Rules** to **Arcade** when setting up a 4-on-4 game, a Nokomis Cup or a Local Play game. The choice is remembered. Pond Rules games are not changed by any of this, and Free Skate, the drills and the game behind the menu are always played by Pond Rules.
+Set **Rules** to **Arcade** when setting up a 4-on-4 game, a Warming House Cup or a Local Play game. The choice is remembered. Pond Rules games are not changed by any of this, and Free Skate, the drills and the game behind the menu are always played by Pond Rules.
 
 - **Faster.** Everyone skates a little quicker, shoots about a tenth harder and barely tires. A shot that leaves the stick at 67 mph or more trails fire.
 - **Big hits.** Stop & Bump reaches further, and with a run at them it puts the other skater flat on the ice and frees the puck. They slide, get up after a second or so, and can't be flattened again for a moment after that. The computer's skaters finish their checks too.
