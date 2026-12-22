@@ -76,17 +76,17 @@ func run() -> void:
 	ann.call_pregame({"cup_stage": 0, "pond_id": Pond.Id.DULUTH, "home_club": 0})
 	seq = ann.last_sequence()
 	check(seq[0].begins_with("intro_cup_qf") and seq[2] == "color_intro_cup",
-		"Nokomis Cup Quarterfinal stitches QF opener + tournament color")
+		"Warming House Cup Quarterfinal stitches QF opener + tournament color")
 
 	ann.call_pregame({"cup_stage": 1, "pond_id": Pond.Id.GULL, "home_club": 0})
 	seq = ann.last_sequence()
 	check(seq[0].begins_with("intro_cup_sf") and seq[2] == "color_intro_cup",
-		"Nokomis Cup Semifinal stitches SF opener + tournament color")
+		"Warming House Cup Semifinal stitches SF opener + tournament color")
 
 	ann.call_pregame({"cup_stage": 2, "pond_id": Pond.Id.NOKOMIS, "home_club": 0})
 	seq = ann.last_sequence()
 	check(seq[0].begins_with("intro_cup_final") and seq[2] == "color_intro_final",
-		"Nokomis Cup Final stitches Championship Final opener + high-stakes color")
+		"Warming House Cup Final stitches Cup Final opener + high-stakes color")
 
 	ann.call_pregame({"career_league": 2, "career_stage": Career.Stage.SEASON, "pond_id": Pond.Id.GUNFLINT, "home_club": 8})
 	seq = ann.last_sequence()
@@ -128,7 +128,7 @@ func run() -> void:
 	check(ann.last_sequence() == ["ot_start", "color_ot"], "overtime stitches Dave + Gordy sudden-death call")
 
 	# ------------------------------------- 5. Between-game & recap calls --
-	var cup := Championship.new(0)
+	var cup := Cup.new(0)
 	ann.call_between_cup(cup)
 	check(ann.last_sequence()[0] == "between_cup_qf", "Cup QF bracket triggers between_cup_qf")
 	cup.stage = 2
@@ -137,7 +137,7 @@ func run() -> void:
 	cup.champion = 0
 	cup.eliminated = false
 	ann.call_between_cup(cup)
-	check(ann.last_sequence() == ["between_cup_champ"], "Winning Nokomis Cup triggers champion celebration")
+	check(ann.last_sequence() == ["between_cup_champ"], "Winning the Warming House Cup triggers champion celebration")
 
 	var career := Career.begin(0, 0)
 	ann.call_between_career(career)

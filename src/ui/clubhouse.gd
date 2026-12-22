@@ -40,7 +40,7 @@ const TEAL := Style.TEAL
 const DANGER := Color("df5656")
 
 const PRIMARY_LABELS := [
-	"PLAY", "DROP THE PUCK", "DRAW BRACKET", "PLAY NOKOMIS CUP",
+	"PLAY", "DROP THE PUCK", "DRAW BRACKET", "PLAY THE CUP",
 	"START CAREER", "CONTINUE", "START DRILL", "RESUME",
 	"REMATCH", "KEEP THIS TEAM", "DONE", "STANDINGS", "NEXT SEASON",
 	"HOST A GAME", "CONNECT",
@@ -60,7 +60,7 @@ var breadcrumb := ""
 var scout := ""
 var home: Team
 var away: Team
-var cup: Championship
+var cup: Cup
 var career: Career
 var place := "LAKE NOKOMIS"
 var font := Style.body
@@ -641,8 +641,8 @@ func _draw_seam(start: Vector2, end: Vector2, right: bool) -> void:
 func _draw_title_header(x: float, y: float) -> void:
 	_draw_seam(Vector2(985, -20), Vector2(795, 1100), false)
 	draw_texture_rect(BADGE, Rect2(x - 12, y + 36, 150, 150), false)
-	_line(display, "POND HOCKEY", x + 155, y + 100, 82, ICE, 518)
-	_line(display, "CHAMPIONSHIPS", x + 156, y + 168, 69, GOLD, 518)
+	_line(display, "WARMING HOUSE", x + 155, y + 100, 82, ICE, 518)
+	_line(display, "HOCKEY", x + 156, y + 168, 69, GOLD, 518)
 	var pin := Vector2(x + 11, y + 230)
 	draw_arc(pin, 10, PI * 0.78, PI * 2.22, 40, BLUE, 2.5, true)
 	draw_polyline(PackedVector2Array([pin + Vector2(-8,6), pin + Vector2(0,17), pin + Vector2(8,6)]), BLUE, 2.5, true)
@@ -1024,12 +1024,12 @@ func _draw_bracket() -> void:
 	_panel_rect = Rect2(96, 72, 1728, 936)
 	_card(_panel_rect, Color(INK, 0.96), 14, BORDER, 1, 22)
 	_box(110, 72, 1700, 6, GOLD)
-	_text("NOKOMIS CUP", 158, 200, 90, ICE, 0, true)
+	_line(display, "WARMING HOUSE CUP", 158, 200, 90, ICE, 560)
 	_text(heading, 750, 188, 38, GOLD, 860)
 	_draw_back_pill(96, 72, 1728)
 	for r in 3:
 		var x := 160 + 416 * r
-		_text(Championship.ROUNDS[r], x, 284, 23, TEAL)
+		_text(Cup.ROUNDS[r], x, 284, 23, TEAL)
 		_text(Pond.title(cup.ponds[r]), x, 310, 19, GOLD if r == cup.stage and cup.champion < 0 else BLUE)
 		var stride := 134 * (1 << r)
 		for i in (4 >> r):

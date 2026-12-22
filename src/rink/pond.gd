@@ -109,7 +109,7 @@ static func named(which: int) -> Pond:
 		Id.NOKOMIS:
 			pond.name = "LAKE NOKOMIS"
 			pond.town = "Minneapolis"
-			pond.blurb = "Golden hour at the pond hockey festival"
+			pond.blurb = "Golden hour at the warming house"
 			pond.weather_line = "14°F  •  GOLDEN HOUR  •  LIGHT FLURRIES"
 			pond.ice_deep = Color("426880")
 			pond.ice_milky = Color("95b1c5")

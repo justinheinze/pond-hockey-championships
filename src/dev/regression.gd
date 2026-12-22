@@ -188,7 +188,7 @@ func run() -> void:
 	check(game._cup.champion == game._club and game._cup.totals.goals == 6, "champion and cumulative stats")
 	await snap("cup")
 	await tap(KEY_ENTER)
-	var cup := Championship.new(0)
+	var cup := Cup.new(0)
 	var loser := Team.loons()
 	var winner := Team.walleyes()
 	winner.score = 1

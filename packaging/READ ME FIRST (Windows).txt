@@ -1,12 +1,12 @@
-POND HOCKEY CHAMPIONSHIPS for Windows
-=====================================
+WARMING HOUSE HOCKEY for Windows
+================================
 
 GETTING IT RUNNING (once)
 
 1. Right-click the zip and choose Extract All. Do not run the game from
    inside the zip.
 
-2. Double-click "Pond Hockey Championships". The first time, Windows says
+2. Double-click "Warming House Hockey". The first time, Windows says
    "Windows protected your PC", because the game came from a friend and
    not from a store. Click More info, then Run anyway.
 
@@ -36,7 +36,7 @@ this same copy of the game. Mac and Windows play together.
 
 LICENSES
 
-Pond Hockey Championships — Copyright (c) 2026 Marluni Labs (MIT License).
+Warming House Hockey — Copyright (c) 2026 Marluni Labs (MIT License).
 Built with Godot Engine — Copyright (c) 2014-present Godot Engine
 contributors; Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur
 (MIT License, https://godotengine.org/license).

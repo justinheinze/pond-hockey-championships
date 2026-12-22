@@ -23,7 +23,7 @@ const LIST := [
 		"field": "tape", "item": 4, "prize": "GOLD TAPE"},
 	{"title": "POND HOPPER", "how": "Win on all six ponds", "count": "ponds", "need": 6, "mask": true,
 		"field": "hat_colour", "item": 12, "prize": "TEAL HAT"},
-	{"title": "CUP WINNER", "how": "Win the Nokomis Cup", "count": "cups", "need": 1,
+	{"title": "CUP WINNER", "how": "Win the Warming House Cup", "count": "cups", "need": 1,
 		"field": "kit", "item": 4, "prize": "THROWBACK JERSEY"},
 	{"title": "GIANT KILLER", "how": "Beat an All-Star team", "count": "star_wins", "need": 1,
 		"field": "layer", "item": 8, "prize": "RED HOODIE"},

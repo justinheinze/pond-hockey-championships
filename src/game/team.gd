@@ -5,7 +5,7 @@ extends RefCounted
 const CRESTS := {
 	"LOONS": preload("res://art/marks/loons.svg"),
 	"WALLEYES": preload("res://art/marks/walleyes.svg"),
-	"FROST": preload("res://art/marks/frost.svg"),
+	"GALES": preload("res://art/marks/gales.svg"),
 	"PINES": preload("res://art/marks/pines.svg"),
 	"RAVENS": preload("res://art/marks/ravens.svg"),
 	"FOXES": preload("res://art/marks/foxes.svg"),
@@ -86,7 +86,7 @@ const CLUB_KITS := [0, 1, 2, 0, 1, 3, 1, 2]
 const CLUBS := [
 	["LOONS", "b5192a", "fff0d9", "Minneapolis"],
 	["WALLEYES", "f4b822", "12372e", "Brainerd"],
-	["FROST", "40bce9", "10234b", "Duluth"],
+	["GALES", "40bce9", "10234b", "Duluth"],
 	["PINES", "11704b", "f8d887", "Bemidji"],
 	["RAVENS", "382663", "d3abff", "Saint Paul"],
 	["FOXES", "f66120", "16243d", "Rochester"],

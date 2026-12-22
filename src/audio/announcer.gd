@@ -16,7 +16,7 @@ const AUDIO_DIR := "res://audio/announcer/"
 
 const POND_KEYS := ["nokomis", "isles", "gull", "bemidji", "duluth", "gunflint"]
 const CLUB_KEYS := [
-	"club_loons", "club_walleyes", "club_frost", "club_pines",
+	"club_loons", "club_walleyes", "club_gales", "club_pines",
 	"club_ravens", "club_foxes", "club_drifters", "club_iron",
 ]
 
@@ -481,8 +481,8 @@ func call_overtime() -> bool:
 	return queue_sequence(seq, 2, true)
 
 
-## Between-game Nokomis Cup bracket commentary.
-func call_between_cup(cup: Championship) -> bool:
+## Between-game Warming House Cup bracket commentary.
+func call_between_cup(cup: Cup) -> bool:
 	if cup == null:
 		return false
 	if cup.champion >= 0:
