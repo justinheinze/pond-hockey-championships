@@ -28,7 +28,7 @@ The app is signed and notarized by Apple, so there is nothing to change in Syste
 
 It needs 64-bit Windows 10 or 11 and a graphics card from roughly the last eight years with up-to-date drivers.
 
-The Windows version is new and has not been tested on a real Windows PC yet. If it does not start or something looks wrong, please [open an issue](https://github.com/justinheinze/warming-house-hockey/issues).
+If it does not start or something looks wrong, please [open an issue](https://github.com/justinheinze/warming-house-hockey/issues).
 
 ### Linux, or running from source
 
