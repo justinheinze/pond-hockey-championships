@@ -1989,8 +1989,11 @@ func apply_look() -> void:
 	if _shoulder_patches.size() == 2:
 		_shoulder_patches[0].texture = _patch.texture if _patch.texture != null else Team.EVENT_PATCH
 		_shoulder_patches[1].texture = Team.EVENT_PATCH
-		_shoulder_patches[0].visible = skater.team != null
-		_shoulder_patches[1].visible = skater.team != null
+		for badge: Sprite3D in _shoulder_patches:
+			badge.visible = skater.team != null
+			if badge.texture != null:
+				var span := 0.104 if badge.texture == Team.EVENT_PATCH else 0.11264
+				badge.pixel_size = span / float(maxi(1, badge.texture.get_width()))
 	for sleeve in _sleeves:
 		sleeve.text = str(skater.number)
 		sleeve.modulate = skater.trim_color

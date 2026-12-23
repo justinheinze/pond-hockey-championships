@@ -1,8 +1,8 @@
-"""Build original surface maps for the rink. Run with Python 3 and Pillow."""
+"""Build original surface maps for the rink and derived crest sizes. Run with Python 3 and Pillow."""
 from pathlib import Path
-from math import cos, sin, pi
+from math import cos, hypot, pi, sin
 from random import Random
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 root = Path(__file__).resolve().parent
 rng = Random(417)
@@ -30,76 +30,28 @@ for i in range(2900):
         x, y = x + dx, y + dy
 cuts.save(root / "grooves.png")
 
-# The painted centre-ice seal: the warming house, a stick leaning on each wall
-# and a puck out on the ice. Drawn at twice the size and scaled down so the
-# edges come out smooth.
-S = 2
-stamp = Image.new("RGBA", (1024 * S, 1024 * S))
-pen = ImageDraw.Draw(stamp)
-navy, white, red, gold = "#16364a", "#eaf6fa", "#b12d37", "#ffbd3b"
+# Derive the painted centre-ice seal (1024x1024) and boot splash (448x448) from
+# the master transparent crest so every surface shares the same artwork.
+crest = Image.open(root / "crest.png").convert("RGBA")
+crest.resize((448, 448), Image.Resampling.LANCZOS).save(root / "boot.png")
 
-
-def scaled(points):
-    return [(x * S, y * S) for x, y in points]
-
-
-def disc(pen, cx, cy, r, colour):
-    pen.ellipse(((cx - r) * S, (cy - r) * S, (cx + r) * S, (cy + r) * S), colour)
-
-
-def box(pen, x0, y0, x1, y1, colour):
-    pen.rectangle((x0 * S, y0 * S, x1 * S, y1 * S), colour)
-
-
-for r, c in [(500, navy), (481, white), (470, navy), (342, white), (330, navy), (316, white)]:
-    disc(pen, 512, 512, r, c)
-font = ImageFont.truetype(str(root.parent / "fonts/BarlowCondensed-Bold.ttf"), 98 * S)
-for text, sign, step in [("WARMING HOUSE", 1, 0.171), ("HOCKEY", -1, 0.205)]:
-    for i, ch in enumerate(text):
-        a = (i-(len(text)-1)/2)*step
-        glyph = Image.new("RGBA", (140 * S, 140 * S))
-        ImageDraw.Draw(glyph).text((70 * S, 70 * S), ch, font=font, fill=white, anchor="mm")
-        stamp.alpha_composite(glyph.rotate(-sign*a*180/pi, resample=Image.Resampling.BICUBIC),
-                              (round((442+406*sin(a)) * S), round((442-sign*406*cos(a)) * S)))
-# A lit lantern pane either side of the lettering.
-for x in [106, 918]:
-    pen.polygon(scaled([(x, 466), (x + 30, 512), (x, 558), (x - 30, 512)]), gold)
-
-scene = Image.new("RGBA", stamp.size)
-pen = ImageDraw.Draw(scene)
-ground = 648
-# The chimney stands behind the roof, with its smoke drifting off.
-box(pen, 596, 352, 640, 440, navy)
-box(pen, 588, 340, 648, 358, navy)
-for cx, cy, r in [(624, 310, 13), (646, 284, 17), (676, 266, 21)]:
-    disc(pen, cx, cy, r, navy)
-# Red walls under a navy roof with a band of snow along the top.
-pen.polygon(scaled([(374, ground), (374, 480), (512, 366), (650, 480), (650, ground)]), red)
-pen.polygon(scaled([(512, 312), (704, 470), (680, 500), (512, 362), (344, 500), (320, 470)]), navy)
-pen.polygon(scaled([(512, 322), (694, 472), (686, 482), (512, 339), (338, 482), (330, 472)]), white)
-# The door and the lit windows.
-box(pen, 478, 532, 546, ground, navy)
-disc(pen, 533, 594, 5, gold)
-for x in [402, 574]:
-    box(pen, x, 516, x + 48, 576, navy)
-    box(pen, x + 6, 522, x + 42, 570, gold)
-    box(pen, x + 22, 522, x + 26, 570, navy)
-    box(pen, x + 6, 544, x + 42, 548, navy)
-disc(pen, 512, 446, 22, navy)
-disc(pen, 512, 446, 15, gold)
-# A stick leans on each wall with its blade out on the snow.
-for side in [-1, 1]:
-    wall = 512 + side * 138
-    heel = (wall + side * 78, ground - 6)
-    pen.line(scaled([heel, (wall + side * 4, 522)]), navy, 13 * S)
-    pen.polygon(scaled([(heel[0] - side * 9, ground), (heel[0] + side * 5, ground - 19),
-                        (heel[0] + side * 52, ground - 13), (heel[0] + side * 54, ground)]), navy)
-# The shoreline, the puck and the shine on the ice.
-box(pen, 236, ground, 788, ground + 11, navy)
-pen.ellipse((468 * S, 716 * S, 556 * S, 750 * S), red)
-box(pen, 468, 722, 556, 733, red)
-pen.ellipse((468 * S, 705 * S, 556 * S, 739 * S), red)
-for x0, x1, y in [(318, 430, 700), (352, 418, 724), (594, 706, 700), (606, 672, 724)]:
-    pen.line(scaled([(x0, y), (x1, y)]), navy, 6 * S)
-stamp.alpha_composite(scene, (0, 14 * S))
-stamp.resize((1024, 1024), Image.Resampling.LANCZOS).save(root / "seal.png")
+# Fit the crest comfortably inside the 3.35 m red faceoff circle (shaders/ice.gdshader
+# samples seal across 6.22 m, so radius 490 px leaves clean ice all around the ring).
+bbox = crest.getbbox()
+trimmed = crest.crop(bbox)
+tw, th = trimmed.size
+# Measure maximum distance from the trimmed crest's center across all visible pixels.
+cx, cy = tw / 2.0, th / 2.0
+alpha = trimmed.getchannel("A").load()
+max_r = 1.0
+for y in range(th):
+    for x in range(tw):
+        if alpha[x, y] > 16:
+            r = hypot(x - cx, y - cy)
+            if r > max_r:
+                max_r = r
+scale = 490.0 / max_r
+scaled = trimmed.resize((round(tw * scale), round(th * scale)), Image.Resampling.LANCZOS)
+seal = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+seal.alpha_composite(scaled, ((1024 - scaled.width) // 2, (1024 - scaled.height) // 2))
+seal.save(root / "seal.png")

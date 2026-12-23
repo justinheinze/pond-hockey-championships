@@ -34,7 +34,7 @@ const PORT := 24642
 const BEACON_PORT := 24641
 const SEATS := 4
 ## Default Cloudflare Worker room service URL (overridable via --relay=).
-const DEFAULT_RELAY_URL := "wss://pond-hockey-online.marluni.com"
+const DEFAULT_RELAY_URL := "wss://warming-house-hockey-online.marluni.com"
 const PUNCH_TIMEOUT := 2.4
 var _punch_bytes := PackedByteArray([0x50, 0x48, 0x43, 0x50])
 ## A snapshot every this many physics ticks.

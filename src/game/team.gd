@@ -12,7 +12,7 @@ const CRESTS := {
 	"DRIFTERS": preload("res://art/marks/drifters.svg"),
 	"IRON": preload("res://art/marks/iron.svg"),
 }
-const EVENT_PATCH := preload("res://art/marks/pond.svg")
+const EVENT_PATCH := preload("res://art/marks/crest.png")
 
 ## Authentic Minnesota hockey surnames stamped on jersey nameplates by club & slot.
 const ROSTER_NAMES := [

@@ -31,8 +31,8 @@ On a Mac, double-clicking **Play.command** in Finder does the same. The launcher
 **Package.command** builds the two zips that go on the [releases page](https://github.com/justinheinze/warming-house-hockey/releases): a Mac app and a Windows program, each with a short **READ ME FIRST** note. It runs on a Mac. Double-click it or run `./Package.command`, and both zips land in `build/dist`:
 
 ```
-build/dist/Warming-House-Hockey-0.16.0-Mac.zip        Apple silicon and Intel
-build/dist/Warming-House-Hockey-0.16.0-Windows.zip    64-bit Windows 10 and 11
+build/dist/Warming-House-Hockey-0.16.1-Mac.zip        Apple silicon and Intel
+build/dist/Warming-House-Hockey-0.16.1-Windows.zip    64-bit Windows 10 and 11
 ```
 
 Mac and Windows copies play online together, and everybody needs a copy from the same build.
@@ -87,7 +87,7 @@ The head, beard and mustache use matching Blender shape keys in the order define
 
 The head and neck source is bundled in `art/blender/head.json`. See [head geometry credits](../art/blender/HEAD-CREDITS.md) for the CC0 source files. Rebuilding the model works offline. The build script also exports a reduced version of the head as `art/models/spectator.glb`. The crowd instances that mesh with the same movement phase and cheer timing as each coat.
 
-All eight club crests and the game's emblem in `art/marks` are original SVGs. Run `python3 art/marks/build_ice.py` with Pillow to regenerate the ice grooves and centre seal. The maps are checked in, so playing does not require Python. The interface uses [Archivo](https://github.com/google/fonts/tree/main/ofl/archivo) under the [SIL Open Font License](../art/fonts/archivo/OFL.txt). The weight and width presets live in `src/ui/pond_style.gd`. For jersey numbers and ice lettering, Barlow Condensed comes from [Google Fonts](https://github.com/google/fonts/tree/main/ofl/barlowcondensed) under the [SIL Open Font License](../art/fonts/OFL.txt).
+All eight club crests in `art/marks` are original SVGs, and the game's crest is `art/marks/crest.png`. Run `python3 art/marks/build_ice.py` with Pillow to regenerate the ice grooves, centre-ice seal (`seal.png`), and boot splash (`boot.png`). The maps are checked in, so playing does not require Python. The interface uses [Archivo](https://github.com/google/fonts/tree/main/ofl/archivo) under the [SIL Open Font License](../art/fonts/archivo/OFL.txt). The weight and width presets live in `src/ui/pond_style.gd`. For jersey numbers and ice lettering, Barlow Condensed comes from [Google Fonts](https://github.com/google/fonts/tree/main/ofl/barlowcondensed) under the [SIL Open Font License](../art/fonts/OFL.txt).
 
 The Blender scene contains 31 objects.
 

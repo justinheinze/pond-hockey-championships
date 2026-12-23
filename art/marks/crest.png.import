@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://7870poi23rk"
-path="res://.godot/imported/pond.svg-0f4f34e2eb539bc07973fc6ae9418418.ctex"
+uid="uid://b3bga1u0wkjrp"
+path="res://.godot/imported/crest.png-0744982a203da45c30b23442508bc7ae.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/marks/pond.svg"
-dest_files=["res://.godot/imported/pond.svg-0f4f34e2eb539bc07973fc6ae9418418.ctex"]
+source_file="res://art/marks/crest.png"
+dest_files=["res://.godot/imported/crest.png-0744982a203da45c30b23442508bc7ae.ctex"]
 
 [params]
 
@@ -24,7 +24,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5
@@ -41,6 +41,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false

@@ -65,7 +65,7 @@ var career: Career
 var place := "LAKE NOKOMIS"
 var font := Style.body
 var _pad_hints := false
-const BADGE := preload("res://art/marks/pond.svg")
+const BADGE := preload("res://art/marks/crest.png")
 var display := Style.display
 
 # Cached virtual-space hit rects updated each draw for crisp mouse interaction.
@@ -96,6 +96,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
+	texture_filter = Control.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	hide()
 
 
@@ -640,7 +641,7 @@ func _draw_seam(start: Vector2, end: Vector2, right: bool) -> void:
 
 func _draw_title_header(x: float, y: float) -> void:
 	_draw_seam(Vector2(985, -20), Vector2(795, 1100), false)
-	draw_texture_rect(BADGE, Rect2(x - 12, y + 36, 150, 150), false)
+	draw_texture_rect(BADGE, Rect2(x - 20, y + 22, 174, 174), false)
 	_line(display, "WARMING HOUSE", x + 155, y + 100, 82, ICE, 518)
 	_line(display, "HOCKEY", x + 156, y + 168, 69, GOLD, 518)
 	var pin := Vector2(x + 11, y + 230)
@@ -834,7 +835,7 @@ func _draw_locker() -> void:
 	_panel_rect = Rect2(x, y, w, h)
 	# A sloped seam frames the live character, echoing the title screen.
 	_draw_seam(Vector2(1042, -8), Vector2(955, 1090), true)
-	draw_texture_rect(BADGE, Rect2(62,52,102,102), false)
+	draw_texture_rect(BADGE, Rect2(56, 44, 118, 118), false)
 
 	var crumb := ("CLUBHOUSE    /    " + heading) if breadcrumb == "" else breadcrumb
 	_line(Style.label, crumb, x + 42, y + 60, 20, TEAL, w - 235)
