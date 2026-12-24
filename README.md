@@ -1,8 +1,8 @@
 # Warming House Hockey
 
-Arcade 4-on-4 hockey on six frozen Minnesota lakes, from a Minneapolis park to the Gunflint Trail. No goalies, no offsides, no icing: wooden boxes for goals, snowbanks for boards and a crowd in toques along the shore. Play solo, share a screen with up to three friends, or play online with each of you on your own computer.
+Arcade 4-on-4 hockey on six frozen Minnesota lakes, from a Minneapolis park to the Gunflint Trail. No goalies, no offsides, no icing: wooden boxes for goals, snowbanks for boards and a crowd in toques along the shore. Play solo, share a screen with up to three friends, play over your local network, or play online over Steam.
 
-Free for Mac and Windows. No account and no sign-in.
+Standalone Mac and Windows downloads include the full solo game, **Local Play**, and **LAN Play** with no account or sign-in. Internet **Online Play** (Steam Lobbies, friend invites, and Valve's SDR relay) is part of the **Steam** version.
 
 **[Download the latest version](https://github.com/justinheinze/warming-house-hockey/releases/latest)**
 
@@ -46,7 +46,8 @@ Versions before 0.16 went by a different name. If you have one, delete the old a
 - **Warming House Cup.** An eight-team knockout that travels across the lakes.
 - **Career.** Seven-game seasons and playoffs, with promotion from the Park League to the City League to the State League, and relegation if it goes badly.
 - **Local Play.** Two to four people on one screen, on any mix of gamepads and keyboards, against each other or together against the computer.
-- **Online Play.** Two to four people, each on their own computer. Mac and Windows play together.
+- **LAN Play.** Two to four people on the same Wi-Fi or wired network (or by IP address), available in both standalone and Steam builds.
+- **Online Play (Steam).** Two to four people over the internet via Steam Lobbies, friend invites, 6-character room codes, and Valve's Steam Datagram Relay (SDR). Mac and Windows play together.
 - **Practice.** Free Skate, five skill drills, and a Field Guide to every control.
 - **Locker Room, Team Builder and Trophy Case.** Dress your skater, make up to four clubs of your own, and win fourteen trophies that unlock gear.
 - **Pond Rules or Arcade.** Arcade adds big hits, a heat meter, fire trails and a special move for each of the six skater roles.
@@ -91,6 +92,7 @@ There is more in the manual under [Online Play](docs/MANUAL.md#online-play).
 ## More
 
 - [The manual](docs/MANUAL.md): every mode, control, club, pond and trophy.
+- [Steamworks setup](docs/STEAM.md): Steam testing, achievements, cloud saves, and Steam vs. standalone builds.
 - [Working on the game](docs/DEVELOPMENT.md): running from source, tuning, the skater model, the test suites and building the downloads.
 - Found a bug or have an idea? [Open an issue](https://github.com/justinheinze/warming-house-hockey/issues).
 
@@ -98,4 +100,4 @@ There is more in the manual under [Online Play](docs/MANUAL.md#online-play).
 
 Warming House Hockey is an independent game. Its clubs, cup and leagues are made up, and it is not affiliated with or endorsed by any real tournament, league or team.
 
-The game and its source are under the [MIT License](LICENSE). The outdoor hockey sounds are public-domain (CC0) field recordings, and the announcers' voices are synthesized with ElevenLabs; both are credited in [audio/CREDITS.md](audio/CREDITS.md). The [head and neck mesh](art/blender/HEAD-CREDITS.md) is adapted from MakeHuman assets released under CC0. The interface uses [Archivo](art/fonts/archivo/OFL.txt) and the jerseys use [Barlow Condensed](art/fonts/OFL.txt), both under the SIL Open Font License. Made with [Godot 4.8](https://godotengine.org/), which is also MIT licensed.
+The game and its source are under the [MIT License](LICENSE). The outdoor hockey sounds are public-domain (CC0) field recordings, and the announcers' voices are synthesized with ElevenLabs; both are credited in [audio/CREDITS.md](audio/CREDITS.md). The [head and neck mesh](art/blender/HEAD-CREDITS.md) is adapted from MakeHuman assets released under CC0. The interface uses [Archivo](art/fonts/archivo/OFL.txt) and the jerseys use [Barlow Condensed](art/fonts/OFL.txt), both under the SIL Open Font License. Made with [Godot 4.8](https://godotengine.org/) and [GodotSteam](addons/godotsteam/license.md), both MIT licensed.

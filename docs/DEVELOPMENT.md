@@ -28,28 +28,34 @@ On a Mac, double-clicking **Play.command** in Finder does the same. The launcher
 
 ## Build the Mac and Windows downloads
 
-**Package.command** builds the two zips that go on the [releases page](https://github.com/justinheinze/warming-house-hockey/releases): a Mac app and a Windows program, each with a short **READ ME FIRST** note. It runs on a Mac. Double-click it or run `./Package.command`, and both zips land in `build/dist`:
+**Package.command** builds Mac and Windows packages in `build/dist`, each with a short **READ ME FIRST** note. It runs on a Mac and supports two build flavors:
 
-```
-build/dist/Warming-House-Hockey-0.16.1-Mac.zip        Apple silicon and Intel
-build/dist/Warming-House-Hockey-0.16.1-Windows.zip    64-bit Windows 10 and 11
-```
+- **Steam builds** (`./Package.command`): bundles GodotSteam + Steamworks native libraries for **Online Play** (Steam Lobbies + SDR), Achievements, Rich Presence, and Cloud Saves:
+  ```
+  build/dist/Warming-House-Hockey-0.17.0-Mac.zip        Apple silicon and Intel
+  build/dist/Warming-House-Hockey-0.17.0-Windows.zip    64-bit Windows 10 and 11
+  ```
+- **Standalone zips** (`./Package.command --standalone`): omits all Steam binaries and tags the build with `standalone` so **Online Play** appears grayed out (`STEAM ONLY`) while all solo modes, **Local Play**, and **LAN Play** work offline:
+  ```
+  build/dist/Warming-House-Hockey-0.17.0-Standalone-Mac.zip
+  build/dist/Warming-House-Hockey-0.17.0-Standalone-Windows.zip
+  ```
 
-Mac and Windows copies play online together, and everybody needs a copy from the same build.
+Mac and Windows copies play together over both Steam and LAN, and everybody needs a copy from the same build.
 
 The first build on a machine needs Godot's export templates: in Godot choose **Editor**, **Manage Export Templates**, **Download and Install**. The script says so if they are missing.
 
-A plain run signs the Mac app for nobody in particular, and another Mac then refuses it until its owner opens **System Settings**, **Privacy & Security** and clicks **Open Anyway**. To avoid that, sign it with an Apple Developer ID and have Apple notarize it. Name the certificate and a notarytool keychain profile (made once with `xcrun notarytool store-credentials`):
+A plain run signs the Mac app for nobody in particular, and another Mac then refuses it until its owner opens **System Settings**, **Privacy & Security** and clicks **Open Anyway**. To avoid that, sign it with an Apple Developer ID and have Apple notarize it (inner `.dylib` libraries are signed automatically before the outer app bundle). Name the certificate and a notarytool keychain profile (made once with `xcrun notarytool store-credentials`):
 
 ```
 POND_SIGN_IDENTITY='Developer ID Application' POND_NOTARY_PROFILE=my-profile ./Package.command
 ```
 
-This sends the app to Apple and waits a few minutes for the answer. A notarized app opens with a double-click and one **Open**. The right note for either case goes into the zip.
+Add `--standalone` to build and notarize the standalone zips instead. This sends the app to Apple and waits a few minutes for the answer. A notarized app opens with a double-click and one **Open**. The right note for either case goes into the zip.
 
 The Windows program is not signed. On the blue "Windows protected your PC" box a player clicks **More info**, then **Run anyway**, once.
 
-What goes into the builds is set in `export_presets.cfg`: everything except the Blender sources, the `build` folder and the test suites. The version number in the file names comes from `application/short_version` in that file. The wording of the notes is in `packaging/`.
+What goes into the builds is set in `export_presets.cfg`: everything except the Blender sources, `steam_appid.txt`, the `build` folder and the test suites (plus `addons/godotsteam/*` in the Standalone presets). The version number in the file names comes from `application/short_version` in that file. The wording of the notes is in `packaging/`. See [docs/STEAM.md](STEAM.md) for Steamworks setup.
 
 ## Tuning
 

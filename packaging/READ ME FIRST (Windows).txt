@@ -11,7 +11,7 @@ GETTING IT RUNNING (once)
    not from a store. Click More info, then Run anyway.
 
 3. If Windows Firewall asks, tick Private networks and click Allow.
-   Online play needs it.
+   LAN play needs it.
 
 Needs 64-bit Windows 10 or 11 and a graphics card from roughly the last
 eight years with up-to-date drivers.
@@ -25,13 +25,15 @@ Practice > Field Guide.
 Up to four can share one screen under Play > Local Play.
 
 
-PLAYING ONLINE
+PLAYING ON YOUR NETWORK (LAN) & ONLINE
 
-Play > Online Play. One person chooses Host a Game and reads out the
-6-character room code on their screen (no port forwarding or router setup
-needed). Everybody else chooses Join with a Code and types it in. A game
-on the same Wi-Fi also shows up in the list automatically. Everybody needs
-this same copy of the game. Mac and Windows play together.
+Play > LAN Play. One person chooses Host LAN Game; everybody else on the
+same Wi-Fi or wired network sees it automatically in the LAN Play list,
+or can choose Join by Address and type the LAN code or IP address.
+Everybody needs this same copy of the game. Mac and Windows play together.
+
+Internet Online Play (Steam Lobbies, friend invites, and global relay) is
+available in the Steam version of Warming House Hockey.
 
 
 LICENSES
