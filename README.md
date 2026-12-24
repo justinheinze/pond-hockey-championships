@@ -81,22 +81,10 @@ Everything else is in the game under **Practice**, **Field Guide**, and in [the 
 
 ## Play online with friends
 
-No accounts, no port forwarding and no router setup. One person hosts and gets a short room code, and friends type it in to join.
+- **Steam version (Online Play):** Full internet multiplayer over **Steam Lobbies** and Valve's **Steam Datagram Relay (SDR)** — no port forwarding, IP privacy, Steam **Invite Friends** / **Join Game**, and 6-character room codes (`K7M-4NP`). Choose **Play**, **Online Play**, **Host a Game** (or **Join with a Code**).
+- **Standalone Mac & Windows zips (Local & LAN):** Full solo game, **Local Play** (2–4 players on one screen), and **LAN Play** (same Wi-Fi/wired network auto-discovery or direct IP). **Online Play** is shown as **STEAM ONLY** in standalone builds.
 
-- **To host:** choose **Play**, **Online Play**, **Host a Game**. The lobby shows a 6-character room code such as `K7M-4NP` and the word **ONLINE**. Read the code out, or select **Copy Code** and paste it into a message. When your friends appear in the lobby, select **Drop the Puck**.
-- **To join:** choose **Play**, **Online Play**, **Join with a Code**, type or paste the code and select **Connect**.
-
-Everybody needs the same version of the game. Mac and Windows play together. If macOS or Windows asks whether the game may use the network the first time you play online, allow it.
-
-### How it connects
-
-A small room service, run for this game on Cloudflare, hands out the room codes and introduces everybody's computers to each other. Nobody opens a port on their router.
-
-- **Direct when it can.** The host and each friend connect straight to each other, so there is no extra lag. That friend's lobby shows **DIRECT**.
-- **Relay when it can't.** Some connections block a direct link: many mobile hotspots, and some apartment, campus and office networks. A friend on one of those is moved onto the room service's relay after a couple of seconds and plays in the same game. Their lobby shows **RELAY**.
-- **Same network.** A game hosted on your own Wi-Fi or wired network shows up in the Online Play list by itself, with no code. If the room service cannot be reached, the host's lobby says **LOCAL ONLY** and this still works.
-
-The room service has no accounts. While a room is open it sees the players' internet addresses, which is how it introduces them, and it carries the game traffic of anyone on the relay. It keeps nothing once the room closes, and a room closes itself after four hours. To find the direct link, the game also asks public address-lookup (STUN) servers run by Cloudflare and Google what your internet address is. The room service's source is in [server/](server/), with steps for running your own.
+Everybody needs the same version of the game. Mac and Windows play together. See [docs/STEAM.md](docs/STEAM.md) for Steamworks setup, achievements, cloud saves, and building standalone vs. Steam packages.
 
 There is more in the manual under [Online Play](docs/MANUAL.md#online-play).
 

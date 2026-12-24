@@ -1,7 +1,8 @@
 #!/bin/zsh
-# Builds the copies of the game to send to friends: a Mac app and a Windows
-# program, each zipped with a short note on getting it running. They land in
-# build/dist. Needs Godot 4.8 and its export templates.
+# Builds the Mac and Windows packages in build/dist (needs Godot 4.8 and its
+# export templates).
+#   ./Package.command              Steam builds (bundles GodotSteam for online play)
+#   ./Package.command --standalone Standalone zips (no Steam binaries; Online Play grayed out, Local & LAN enabled)
 #
 # The Mac app opens on a friend's Mac without a trip to System Settings when
 # it is signed with an Apple Developer ID and notarized by Apple. To do that,
@@ -30,6 +31,19 @@ if head -c 40 audio/organ.wav | grep -q 'git-lfs'; then
   echo 'The sound files are Git LFS stubs. Run: git lfs pull'
   exit 1
 fi
+standalone=0
+for arg in "$@"; do
+  [[ "$arg" == "--standalone" ]] && standalone=1
+done
+mac_preset='macOS'
+win_preset='Windows'
+suffix=''
+if [[ "$standalone" -eq 1 ]]; then
+  mac_preset='macOS Standalone'
+  win_preset='Windows Standalone'
+  suffix='-Standalone'
+fi
+
 version="$(sed -n 's/^application\/short_version="\(.*\)"$/\1/p' export_presets.cfg | head -1)"
 name='Warming House Hockey'
 out='build/dist'
@@ -38,11 +52,11 @@ win="$out/$name (Windows)"
 rm -rf "$out"
 mkdir -p "$out/stage" "$mac" "$win" || exit 1
 
-echo "Packaging $name $version"
+echo "Packaging $name $version (${mac_preset} / ${win_preset})"
 "$engine" --headless --path . --import >"$out/stage/import.log" 2>&1 || { cat "$out/stage/import.log"; exit 1; }
 
 echo 'Building the Mac app…'
-"$engine" --headless --path . --export-release macOS >"$out/stage/mac.log" 2>&1
+"$engine" --headless --path . --export-release "$mac_preset" >"$out/stage/mac.log" 2>&1
 if [[ ! -f "$out/stage/mac.zip" ]]; then
   cat "$out/stage/mac.log"
   echo 'The Mac build failed.'
@@ -53,6 +67,11 @@ app="$mac/$name.app"
 note='packaging/READ ME FIRST (Mac, unsigned).txt'
 if [[ -n "${POND_SIGN_IDENTITY:-}" && -n "${POND_NOTARY_PROFILE:-}" ]]; then
   echo 'Signing the Mac app…'
+  # Sign embedded GDExtension and Steamworks libraries individually before the outer bundle.
+  find "$app/Contents" -type f -name '*.dylib' -print0 | while IFS= read -r -d '' lib; do
+    codesign --force --options runtime --timestamp -s "$POND_SIGN_IDENTITY" "$lib" \
+      || { echo "Signing failed for $lib."; exit 1; }
+  done
   # Keep whatever the export allowed the app to do.
   codesign -d --entitlements "$out/stage/allowed.plist" --xml "$app" 2>/dev/null
   allowed=()
@@ -78,10 +97,10 @@ codesign --verify --deep --strict "$app" || { echo 'The Mac app is not signed pr
 cp "$note" "$mac/READ ME FIRST.txt"
 cp art/fonts/OFL.txt "$mac/Barlow License.txt"
 cp art/fonts/archivo/OFL.txt "$mac/Archivo License.txt"
-ditto -c -k --keepParent "$mac" "$out/Warming-House-Hockey-$version-Mac.zip" || exit 1
+ditto -c -k --keepParent "$mac" "$out/Warming-House-Hockey-$version$suffix-Mac.zip" || exit 1
 
 echo 'Building the Windows program…'
-"$engine" --headless --path . --export-release Windows >"$out/stage/windows.log" 2>&1
+"$engine" --headless --path . --export-release "$win_preset" >"$out/stage/windows.log" 2>&1
 if [[ ! -f "$win/$name.exe" ]]; then
   cat "$out/stage/windows.log"
   echo 'The Windows build failed.'
@@ -92,7 +111,7 @@ cp art/fonts/OFL.txt "$win/Barlow License.txt"
 cp art/fonts/archivo/OFL.txt "$win/Archivo License.txt"
 # Windows wants CRLF line ends in a text file.
 perl -pi -e 's/\r?\n/\r\n/' "$win/READ ME FIRST.txt"
-(cd "$out" && zip -r -X -q "Warming-House-Hockey-$version-Windows.zip" "$name (Windows)") || exit 1
+(cd "$out" && zip -r -X -q "Warming-House-Hockey-$version$suffix-Windows.zip" "$name (Windows)") || exit 1
 
 rm -rf "$out/stage"
 echo

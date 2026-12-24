@@ -43,7 +43,7 @@ const PRIMARY_LABELS := [
 	"PLAY", "DROP THE PUCK", "DRAW BRACKET", "PLAY THE CUP",
 	"START CAREER", "CONTINUE", "START DRILL", "RESUME",
 	"REMATCH", "KEEP THIS TEAM", "DONE", "STANDINGS", "NEXT SEASON",
-	"HOST A GAME", "CONNECT",
+	"HOST A GAME", "HOST LAN GAME", "CONNECT",
 ]
 const QUIET_LABELS := ["BACK", "QUIT", "MAIN MENU", "NEW CAREER", "DELETE TEAM",
 	"LEAVE", "LEAVE GAME", "CANCEL", "BACK TO LOBBY", "COPY CODE"]
@@ -739,19 +739,25 @@ func _draw_row(i: int, value: String, x: float, y: float, w: float, h: float, ac
 	_hit_rows.append(rect)
 
 	var is_armed := label == "DELETE TEAM" and pieces.size() > 1
+	var is_locked := pieces.size() > 1 and pieces[1] == "STEAM ONLY"
 	var is_badge := pieces.size() > 1 and (
 		(page == Page.CAREER and label in ["CONTINUE", "NEW CAREER"])
-		or (page == Page.PLAY and label == "CAREER")
+		or (page == Page.PLAY and label in ["CAREER", "ONLINE PLAY"])
 		or (page == Page.CLUBHOUSE and label in ["TEAM BUILDER", "TROPHY CASE"])
 		or (page == Page.ONLINE and label != "CODE")
 		or is_armed
+		or is_locked
 	)
 	# The join code is typed, not picked.
 	var is_field := page == Page.ONLINE and label == "CODE"
 	var is_setting := pieces.size() > 1 and not is_badge and not is_field
 
 	var label_color := INK if active else ICE
-	if active:
+	if is_locked:
+		if active:
+			_draw_slab(rect, Color("1d3145"), 14)
+		label_color = Color("7b95a8") if active else Color("5c7588")
+	elif active:
 		_draw_slab(rect, DANGER if is_armed else GOLD, 14)
 	elif is_armed:
 		label_color = Color("ffb2b2")
@@ -785,7 +791,7 @@ func _draw_row(i: int, value: String, x: float, y: float, w: float, h: float, ac
 		_text(shown if shown != "" else "XXXX-XXXX", x + w - 430, baseline, 30,
 			(INK if active else GOLD) if pieces[1] != "" or active else BORDER, 416)
 	elif is_badge:
-		var badge_color := INK if active else (Color("ff9999") if is_armed else TEAL)
+		var badge_color := (Color("7b95a8") if active else Color("5c7588")) if is_locked else (INK if active else (Color("ff9999") if is_armed else TEAL))
 		_text(pieces[1], x + w - 370, baseline, 24, badge_color, 344)
 	elif is_setting:
 		var val_text := pieces[1]
@@ -1184,14 +1190,16 @@ func _draw_net_lobby() -> void:
 	_text(heading, 176, 200, 78, ICE, 0, true)
 	_text(subtitle, 180, 246, 24, BLUE)
 	var y := 282.0
+	var row_h := 48.0 if rows.size() >= 11 else 54.0
+	var row_step := 56.0 if rows.size() >= 11 else 62.0
 	var prev := ""
 	for i in rows.size():
 		var label: String = str(rows[i]).split("|")[0]
 		var kind := "setting" if "|" in str(rows[i]) else ("quiet" if _is_quiet_label(label) else ("primary" if _is_primary_label(label) else "action"))
 		if prev == "setting" and kind != "setting":
 			y += 10.0
-		_draw_row(i, str(rows[i]), 176, y, 740, 54, i == index, kind)
-		y += 62.0
+		_draw_row(i, str(rows[i]), 176, y, 740, row_h, i == index, kind)
+		y += row_step
 		prev = kind
 	_hints(180, 986, [["← →", "D-pad", "Change"], ["Enter", "A", "Select"], ["Esc", "B", "Leave"]])
 	if net == null or not net.active():
@@ -1201,24 +1209,24 @@ func _draw_net_lobby() -> void:
 	var names := [str(net.settings.get("home_name", "HOME")), str(net.settings.get("away_name", "AWAY"))]
 	_card(Rect2(x, 282, w, 196), CARD_QUIET, 10, BORDER_SOFT, 1)
 	if net.hosting():
-		_text("ROOM CODE", x + 28, 322, 21, TEAL)
-		var badge := "ONLINE" if net.reach == "open" else ("LOCAL ONLY" if net.reach == "lan" else "CONNECTING…")
-		_text(badge, x + w - 248, 322, 19, TEAL if net.reach == "open" else BLUE, 220)
+		_text("ROOM CODE" if net.reach != "lan" else "LAN CODE", x + 28, 322, 21, TEAL)
+		var badge := "STEAM ONLINE" if net.reach == "steam" else ("ON THIS NETWORK" if net.reach == "lan" else "CONNECTING…")
+		_text(badge, x + w - 268, 322, 19, TEAL if net.reach == "steam" else BLUE, 240)
 		_text(net.code if net.code != "" else net.address, x, 410, 84 if net.code != "" else 52, GOLD, w, true)
-		var line := "Getting a room code…"
-		if net.reach == "open":
-			line = "Friends anywhere can join with this code — no port forwarding"
+		var line := "Opening a Steam lobby…"
+		if net.reach == "steam":
+			line = "Invite friends via Steam or share this code — no port forwarding"
 		elif net.reach == "lan":
-			line = "Works on this Wi-Fi — online room service unreachable"
-		_text(line, x, 454, 21, ICE if net.reach == "open" else BLUE, w)
+			line = "Friends on this Wi-Fi see your game automatically, or enter this code"
+		_text(line, x, 454, 21, ICE if net.reach == "steam" else BLUE, w)
 	else:
 		_text("CONNECTED", x + 28, 322, 21, TEAL)
-		var via_tag := "RELAY" if net.via == "relay" else ("DIRECT" if net.via == "direct" else "")
+		var via_tag := "STEAM" if net.via == "steam" else ("DIRECT" if net.via == "direct" else "")
 		var right_tag := via_tag
 		if net.rtt > 0.0:
 			right_tag = ("%s  •  %d ms" % [via_tag, roundi(net.rtt)]) if via_tag != "" else ("%d ms" % roundi(net.rtt))
 		if right_tag != "":
-			_text(right_tag, x + w - 268, 322, 19, TEAL if net.via == "direct" else BLUE, 240)
+			_text(right_tag, x + w - 268, 322, 19, TEAL if net.via != "" else BLUE, 240)
 		_text("%s   vs   %s" % names, x, 400, 50, GOLD, w, true)
 		var rules: int = net.settings.get("rules", 0)
 		var level: int = net.settings.get("level", 1)
@@ -1236,7 +1244,12 @@ func _draw_net_lobby() -> void:
 			_card(Rect2(cx, cy, 368, 62), CARD, 9, color, 2 if entry.slot == net.my_slot else 1)
 			_card(Rect2(cx, cy, 74, 62), color, 9)
 			_text("P%d" % (entry.slot + 1), cx, cy + 42, 29, INK, 74)
-			_text(SkateSkills.ROLES[entry.role], cx + 90, cy + 40, 22, ICE)
+			var pname := str(entry.get("name", ""))
+			if pname != "":
+				_line(Style.label, pname, cx + 88, cy + 28, 20, ICE, 140)
+				_text(SkateSkills.ROLES[entry.role], cx + 88, cy + 50, 16, BLUE)
+			else:
+				_text(SkateSkills.ROLES[entry.role], cx + 90, cy + 40, 22, ICE)
 			var tag := "HOST" if entry.slot == 0 else "%d ms" % entry.ping
 			if entry.slot == net.my_slot:
 				tag = "YOU" if entry.slot != 0 else "YOU  •  HOST"

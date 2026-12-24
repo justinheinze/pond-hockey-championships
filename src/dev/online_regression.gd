@@ -142,13 +142,13 @@ func host() -> void:
 	var net: NetSession = game.net
 	var before: Dictionary = game.locker.records.duplicate()
 
-	# Through the menus to a lobby.
+	# Through the menus to a LAN lobby.
 	await tap(KEY_ENTER)
 	for i in 4:
 		await tap(KEY_DOWN)
-	check(str(game.menu.rows[game.menu.index]) == "ONLINE PLAY", "online play is on the play hub")
+	check(str(game.menu.rows[game.menu.index]) == "LAN PLAY", "lan play is on the play hub")
 	await tap(KEY_ENTER)
-	check(game.menu.page == Clubhouse.Page.ONLINE and game.menu.rows[0] == "HOST A GAME", "the online page")
+	check(game.menu.page == Clubhouse.Page.ONLINE and game.menu.rows[0] == "HOST LAN GAME", "the lan play page")
 	await snap("online_hub")
 	await tap(KEY_DOWN)
 	await tap(KEY_ENTER)
@@ -273,7 +273,7 @@ func host() -> void:
 	check("host left" in str(seen.get("note")), "friend: was told the host left")
 
 	# A bad connection: 70 ms each way, 25 ms of wobble, one packet in twenty lost.
-	check(str(game.menu.rows[game.menu.index]) == "HOST A GAME", "host again")
+	check(str(game.menu.rows[game.menu.index]) == "HOST LAN GAME", "host again")
 	await tap(KEY_ENTER)
 	port = net.port
 	start_copy("laggy", ["--net-lag=70", "--net-jitter=25", "--net-loss=0.05"])

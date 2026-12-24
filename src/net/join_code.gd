@@ -9,7 +9,7 @@ const LETTERS := "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 const ROOM_LEN := 6
 
 
-## Generate a random 6-character room code (e.g. K7M-4NP) for Cloudflare room matchmaking.
+## Generate a random 6-character room code (e.g. K7M-4NP) for Steam lobby matchmaking.
 static func random_room() -> String:
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()

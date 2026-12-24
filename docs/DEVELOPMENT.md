@@ -148,16 +148,14 @@ src/audio/       pond_audio.gd (music, ambience and effects)
 src/net/         net_session.gd (hosting, joining, the lobby, snapshots, events and guessing ahead)
                  net_state.gd (packing skaters and the puck into a snapshot and posing them from one)
                  net_pad.gd (a remote player's controls, as the host hears them)
-                 join_code.gd (6-character room codes, legacy 8-char codes and typed addresses)
-                 stun.gd (non-blocking RFC 5389 STUN probe for direct UDP hole punching)
-                 room_link.gd (Cloudflare room signaling + binary WebSocket relay client)
-server/          worker.js (Cloudflare Worker + SQLite Durable Object), wrangler.toml,
-                 dev_relay.mjs (zero-dependency local test server)
+                 join_code.gd (6-character Steam lobby codes, 8-char LAN codes and typed addresses)
+                 steam_bridge.gd (GodotSteam init, lobbies, invites, Rich Presence and Achievements)
+addons/          godotsteam/ (GodotSteam 4.24 GDExtension for macOS universal, Windows x64, Linux x64)
 src/dev/         demo_pilot.gd, shot_recorder.gd, regression.gd, local_regression.gd, skills_regression.gd,
                  ai_regression.gd, locker_regression.gd, pond_regression.gd, arcade_regression.gd,
                  career_regression.gd, audio_regression.gd, animation_regression.gd, menu_ux_regression.gd,
                  announcer_regression.gd, render_scale_regression.gd, online_regression.gd,
-                 room_relay_regression.gd, online_film.gd
+                 steam_regression.gd, online_film.gd
 tools/           generate_announcer.py (renders the announcers' lines with ElevenLabs; needs your own API key)
 packaging/       the READ ME FIRST notes that go into the Mac and Windows zips
 docs/            the player's manual, this page and the pictures in the README
@@ -199,11 +197,11 @@ godot --headless --path . --script src/dev/render_scale_regression.gd
 
 The last one needs no game: it drives the picture-size governor (`src/rink/render_scale.gd`) with pretend graphics chips and checks that each settles on a steady frame rate without hunting (`RENDER SCALE REGRESSION failures=0`).
 
-The two online suites run in real time, so leave `--fixed-fps` off. `online_regression.gd` tests lobby, puck drop, remote controls, leaving, late refusal, goals, replays, host pause, rematch and a slow/lossy link (`ONLINE failures=0`). `room_relay_regression.gd` spins up `server/dev_relay.mjs` and tests 6-character room codes, STUN decoding, direct UDP hole punching, automatic punch-timeout relay fallback and a mixed 3-player direct + WebSocket-relayed match (`ROOM RELAY REGRESSION failures=0`).
+`online_regression.gd` runs in real time, so leave `--fixed-fps` off. It tests lobby, puck drop, remote controls, leaving, late refusal, goals, replays, host pause, rematch and a slow/lossy link (`ONLINE failures=0`). `steam_regression.gd` checks GodotSteam GDExtension registration, `SteamBridge` safe offline fallback, room-code & invite guards, and all 14 trophy-to-achievement IDs (`STEAM REGRESSION failures=0`).
 
 ```
 godot --headless --path . --script src/dev/online_regression.gd
-godot --headless --path . --script src/dev/room_relay_regression.gd
+godot --headless --path . --script src/dev/steam_regression.gd
 ```
 
 The suites, the demo and the simulator always use the stock looks and start on Lake Nokomis, so they never read or change your saved locker.
@@ -254,10 +252,10 @@ godot --path . -- --game --pond=4
 To try online play with two windows on one machine, host in one and join in the other. `--host` and `--join=` skip the menus, and the `--net-` options make the connection worse on purpose: milliseconds of delay each way, milliseconds of random extra delay, and the share of packets thrown away.
 
 ```
-godot --path . -- --host --relay=off
-godot --path . -- --join=127.0.0.1 --net-lag=60 --net-jitter=15 --net-loss=0.02
+godot --path . -- --host --no-steam
+godot --path . -- --join=127.0.0.1 --no-steam --net-lag=60 --net-jitter=15 --net-loss=0.02
 ```
 
-Use `--relay=ws://127.0.0.1:8787` to test against a local `node server/dev_relay.mjs`, `--force-relay` to test the WebSocket relay path directly, `--no-stun` to skip external STUN lookups, and `--no-predict` to see a guest's skater strictly as the host sees it. See [server/README.md](../server/README.md) to deploy your own Cloudflare room worker.
+Use `--no-steam` to test the LAN/ENet fallback even while Steam is open, `--steam-app-id=<id>` to override the App ID, and `--no-predict` to see a guest's skater strictly as the host sees it. See [docs/STEAM.md](STEAM.md) for Steamworks setup, testing with Spacewar (`480`), achievements and cloud saves.
 
 Add `--shots=/some/folder` to any windowed run to save a screenshot every second, and `--closeup` with `--demo` to put the camera beside the skater for a look at the model.

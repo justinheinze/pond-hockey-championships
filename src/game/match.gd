@@ -108,9 +108,11 @@ var _called_one_min := false
 var _net_seconds := 180.0
 var _last_net_banner := ""
 var _default_skill := 0.6
-## Online play: the connection, and where the Online Play pages are.
+## Online play: Steamworks bridge, connection session, and Online Play pages.
+var steam := SteamBridge.new()
 var net := NetSession.new()
 var _online_view := "hub"   ## "hub", "join" or "wait"
+var _online_lan := false    ## true when browsing LAN Play instead of Steam Online Play
 var _online_note := ""
 var _join_text := ""
 var _exiting := false
@@ -199,7 +201,10 @@ func _ready() -> void:
 	puck.lost_in_snow.connect(_on_puck_lost)
 	puck.shot.connect(_on_shot)
 	puck.gained.connect(_on_puck_gained)
+	add_child(steam)
+	steam.invite_accepted.connect(_on_steam_invite)
 	net.game = self
+	net.bind_steam(steam)
 	add_child(net)
 	menu.net = net
 	net.lobby_changed.connect(_on_net_lobby_changed)
@@ -214,8 +219,9 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	camera.closeup = "--closeup" in args
 	var go_online := ""
-	var relay_given := false
-	var stun_given := false
+	var no_steam := false
+	var force_steam := false
+	var steam_app_id := 0
 	for arg in args:
 		if arg == "--host" or arg.begins_with("--join="):
 			go_online = arg
@@ -227,18 +233,12 @@ func _ready() -> void:
 			net.loss = clampf(float(arg.trim_prefix("--net-loss=")), 0.0, 0.5)
 		elif arg == "--no-predict":
 			net.predict = false
-		elif arg.begins_with("--relay="):
-			var r := arg.trim_prefix("--relay=")
-			net.relay_url = "" if r == "off" else r
-			relay_given = true
-		elif arg == "--no-stun":
-			net.stun_allowed = false
-			stun_given = true
-		elif arg == "--stun":
-			net.stun_allowed = true
-			stun_given = true
-		elif arg == "--force-relay":
-			net.force_relay = true
+		elif arg == "--no-steam":
+			no_steam = true
+		elif arg == "--steam":
+			force_steam = true
+		elif arg.begins_with("--steam-app-id="):
+			steam_app_id = int(arg.trim_prefix("--steam-app-id="))
 	for arg in args:
 		if arg.begins_with("--sim="):
 			_sim_left = float(arg.trim_prefix("--sim="))
@@ -274,10 +274,7 @@ func _ready() -> void:
 	if _in_script or "--demo" in args or _sim_left > 0.0:
 		locker.path = ""
 		opening_seconds = 0.0
-		if not relay_given:
-			net.relay_url = ""
-		if not stun_given:
-			net.stun_allowed = false
+	steam.startup(steam_app_id, no_steam or _in_script or _sim_left > 0.0, force_steam)
 	var pond_given := false
 	for arg in args:
 		pond_given = pond_given or arg.begins_with("--pond=")
@@ -296,6 +293,8 @@ func _ready() -> void:
 	announcer.apply_volume(locker.announcer_volume)
 	Team.customs = locker.clubs
 	_refresh_unlocks()
+	if locker.path != "":
+		steam.sync_achievements(locker.records)
 	if loaded and "--arcade" not in args:
 		_rules = locker.rules
 	if loaded:
@@ -326,12 +325,15 @@ func _ready() -> void:
 					break
 	else:
 		_start(Mode.ATTRACT)
-		# Straight to a lobby, for trying online play on one desk.
+		var pending_lobby := steam.take_pending_lobby()
+		# Straight to a lobby, for trying online play on one desk or launching from a Steam invite.
 		if go_online == "--host":
 			_net_host()
 		elif go_online != "":
 			_join_text = go_online.trim_prefix("--join=")
 			_net_connect()
+		elif pending_lobby > 0:
+			_net_join_steam_lobby(pending_lobby)
 
 
 # -------------------------------------------------------------- starting a session --
@@ -447,6 +449,7 @@ func _start(new_mode: Mode, with_player: bool = true) -> void:
 		_announce_pregame()
 	if mode == Mode.GAME and roster.missing_player() != null:
 		_pause()
+	_update_presence()
 
 
 func _broadcast_live() -> bool:
@@ -928,6 +931,8 @@ func _keep_score(before: Array[int]) -> Array:
 	_refresh_unlocks()
 	if _counts() or _career != null:
 		locker.save()
+		if locker.path != "":
+			steam.sync_achievements(locker.records)
 	return prizes
 
 
@@ -1438,7 +1443,8 @@ func _play_menu(row := _play_index) -> void:
 	var career_row := "CAREER"
 	if locker.career != null:
 		career_row = "CAREER|S%d • %s" % [locker.career.season, locker.career.stage_title()]
-	var options := ["4-ON-4 GAME", "WARMING HOUSE CUP", career_row, "LOCAL PLAY", "ONLINE PLAY", "BACK"]
+	var online_row := "ONLINE PLAY" if steam.active() else "ONLINE PLAY|STEAM ONLY"
+	var options := ["4-ON-4 GAME", "WARMING HOUSE CUP", career_row, "LOCAL PLAY", "LAN PLAY", online_row, "BACK"]
 	_play_index = clampi(row, 0, options.size() - 1)
 	menu.show_page(Clubhouse.Page.PLAY, "PLAY", options, _play_index,
 		"Pick a mode on " + scenery.pond.name, "MAIN    /    PLAY")
@@ -2156,7 +2162,16 @@ func _choose(row: int) -> void:
 					_career_menu()
 				"LOCAL PLAY":
 					_lobby()
+				"LAN PLAY":
+					_online_lan = true
+					_online_note = ""
+					_online_menu(0)
 				"ONLINE PLAY":
+					if not steam.active():
+						# Grayed out in standalone / non-Steam builds: stay on Play hub.
+						_refresh_tip()
+						return
+					_online_lan = false
 					_online_note = ""
 					_online_menu(0)
 				_:
@@ -2166,6 +2181,12 @@ func _choose(row: int) -> void:
 		Clubhouse.Page.NET_LOBBY:
 			match label:
 				"DROP THE PUCK": _net_drop(true)
+				"INVITE FRIENDS":
+					if steam.open_invite_overlay():
+						_online_note = "Pick friends in the Steam overlay to invite them"
+					else:
+						_online_note = "Steam overlay isn't available right now — share the code instead"
+					_net_lobby(row)
 				"COPY CODE":
 					DisplayServer.clipboard_set(net.code)
 					_online_note = "Code copied. Paste it to your friends"
@@ -2577,15 +2598,26 @@ func _refresh_tip() -> void:
 			"WARMING HOUSE CUP": menu.scout = "WARMING HOUSE CUP|Three-round playoff: two road lakes, then the final back at the warming house"
 			"CAREER": menu.scout = "CAREER|Park, City and State leagues with promotion, playoffs and trophies"
 			"LOCAL PLAY": menu.scout = "LOCAL PLAY|2 to 4 players on one screen with gamepads, WASD or arrow keys"
-			"ONLINE PLAY": menu.scout = "ONLINE PLAY|2 to 4 players, each on their own computer. One hosts, the rest join"
+			"LAN PLAY": menu.scout = "LAN PLAY|2 to 4 players on the same Wi-Fi or wired network, or by IP address"
+			"ONLINE PLAY":
+				if steam.active():
+					menu.scout = "ONLINE PLAY|2 to 4 players over Steam — invite friends or share a 6-character code"
+				else:
+					menu.scout = "ONLINE PLAY  •  STEAM ONLY|Available in the Steam version — play solo, Local Play or LAN Play here"
 			_: menu.scout = ""
 		menu.queue_redraw()
 		return
 	if menu.page == Clubhouse.Page.ONLINE:
 		match label:
-			"HOST A GAME": menu.scout = "HOST A GAME|Your computer runs the game. Friends join with the code it gives you"
-			"JOIN WITH A CODE": menu.scout = "JOIN WITH A CODE|Type the code your host reads out, or their address"
-			"CODE": menu.scout = "8 LETTERS AND NUMBERS|Or an address like 192.168.1.20   •   Paste works too"
+			"HOST A GAME": menu.scout = "HOST A GAME|Your computer runs the game. Invite friends on Steam or share the room code"
+			"HOST LAN GAME": menu.scout = "HOST LAN GAME|Your computer runs the game for friends on this Wi-Fi or wired network"
+			"JOIN WITH A CODE": menu.scout = "JOIN WITH A CODE|Type the host's 6-character Steam room code"
+			"JOIN BY ADDRESS": menu.scout = "JOIN BY ADDRESS|Type the host's LAN code or IP address (e.g. 192.168.1.20)"
+			"CODE":
+				if _online_lan:
+					menu.scout = "LAN CODE OR ADDRESS|Like 7KQ2-M9XA or 192.168.1.20   •   Paste works too"
+				else:
+					menu.scout = "STEAM ROOM CODE|6 characters like K7M-4NP   •   Paste works too"
 			"CONNECT": menu.scout = "CONNECT|Join the game at that code"
 			_: menu.scout = "ON THIS NETWORK|A game somebody in the same house is hosting" if "|" in str(menu.rows[menu.index]) else ""
 		menu.queue_redraw()
@@ -2720,7 +2752,7 @@ func _record(on: bool) -> void:
 
 ## What this machine's player brings to an online game.
 func _net_me() -> Dictionary:
-	return {"role": int(roster.solo_role), "look": locker.look(0).to_dict(), "pro": roster.pro}
+	return {"role": int(roster.solo_role), "look": locker.look(0).to_dict(), "pro": roster.pro, "name": steam.persona_name()}
 
 
 func _online_menu(row := 0) -> void:
@@ -2732,36 +2764,47 @@ func _online_menu(row := 0) -> void:
 		_start(Mode.ATTRACT)
 	if scenery.pond.id != _pond:
 		_show_pond(_pond)
-	net.listen(true)
+	if not steam.active():
+		_online_lan = true
+	net.listen(_online_lan)
 	_online_view = "hub"
-	var options := ["HOST A GAME", "JOIN WITH A CODE"]
-	for i in mini(3, net.lan_games.size()):
-		var found: Dictionary = net.lan_games[i]
-		options.append("JOIN %s|%d / %d  •  %s" % [found.title if found.title != "" else "A GAME", found.players,
-			NetSession.SEATS, "PLAYING" if found.playing else "ON THIS NETWORK"])
-	options.append("BACK")
-	menu.show_page(Clubhouse.Page.ONLINE, "ONLINE PLAY", options, clampi(row, 0, options.size() - 1),
-		_online_note if _online_note != "" else "Up to four players, each on their own computer", "PLAY    /    ONLINE PLAY")
+	if _online_lan:
+		var options := ["HOST LAN GAME", "JOIN BY ADDRESS"]
+		for i in mini(3, net.lan_games.size()):
+			var found: Dictionary = net.lan_games[i]
+			options.append("JOIN %s|%d / %d  •  %s" % [found.title if found.title != "" else "A GAME", found.players,
+				NetSession.SEATS, "PLAYING" if found.playing else "ON THIS NETWORK"])
+		options.append("BACK")
+		menu.show_page(Clubhouse.Page.ONLINE, "LAN PLAY", options, clampi(row, 0, options.size() - 1),
+			_online_note if _online_note != "" else "Up to four players on the same Wi-Fi or wired network", "PLAY    /    LAN PLAY")
+	else:
+		var options := ["HOST A GAME", "JOIN WITH A CODE", "BACK"]
+		menu.show_page(Clubhouse.Page.ONLINE, "ONLINE PLAY", options, clampi(row, 0, options.size() - 1),
+			_online_note if _online_note != "" else "Up to four players over Steam — invite friends or use a room code", "PLAY    /    ONLINE PLAY")
 	_refresh_tip()
 
 
 func _join_menu(row := 0) -> void:
 	_online_view = "join"
+	var sub := "Ask your host for their LAN code or IP address" if _online_lan else "Ask your host for the 6-character code on their lobby screen"
+	var crumb := "LAN PLAY    /    JOIN" if _online_lan else "ONLINE PLAY    /    JOIN"
 	menu.show_page(Clubhouse.Page.ONLINE, "JOIN A GAME", ["CODE|" + _join_text, "CONNECT", "BACK"], row,
-		_online_note if _online_note != "" else "Ask your host for the code on their lobby screen", "ONLINE PLAY    /    JOIN")
+		_online_note if _online_note != "" else sub, crumb)
 	_refresh_tip()
 
 
 func _online_choose(row: int, label: String) -> void:
 	if _online_view == "hub":
 		if label == "HOST A GAME":
-			_net_host()
-		elif label == "JOIN WITH A CODE":
+			_net_host(false)
+		elif label == "HOST LAN GAME":
+			_net_host(true)
+		elif label in ["JOIN WITH A CODE", "JOIN BY ADDRESS"]:
 			_online_note = ""
 			_join_menu(0)
 		elif label == "BACK":
 			_back()
-		elif row - 2 >= 0 and row - 2 < net.lan_games.size():
+		elif _online_lan and row - 2 >= 0 and row - 2 < net.lan_games.size():
 			var found: Dictionary = net.lan_games[row - 2]
 			_join_text = "%s:%d" % [found.address, found.port]
 			_net_connect()
@@ -2774,17 +2817,21 @@ func _online_choose(row: int, label: String) -> void:
 func _net_connect() -> void:
 	var where := JoinCode.decode(_join_text, NetSession.PORT)
 	if where.is_empty():
-		_online_note = "That isn't a code or address. Room codes look like K7M-4NP"
+		_online_note = "That isn't a code or address (e.g. 7KQ2-M9XA or 192.168.1.20)" if _online_lan else "That isn't a code — Steam room codes look like K7M-4NP"
 		_join_menu(0)
 		return
 	net.listen(false)
 	var err := OK
 	var display := _join_text.strip_edges().to_upper()
 	if where.has("room"):
+		if _online_lan or not steam.active():
+			_online_note = "Room codes require the Steam version — enter an IP address or LAN code"
+			_join_menu(0)
+			return
 		display = where.room
 		err = net.join_room(where.room, _net_me())
 		if err == ERR_UNAVAILABLE:
-			_online_note = "Online room service isn't set up in this build. Use a local network game or IP"
+			_online_note = "Online Play requires the Steam version"
 			_join_menu(0)
 			return
 	else:
@@ -2795,12 +2842,14 @@ func _net_connect() -> void:
 		return
 	_online_view = "wait"
 	menu.show_page(Clubhouse.Page.ONLINE, "CONNECTING", ["CANCEL"], 0,
-		"Connecting to " + display + "…", "ONLINE PLAY    /    JOIN")
+		"Connecting to " + display + "…", "LAN PLAY    /    JOIN" if _online_lan else "ONLINE PLAY    /    JOIN")
 
 
-func _net_host() -> void:
+func _net_host(lan_only := false) -> void:
 	net.listen(false)
-	if net.host(_net_me()) != OK:
+	_online_lan = lan_only or not steam.active()
+	var err := net.host_lan(_net_me()) if _online_lan else net.host(_net_me())
+	if err != OK:
 		_online_note = "Couldn't open a port for the game on this computer"
 		_online_menu(0)
 		return
@@ -2808,6 +2857,66 @@ func _net_host() -> void:
 	_mend_picks()
 	_net_share_settings()
 	_net_lobby(0)
+
+
+func _on_steam_invite(target_lobby_id: int) -> void:
+	if target_lobby_id <= 0 or _in_script or _sim_left > 0.0:
+		return
+	_net_join_steam_lobby(target_lobby_id)
+
+
+func _net_join_steam_lobby(target_lobby_id: int) -> void:
+	get_tree().paused = false
+	net.listen(false)
+	if net.active():
+		net.leave()
+	_cup = null
+	_career = null
+	_builder = false
+	roster.clear()
+	if mode != Mode.ATTRACT:
+		_start(Mode.ATTRACT)
+	var err := net.join_steam_lobby(target_lobby_id, _net_me())
+	if err != OK:
+		_online_note = "Couldn't join that Steam invite"
+		_online_menu(0)
+		return
+	_online_lan = false
+	_online_note = ""
+	_online_view = "wait"
+	menu.show_page(Clubhouse.Page.ONLINE, "CONNECTING", ["CANCEL"], 0,
+		"Joining friend's Steam game…", "ONLINE PLAY    /    STEAM")
+
+
+func _update_presence() -> void:
+	if not steam.active():
+		return
+	if net.active():
+		var pond_name := Pond.title(int(net.settings.get("pond", _pond)))
+		if net.in_game:
+			steam.set_presence("Online 4-on-4 — %s" % pond_name, steam.lobby_id, net.seats.size(), NetSession.SEATS, false)
+		else:
+			steam.set_presence("Online Lobby (%d/%d) — %s" % [net.seats.size(), NetSession.SEATS, pond_name],
+				steam.lobby_id, net.seats.size(), NetSession.SEATS, true)
+		return
+	match mode:
+		Mode.GAME:
+			if _cup != null:
+				steam.set_presence("Warming House Cup — %s" % scenery.pond.name)
+			elif _career != null:
+				steam.set_presence("Career (%s) — %s" % [Career.LEAGUES[_career.league], scenery.pond.name])
+			elif roster.players.size() > 1:
+				steam.set_presence("Local Play (%dP) — %s" % [roster.players.size(), scenery.pond.name])
+			else:
+				steam.set_presence("4-on-4 on %s" % scenery.pond.name)
+		Mode.FREE_SKATE:
+			steam.set_presence("Free Skate — %s" % scenery.pond.name)
+		Mode.TRAINING:
+			steam.set_presence("Skills & Drills")
+		Mode.LOCKER:
+			steam.set_presence("Team Builder" if _builder else "Locker Room")
+		_:
+			steam.set_presence("At the Warming House")
 
 
 ## Host: tell everybody what has been picked.
@@ -2826,19 +2935,26 @@ func _net_lobby(row := 0) -> void:
 	if net.hosting():
 		options.append_array(["HOME|" + Team.title(_club), "AWAY|" + Team.title(_rival), "POND|" + scenery.pond.name,
 			"DIFFICULTY|" + LEVELS[_difficulty], "RULES|" + RULES[_rules], "DROP THE PUCK"])
+		if net.reach == "steam":
+			options.append("INVITE FRIENDS")
 		if net.code != "":
 			options.append("COPY CODE")
 	options.append("LEAVE")
 	var line := _online_note
 	if line == "":
-		line = "Friends join with the code on the right" if net.hosting() else "Waiting for the host to drop the puck"
-	menu.show_page(Clubhouse.Page.NET_LOBBY, "ONLINE LOBBY", options, clampi(row, 0, options.size() - 1), line,
-		"PLAY    /    ONLINE PLAY")
+		if net.hosting():
+			line = "Invite friends through Steam or share the code on the right" if net.reach == "steam" else "Friends on this Wi-Fi see this game automatically, or enter the code"
+		else:
+			line = "Waiting for the host to drop the puck"
+	var lobby_title := "LAN LOBBY" if _online_lan else "ONLINE LOBBY"
+	var lobby_crumb := "PLAY    /    LAN PLAY" if _online_lan else "PLAY    /    ONLINE PLAY"
+	menu.show_page(Clubhouse.Page.NET_LOBBY, lobby_title, options, clampi(row, 0, options.size() - 1), line, lobby_crumb)
 	if not net.hosting():
 		# Wait on the pond the game will be played on.
 		var where: int = net.settings.get("pond", _pond)
 		if scenery.pond.id != where:
 			_show_pond(where)
+	_update_presence()
 
 
 func _net_adjust(label: String, step: int) -> void:
@@ -2885,12 +3001,14 @@ func _on_net_lobby_changed() -> void:
 		# A game on this network came or went.
 		if menu.page == Clubhouse.Page.ONLINE and _online_view == "hub":
 			_online_menu(menu.index)
+		_update_presence()
 		return
 	if menu.page == Clubhouse.Page.NET_LOBBY:
 		_net_lobby(menu.index)
 	elif menu.page == Clubhouse.Page.ONLINE and _online_view == "wait" and net.my_slot >= 0:
 		_online_note = ""
 		_net_lobby(0)
+	_update_presence()
 
 
 func _on_net_failed(reason: String) -> void:
@@ -2905,6 +3023,7 @@ func _on_net_failed(reason: String) -> void:
 func _net_leave(note := "") -> void:
 	_online_note = note
 	_online_menu(0)
+	_update_presence()
 
 
 func _on_net_player_left(slot: int) -> void:
@@ -3045,6 +3164,7 @@ func _net_started(def: Dictionary) -> void:
 	if not _in_script:
 		hud.transition_dissolve(0.30, 0.82)
 	_announce_pregame()
+	_update_presence()
 
 
 func _net_team(data: Variant) -> Team:

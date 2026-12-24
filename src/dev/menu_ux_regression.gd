@@ -96,11 +96,15 @@ func run() -> void:
 	await tap(KEY_W)
 	check(menu.index == 0 and menu.rows[menu.index] == "PLAY", "W moves up on menus")
 	await tap(KEY_SPACE)
-	check(menu.page == Clubhouse.Page.PLAY and menu.rows.size() == 6 and menu.rows[0] == "4-ON-4 GAME" and menu.rows[4] == "ONLINE PLAY",
-		"Space opens the Play hub")
-	await tap(KEY_SPACE)
+	check(menu.page == Clubhouse.Page.PLAY and menu.rows.size() == 7 and menu.rows[0] == "4-ON-4 GAME"
+		and menu.rows[4] == "LAN PLAY" and menu.rows[5] == "ONLINE PLAY|STEAM ONLY",
+		"Space opens the Play hub with LAN Play and grayed-out Steam-only Online Play")
+	await mouse_click(row_center(5))
+	check(menu.page == Clubhouse.Page.PLAY and "STEAM ONLY" in menu.scout,
+		"clicking grayed-out Online Play stays on Play hub and explains Steam requirement")
+	await mouse_click(row_center(0))
 	check(menu.page == Clubhouse.Page.SETUP and menu.rows[2].begins_with("POND|"),
-		"Space opens 4-on-4 setup with Pond selector")
+		"clicking 4-on-4 opens setup with Pond selector")
 	var club_before: int = game._club
 	await tap(KEY_D)
 	check(game._club != club_before, "D increments setting value on setup")

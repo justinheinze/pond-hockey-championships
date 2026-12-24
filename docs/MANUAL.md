@@ -159,25 +159,23 @@ Press **H** for help. **V** toggles sound when the arrow layout is in use. Other
 
 ## Online Play
 
-Up to four people play one game, each on their own computer and each with one skater. One of you hosts and the rest join. There is no account, no sign-in and no port forwarding. Everybody needs the same version of the game.
+Up to four people play one game, each on their own computer and each with one skater. One of you hosts and the rest join. Everybody needs the same version of the game.
 
-**To host:** choose **Play**, **Online Play**, **Host a Game**. The lobby shows a 6-character room code such as `K7M-4NP`. Read it out or select **Copy Code** and paste it into a message. Pick the clubs, pond, difficulty and rules, wait for your friends to show up on the right, then select **Drop the Puck**.
+### Online Play (Steam version)
 
-**To join:** choose **Play**, **Online Play**, **Join with a Code**, type the code (or paste it with Cmd+V / Ctrl+V) and select **Connect**. A game hosted on the same Wi-Fi or wired network shows up in the Online Play list by itself, with no code needed. An address works in place of a room code as well, for a host on your own network or one who has chosen to forward UDP port 24642 on their router: `192.168.1.20`, `my.host.name` or `203.0.113.7:24642`.
+Online internet play is available when running Warming House Hockey on Steam. It uses **Steam Lobbies** and Valve's **Steam Datagram Relay (SDR)** — encrypted UDP with automatic NAT traversal, IP privacy and no port forwarding. In standalone zip installs, **Online Play** is grayed out (**STEAM ONLY**).
 
-In the lobby everybody picks their own **Side** and **Role**. Two friends on one side play together against the computer or against the others. Empty spots are filled by the computer.
+- **To host:** choose **Play**, **Online Play**, **Host a Game**. Select **Invite Friends** to send invites through the Steam overlay, or **Copy Code** to share the 6-character code (`K7M-4NP`). Pick the clubs, pond, difficulty and rules, wait for your friends to appear on the right, then select **Drop the Puck**.
+- **To join:** accept a Steam invite or click **Join Game** beside a friend in Steam, or choose **Play**, **Online Play**, **Join with a Code**, enter the code and select **Connect**.
 
-### How connections work
+### LAN Play (Standalone & Steam)
 
-No router changes, UPnP or open ports are required. A small room service, run for this game on Cloudflare, hands out the room codes. The host's lobby shows **ONLINE** beside the code once it has one.
+Available in both standalone Mac/Windows zips and Steam builds, with no internet or Steam required.
 
-- **Direct first:** the matchmaking room introduces the host and each friend so both routers punch a direct UDP path to each other (`DIRECT` in the lobby) for the lowest possible ping.
-- **Automatic relay fallback:** if a friend is on a mobile hotspot, apartment/fibre CGNAT or strict office firewall that blocks direct UDP, only that friend automatically switches to the WebSocket room relay (`RELAY` in the lobby) after a couple of seconds — everyone still plays in the same game.
-- **Same Wi-Fi / offline:** if the matchmaking service is unreachable, the lobby shows **LOCAL ONLY** and friends on the same network can still join from the Online Play list.
+- **To host:** choose **Play**, **LAN Play**, **Host LAN Game**. Friends on the same Wi-Fi or wired network see your game automatically on the **LAN Play** screen, or can type the LAN code or your local IP address (`192.168.1.20`).
+- **To join:** choose **Play**, **LAN Play** and select a hosted game on your network, or choose **Join by Address**.
 
-Allow the game through the firewall if macOS or Windows asks the first time you play online.
-
-The room service has no accounts. While a room is open it sees the players' internet addresses and carries the game traffic of anyone on the relay. It keeps nothing once the room closes, and a room closes itself after four hours. To find the direct link, the game also asks public address-lookup (STUN) servers run by Cloudflare and Google what your internet address is. The room service's source and the steps for running your own are in [`server/`](../server/README.md).
+In either lobby everybody picks their own **Side** and **Role**. Two friends on one side play together against the computer or against the others. Empty spots are filled by the computer. Allow the game through the firewall if macOS or Windows asks the first time you play on a local network.
 
 ### How an online game plays
 
