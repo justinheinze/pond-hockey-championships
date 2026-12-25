@@ -89,16 +89,31 @@ func run() -> void:
 	check(lit, "every pond has a sun or moon and its own sky")
 	var sky_world := scenery.find_children("*", "WorldEnvironment", true, false).front() as WorldEnvironment
 	var sky_env := sky_world.environment
-	scenery.set_quality(0)
+	scenery.set_quality(Scenery.Tier.PERFORMANCE)
 	var perf_vfog := sky_env.volumetric_fog_enabled
 	var perf_ssil := sky_env.ssil_enabled
-	scenery.set_quality(1)
+	scenery.set_quality(Scenery.Tier.BALANCED)
 	var bal_vfog := sky_env.volumetric_fog_enabled
 	var bal_ssil := sky_env.ssil_enabled
-	scenery.set_quality(2)
+	scenery.set_quality(Scenery.Tier.CINEMATIC)
 	var cine_vfog := sky_env.volumetric_fog_enabled
 	var cine_ssil := sky_env.ssil_enabled
-	scenery.set_quality(1)
+	var cine_drawn := scenery.drawn_quality()
+	# Lite is the renderer the game started with, whatever preset is asked for.
+	Scenery.renderer_for_test = Scenery.LITE_RENDERER
+	scenery.set_quality(Scenery.Tier.CINEMATIC)
+	var lite_plain := scenery.drawn_quality() == Scenery.Tier.LITE and not sky_env.volumetric_fog_enabled \
+		and not sky_env.ssil_enabled and not sky_env.ssao_enabled and not sky_env.ssr_enabled and not sky_env.glow_enabled
+	Scenery.renderer_for_test = "forward_plus"
+	scenery.set_quality(Scenery.Tier.LITE)
+	var lite_waits := scenery.drawn_quality() == Scenery.Tier.PERFORMANCE and not sky_env.volumetric_fog_enabled \
+		and not sky_env.ssr_enabled
+	scenery.set_quality(Scenery.Tier.BALANCED)
+	var back := scenery.drawn_quality() == Scenery.Tier.BALANCED and sky_env.ssr_enabled and sky_env.volumetric_fog_enabled
+	Scenery.renderer_for_test = ""
+	scenery.set_quality(Scenery.Tier.BALANCED)
+	check(cine_drawn == Scenery.Tier.CINEMATIC and lite_plain, "the lighter renderer draws the Lite picture and asks for no effect it lacks")
+	check(lite_waits and back, "Lite chosen on the full renderer draws Performance until the game is reopened")
 	check(sky_env.sky.sky_material is ShaderMaterial and sky_env.tonemap_mode == Environment.TONE_MAPPER_AGX
 		and not perf_vfog and not perf_ssil and bal_vfog and not bal_ssil and cine_vfog and cine_ssil,
 		"atmospheric winter sky shader, AgX tonemapping and volumetric/SSIL presets scale cleanly")

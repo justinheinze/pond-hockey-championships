@@ -136,17 +136,67 @@ func run() -> void:
 	check(menu.rows[6] == "CAMERA|BROADCAST" and menu.rows[7] == "GRAPHICS|BALANCED", "default picture settings")
 	await mouse_click(menu._hit_right[6].get_center())
 	await mouse_click(menu._hit_right[7].get_center())
-	check(game.camera.view == BroadcastCamera.View.ALWAYS_UP and menu.rows[6] == "CAMERA|ALWAYS UP" and locker.graphics == 2, "select Always Up and Cinematic")
+	check(game.camera.view == BroadcastCamera.View.ALWAYS_UP and menu.rows[6] == "CAMERA|ALWAYS UP" and locker.graphics == Scenery.Tier.CINEMATIC
+		and menu.rows[7] == "GRAPHICS|CINEMATIC", "select Always Up and Cinematic")
 	check(BroadcastCamera.ice_direction(Vector2.UP, 1) == Vector2.RIGHT and BroadcastCamera.ice_direction(Vector2.RIGHT, 1) == Vector2.DOWN, "end camera input axes")
 	check(BroadcastCamera.ice_direction(Vector2.UP, -1) == Vector2.LEFT and BroadcastCamera.ice_direction(Vector2.RIGHT, -1) == Vector2.UP, "away attacks up and reaches to screen right")
 	var picture := Locker.new()
 	picture.path = SAVE
-	check(picture.load_file() and picture.camera_view == BroadcastCamera.View.ALWAYS_UP and picture.graphics == 2, "camera and quality persist together")
+	check(picture.load_file() and picture.camera_view == BroadcastCamera.View.ALWAYS_UP and picture.graphics == Scenery.Tier.CINEMATIC, "camera and quality persist together")
 	await mouse_click(menu._hit_right[6].get_center())
 	check(menu.rows[6] == "CAMERA|END ICE" and game.camera.orientation() == 1, "fixed end camera remains available")
 	await mouse_click(menu._hit_right[6].get_center())
 	check(menu.rows[6] == "CAMERA|BROADCAST", "camera choices wrap back to Broadcast")
 	await mouse_click(menu._hit_left[7].get_center())
+	check(menu.rows[7] == "GRAPHICS|BALANCED", "left steps the preset back down")
+
+	# Lite is two steps below Balanced. It needs the lighter renderer, which the
+	# game can only start with, so the note says when it takes effect.
+	var word_left := FileAccess.file_exists(Locker.RENDERER_PATH)
+	await mouse_click(menu._hit_left[7].get_center())
+	check(menu.rows[7] == "GRAPHICS|PERFORMANCE" and menu.scout == "PICTURE QUALITY|Adjust reflections, shadows and anti-aliasing",
+		"Performance sits between Balanced and Lite")
+	await mouse_click(menu._hit_left[7].get_center())
+	check(menu.rows[7] == "GRAPHICS|LITE" and locker.graphics == Scenery.Tier.LITE
+		and game.scenery.drawn_quality() == Scenery.Tier.PERFORMANCE,
+		"Lite is on the list, and draws Performance until the game is reopened")
+	check(menu.scout == "PICTURE QUALITY|Lite starts the next time the game is opened. Until then: Performance",
+		"the note says Lite waits for the next start")
+	var lite_saved := Locker.new()
+	lite_saved.path = SAVE
+	var lite_file := ConfigFile.new()
+	check(lite_saved.load_file() and lite_saved.graphics == Scenery.Tier.LITE and lite_file.load(SAVE) == OK
+		and lite_file.get_value("video", "quality", "") == "LITE" and lite_file.get_value("video", "graphics", -1) == 0,
+		"Lite is saved by name, with Performance for an older copy of the game")
+	check(FileAccess.file_exists(Locker.RENDERER_PATH) == word_left, "a save that is not the real one leaves the renderer alone")
+	await mouse_click(menu._hit_left[7].get_center())
+	check(menu.rows[7] == "GRAPHICS|CINEMATIC", "the presets wrap around")
+	await mouse_click(menu._hit_left[7].get_center())
+	check(menu.rows[7] == "GRAPHICS|BALANCED" and locker.graphics == Scenery.Tier.BALANCED
+		and menu.scout == "PICTURE QUALITY|Adjust reflections, shadows and anti-aliasing", "and Balanced is back as it was")
+
+	# Word for the engine: a small settings file it reads as the game starts.
+	var word := "user://menu_ux_renderer.cfg"
+	var chooser := Locker.new()
+	chooser.graphics = Scenery.Tier.LITE
+	var told := ConfigFile.new()
+	check(chooser.leave_renderer(word) and told.load(word) == OK
+		and told.get_value("rendering", "renderer/rendering_method", "") == Scenery.LITE_RENDERER,
+		"choosing Lite leaves word to start with the lighter renderer")
+	chooser.graphics = Scenery.Tier.CINEMATIC
+	check(chooser.leave_renderer(word) and not FileAccess.file_exists(word) and chooser.leave_renderer(word),
+		"any other preset takes that word away, and is content when there is none")
+	var old_save := ConfigFile.new()
+	old_save.set_value("video", "graphics", 2)
+	old_save.save(SAVE)
+	var old := Locker.new()
+	old.path = SAVE
+	var old_cinematic := old.load_file() and old.graphics == Scenery.Tier.CINEMATIC
+	old_save.set_value("video", "graphics", 0)
+	old_save.save(SAVE)
+	check(old_cinematic and old.load_file() and old.graphics == Scenery.Tier.PERFORMANCE,
+		"a save from before Lite keeps the preset it named")
+	locker.save()
 
 	# The Resolution slider: always visible, Auto at the left end, then 50%..100%.
 	var sizing: RenderScale = game.scenery.resolution
@@ -164,7 +214,7 @@ func run() -> void:
 	check(menu.rows[8] == "RESOLUTION|100%", "and it stops there")
 	var sized := Locker.new()
 	sized.path = SAVE
-	check(sized.load_file() and is_equal_approx(sized.resolution, 1.0) and sized.graphics == 1, "the chosen size is saved with the preset")
+	check(sized.load_file() and is_equal_approx(sized.resolution, 1.0) and sized.graphics == Scenery.Tier.BALANCED, "the chosen size is saved with the preset")
 	await mouse_click(menu._hit_left[8].get_center())
 	check(menu.rows[8] == "RESOLUTION|90%", "left steps down a tenth")
 	bar = menu._hit_slider[8]

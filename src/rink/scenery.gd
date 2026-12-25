@@ -13,8 +13,16 @@ extends Node3D
 @export var tree_count := 520
 
 var pond: Pond
-const QUALITY := ["PERFORMANCE", "BALANCED", "CINEMATIC"]
-var _quality := 1
+## The graphics presets, lightest first, as the Settings row names them.
+const QUALITY := ["LITE", "PERFORMANCE", "BALANCED", "CINEMATIC"]
+enum Tier { LITE, PERFORMANCE, BALANCED, CINEMATIC }
+## Lite is the Performance picture drawn by the engine's lighter renderer,
+## which costs about half as much a pixel and has no reflections, ambient
+## shading or fog passes to switch on. The engine picks its renderer as the
+## game starts (see Locker.RENDERER_PATH), so a change to or from Lite takes a
+## restart; `drawn_quality` says which picture is on screen until then.
+const LITE_RENDERER := "mobile"
+var _quality := Tier.BALANCED
 ## How many pixels the pond is drawn with. See render_scale.gd.
 var resolution := RenderScale.new()
 
@@ -47,41 +55,68 @@ const RED := Color("b32232")
 const CREAM := Color("fff2db")
 
 
+## A test can say which renderer to behave as; empty asks the engine.
+static var renderer_for_test := ""
+static var _started_lite := -1   ## 1 or 0 once the engine has been asked
+
+
+## True when the game started on the lighter renderer that draws Lite.
+static func lite_renderer() -> bool:
+	if renderer_for_test != "":
+		return renderer_for_test == LITE_RENDERER
+	if _started_lite < 0:
+		# Run without a window there is no picture, whatever the save asked for.
+		_started_lite = int(RenderingServer.get_current_rendering_method() == LITE_RENDERER
+				and DisplayServer.get_name() != "headless")
+	return _started_lite == 1
+
+
+## The preset on screen. It is the one chosen unless the choice needs the other
+## renderer, which waits for a restart: until then Performance stands in for
+## Lite, and Lite for everything else.
+func drawn_quality() -> int:
+	return Tier.LITE if lite_renderer() else maxi(_quality, Tier.PERFORMANCE)
+
+
 func set_quality(level: int) -> void:
 	var changed := clampi(level, 0, QUALITY.size() - 1) != _quality
 	_quality = clampi(level, 0, QUALITY.size() - 1)
+	var drawn := drawn_quality()
 	var viewport := get_viewport()
-	viewport.use_taa = _quality == 2
+	viewport.use_taa = drawn == Tier.CINEMATIC
 	viewport.msaa_3d = Viewport.MSAA_DISABLED
-	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if _quality == 1 else Viewport.SCREEN_SPACE_AA_DISABLED
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if drawn == Tier.BALANCED else Viewport.SCREEN_SPACE_AA_DISABLED
 	for child in get_children():
 		if child is WorldEnvironment:
 			var env: Environment = child.environment
-			env.ssao_enabled = _quality > 0
-			env.ssr_enabled = _quality > 0
-			env.ssr_max_steps = 24 if _quality == 1 else 96
-			env.glow_enabled = _quality > 0
-			env.volumetric_fog_enabled = _quality > 0
-			env.ssil_enabled = _quality == 2
+			env.ssao_enabled = drawn >= Tier.BALANCED
+			env.ssr_enabled = drawn >= Tier.BALANCED
+			env.ssr_max_steps = 24 if drawn == Tier.BALANCED else 96
+			env.glow_enabled = drawn >= Tier.BALANCED
+			env.volumetric_fog_enabled = drawn >= Tier.BALANCED
+			env.ssil_enabled = drawn == Tier.CINEMATIC
 		elif child is DirectionalLight3D and child.name == &"Sun":
-			child.directional_shadow_max_distance = [48.0, 58.0, 96.0][_quality]
-			child.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if _quality == 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][_quality], true)
+			child.directional_shadow_max_distance = [48.0, 48.0, 58.0, 96.0][drawn]
+			child.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if drawn == Tier.CINEMATIC else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	RenderingServer.directional_shadow_atlas_set_size([1024, 1024, 2048, 4096][drawn], true)
 	RenderingServer.directional_soft_shadow_filter_set_quality([
+		RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
 		RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
 		RenderingServer.SHADOW_QUALITY_SOFT_LOW,
 		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
-	][_quality])
-	RenderingServer.environment_set_ssao_quality(
-			RenderingServer.ENV_SSAO_QUALITY_MEDIUM if _quality == 2 else RenderingServer.ENV_SSAO_QUALITY_LOW,
-			true, 0.5, 2, 50.0, 300.0)
-	RenderingServer.environment_glow_set_use_bicubic_upscale(_quality == 2)
-	RenderingServer.environment_set_volumetric_fog_volume_size(64 if _quality == 2 else 32, 64 if _quality == 2 else 32)
+	][drawn])
+	# The lighter renderer has none of these passes to set up.
+	if drawn != Tier.LITE:
+		RenderingServer.environment_set_ssao_quality(
+				RenderingServer.ENV_SSAO_QUALITY_MEDIUM if drawn == Tier.CINEMATIC else RenderingServer.ENV_SSAO_QUALITY_LOW,
+				true, 0.5, 2, 50.0, 300.0)
+		RenderingServer.environment_glow_set_use_bicubic_upscale(drawn == Tier.CINEMATIC)
+		RenderingServer.environment_set_volumetric_fog_volume_size(64 if drawn == Tier.CINEMATIC else 32, 64 if drawn == Tier.CINEMATIC else 32)
 	_sync_sss(true)
 	# Skip MetalFX Spatial on 5K+ backing stores (>8M px) in Balanced where
 	# upscaling to 11M pixels costs ~2 ms and pushes 3D pixels down instead of
 	# up; Cinematic and <=4K Retina screens still use MetalFX Spatial.
-	resolution.sharpen = _quality == 2 or (_quality == 1 and resolution._pixels() <= 8500000.0)
+	resolution.sharpen = drawn == Tier.CINEMATIC or (drawn == Tier.BALANCED and resolution._pixels() <= 8500000.0)
 	if changed:
 		resolution.reassess()
 
@@ -89,7 +124,8 @@ func set_quality(level: int) -> void:
 ## Immediately refit glow and subsurface scattering for the current scale and
 ## camera (safe to call while paused in Pause -> Settings).
 func sync_picture() -> void:
-	var want_sharpen := _quality == 2 or (_quality == 1 and resolution._pixels() <= 8500000.0)
+	var drawn := drawn_quality()
+	var want_sharpen := drawn == Tier.CINEMATIC or (drawn == Tier.BALANCED and resolution._pixels() <= 8500000.0)
 	if resolution.sharpen != want_sharpen:
 		resolution.sharpen = want_sharpen
 	if _env != null and not is_equal_approx(_glow_fitted, resolution.scale):
@@ -101,13 +137,16 @@ func sync_picture() -> void:
 ## drawn. On Balanced, skip it during wide broadcast play (where faces are ~10px
 ## tall) and turn it back on for portraits, celebrations and close-ups.
 func _sync_sss(force: bool) -> void:
-	var want := _quality == 2
-	if _quality == 1 and is_inside_tree():
+	var drawn := drawn_quality()
+	var want := drawn == Tier.CINEMATIC
+	if drawn == Tier.BALANCED and is_inside_tree():
 		var cam := get_viewport().get_camera_3d() as BroadcastCamera
 		want = cam != null and cam.is_closeup_view()
 	if not force and want == _sss_on:
 		return
 	_sss_on = want
+	if drawn == Tier.LITE:
+		return
 	RenderingServer.sub_surface_scattering_set_quality(
 			RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_LOW if want
 			else RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_DISABLED)
@@ -515,7 +554,7 @@ func _build_sky_and_light() -> void:
 	env.fog_depth_curve = pond.fog_curve
 	env.fog_density = pond.fog_density
 	env.fog_sky_affect = pond.fog_sky
-	env.volumetric_fog_enabled = true
+	env.volumetric_fog_enabled = not lite_renderer()
 	env.volumetric_fog_density = pond.vfog_density
 	env.volumetric_fog_albedo = pond.vfog_albedo
 	env.volumetric_fog_emission = pond.vfog_emission
@@ -528,7 +567,7 @@ func _build_sky_and_light() -> void:
 	env.glow_bloom = 0.08
 	env.glow_intensity = pond.glow
 	env.glow_hdr_threshold = 1.05
-	env.ssao_enabled = true
+	env.ssao_enabled = not lite_renderer()
 	env.ssao_radius = 0.92
 	env.ssao_intensity = 2.35
 	env.ssao_light_affect = 0.28

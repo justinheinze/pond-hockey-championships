@@ -69,11 +69,15 @@ void fragment() {
 	AO = mix(0.65, 1.0, cavity);
 	AO_LIGHT_AFFECT = 0.45;
 
-	// Warm living subsurface scatter in ears, nose tip, cheeks and lips.
+	// Warm living subsurface scatter in ears, nose tip, cheeks and lips. Only
+	// Forward+ draws it; asking the lighter renderer for it does nothing but
+	// stop one of the shader's variants from compiling.
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	SSS_STRENGTH = sss_mask * 0.62;
 	SSS_TRANSMITTANCE_COLOR = vec4(0.88, 0.22, 0.11, 1.0);
 	SSS_TRANSMITTANCE_DEPTH = 0.42;
 	SSS_TRANSMITTANCE_BOOST = 0.18;
+#endif
 
 	// Subtle cold-air peach-fuzz grazing rim.
 	RIM = 0.10;

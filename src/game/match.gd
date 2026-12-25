@@ -287,7 +287,11 @@ func _ready() -> void:
 	if "--always-up" in args:
 		camera.view = BroadcastCamera.View.ALWAYS_UP
 	if _exhibition and "--cinematic" in args:
-		locker.graphics = 2
+		locker.graphics = Scenery.Tier.CINEMATIC
+	if _exhibition:
+		for arg in args:
+			if arg.begins_with("--graphics="):
+				locker.graphics = maxi(0, Scenery.QUALITY.find(arg.trim_prefix("--graphics=").to_upper()))
 	_apply_picture()
 	sound.apply_volumes(locker.sfx_volume, locker.ambience_volume, locker.music_volume)
 	announcer.apply_volume(locker.announcer_volume)
@@ -1486,8 +1490,8 @@ func _clubhouse_menu(row := _clubhouse_index) -> void:
 
 
 func _apply_picture() -> void:
-	camera.use_lens = locker.graphics > 0
 	scenery.set_quality(locker.graphics)
+	camera.use_lens = scenery.drawn_quality() >= Scenery.Tier.BALANCED
 	scenery.resolution.choose(locker.resolution)
 	scenery.sync_picture()
 	camera.sync_lens()
@@ -2572,7 +2576,14 @@ func _refresh_tip() -> void:
 					"END ICE|Fixed end view. Home attacks up, Away attacks down.",
 				][camera.view]
 			"GRAPHICS":
-				menu.scout = "PICTURE QUALITY|Adjust reflections, shadows and anti-aliasing"
+				if scenery.drawn_quality() != locker.graphics:
+					# Lite is drawn by another renderer, picked as the game starts.
+					menu.scout = "PICTURE QUALITY|%s starts the next time the game is opened. Until then: %s" % [
+						Scenery.QUALITY[locker.graphics].capitalize(), Scenery.QUALITY[scenery.drawn_quality()].capitalize()]
+				elif locker.graphics == Scenery.Tier.LITE:
+					menu.scout = "PICTURE QUALITY|Lite: the Performance picture from a lighter renderer, for older graphics cards"
+				else:
+					menu.scout = "PICTURE QUALITY|Adjust reflections, shadows and anti-aliasing"
 			"RESOLUTION":
 				var drawn := scenery.resolution.drawn()
 				if locker.resolution <= 0.0:

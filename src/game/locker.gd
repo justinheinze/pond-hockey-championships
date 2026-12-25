@@ -8,6 +8,10 @@ extends RefCounted
 
 const SLOTS := 4
 const DEFAULT_PATH := "user://locker.cfg"
+## The engine picks its renderer before any of the game runs, so the choice is
+## left for it here: project.godot names this file as its settings override.
+## Only the Lite preset needs one; every other preset takes the file away.
+const RENDERER_PATH := "user://renderer.cfg"
 ## The folder the save was kept in before the game was renamed. A save found
 ## there is carried over the first time the game runs under its new name.
 const OLD_FOLDER := "Pond Hockey Championships"
@@ -23,7 +27,8 @@ var rules := 0
 ## Preferred gamepad layout (false = Classic, true = Skill Stick).
 var pro := false
 var camera_view := BroadcastCamera.View.BROADCAST
-var graphics := 1
+## The graphics preset: one of Scenery.Tier.
+var graphics := Scenery.Tier.BALANCED
 ## The share of the window's pixels the pond is drawn with, each way, as set
 ## on the Resolution slider. 0 lets the game fit it to the frame time.
 var resolution := 0.0
@@ -115,7 +120,11 @@ func load_file() -> bool:
 	rules = clampi(int(file.get_value("game", "rules", 0)), 0, 1)
 	var previous := BroadcastCamera.View.END_ICE if file.get_value("video", "end_view", false) else BroadcastCamera.View.BROADCAST
 	camera_view = clampi(int(file.get_value("video", "camera", previous)), 0, BroadcastCamera.VIEWS.size() - 1)
-	graphics = clampi(int(file.get_value("video", "graphics", 1)), 0, 2)
+	# Saved by name. A save from before Lite numbered the other three from 0.
+	var preset := Scenery.QUALITY.find(str(file.get_value("video", "quality", "")))
+	graphics = preset if preset >= 0 else clampi(int(file.get_value("video", "graphics", 1)), 0, 2) + 1
+	if path == DEFAULT_PATH:
+		leave_renderer()
 	resolution = float(file.get_value("video", "resolution", 0.0))
 	resolution = clampf(snappedf(resolution, 0.1), 0.5, 1.0) if resolution >= 0.45 else 0.0
 	pro = bool(file.get_value("game", "pro", false))
@@ -168,7 +177,9 @@ func save() -> bool:
 	file.set_value("game", "rules", rules)
 	file.set_value("game", "pro", pro)
 	file.set_value("video", "camera", camera_view)
-	file.set_value("video", "graphics", graphics)
+	file.set_value("video", "quality", Scenery.QUALITY[graphics])
+	# The number an older copy of the game reads, which has no Lite.
+	file.set_value("video", "graphics", clampi(graphics - 1, 0, 2))
 	file.set_value("video", "resolution", resolution)
 	file.set_value("audio", "sfx", snappedf(sfx_volume, 0.05))
 	file.set_value("audio", "ambience", snappedf(ambience_volume, 0.05))
@@ -188,4 +199,17 @@ func save() -> bool:
 		var data := career.to_dict()
 		for key: String in data:
 			file.set_value("career", key, data[key])
+	# Only the real save says how the game starts next time, never a test's.
+	if path == DEFAULT_PATH:
+		leave_renderer()
 	return file.save(path) == OK
+
+
+## Leave word of the renderer the chosen preset needs where the engine reads
+## it as the game starts. Returns true if the file is as it should be.
+func leave_renderer(at := RENDERER_PATH) -> bool:
+	if graphics != Scenery.Tier.LITE:
+		return not FileAccess.file_exists(at) or DirAccess.remove_absolute(ProjectSettings.globalize_path(at)) == OK
+	var file := ConfigFile.new()
+	file.set_value("rendering", "renderer/rendering_method", Scenery.LITE_RENDERER)
+	return file.save(at) == OK
