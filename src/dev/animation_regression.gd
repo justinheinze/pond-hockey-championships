@@ -62,6 +62,84 @@ func check_one_hand_turns() -> void:
 		"leaning through a tight turn either way leaves the top wrist straight (worst %.0f degrees over %d frames)" % [worst, seen])
 
 
+## The top wrist while the lower hand comes off the stick: as the puck moves
+## out of reach at different points in the stride, on a right and a left shot
+## and two builds, and straight after a shot.
+func check_hand_comes_off() -> void:
+	var worst_two := 0.0    # both hands on, striding hard with the puck close by
+	var worst_off := 0.0    # from just before the lower hand leaves until it is off
+	var worst_shot := 0.0   # the same, when it leaves after a shot
+	var striding := 0
+	var changing := 0
+	var after_shot := 0
+	# Which way they shoot, their build, and how many frames late the puck leaves.
+	# The last one carries the puck and shoots it instead.
+	var runs := [[1.0, 0, 0], [1.0, 0, 16], [1.0, 3, 32], [-1.0, 3, 8], [-1.0, 0, 24], [1.0, 0, -1]]
+	for chosen: Array in runs:
+		game._start(game.Mode.FREE_SKATE)
+		await frames(8)
+		var me: Skater = game.human
+		var v := visual(me)
+		me.get_node("Controller").set_physics_process(false)
+		var usual_side := me.stick_side
+		var usual_build := me.look.build
+		me.stick_side = chosen[0]
+		me.look.build = chosen[1]
+		v.apply_look()
+		me.teleport(Vector3(-13, 0, 0), PI * 0.5)
+		game.puck.place(Vector3(12, 0, 8))
+		var top := 0 if me.stick_side > 0.0 else 1
+		var shooting: bool = chosen[2] < 0
+		var leaves: int = 90 + chosen[2]
+		var recent: Array[float] = []
+		for f in (200 if shooting else leaves + 45):
+			me.intent_move = Vector2.RIGHT
+			me.intent_hustle = true
+			if shooting:
+				if f == 40:
+					game.puck.place(me.get_blade_position())
+					game.puck.attach(me)
+				if f == 100 and me.puck != null:
+					me.begin_charge()
+				if f == 114:
+					me.release_shot()
+			elif f < leaves:
+				game.puck.place(me.global_position + Vector3(1.0, 0, -3.6 * me.stick_side))
+			else:
+				game.puck.place(Vector3(12, 0, 8))
+			await process_frame
+			var bend := top_wrist_bend(v, top)
+			var late := shooting and f > 114
+			if v._one_hand <= 0.0:
+				if not shooting and f >= 60:
+					worst_two = maxf(worst_two, bend)
+					striding += 1
+				recent.append(bend)
+				if recent.size() > 6:
+					recent.pop_front()
+			elif v._one_hand < 1.0 and (late or (not shooting and f >= leaves)):
+				for earlier in recent:
+					bend = maxf(bend, earlier)
+				recent.clear()
+				if late:
+					worst_shot = maxf(worst_shot, bend)
+					after_shot += 1
+				else:
+					worst_off = maxf(worst_off, bend)
+					changing += 1
+		me.stick_side = usual_side
+		me.look.build = usual_build
+		v.apply_look()
+		me.intent_move = Vector2.ZERO
+		me.intent_hustle = false
+	check(striding > 100 and worst_two < 38.0,
+		"striding hard with both hands on the stick leaves the top wrist straight (worst %.0f degrees over %d frames)" % [worst_two, striding])
+	check(changing > 60 and worst_off < 36.0,
+		"the top wrist stays straight while the lower hand comes off the stick (worst %.0f degrees over %d frames)" % [worst_off, changing])
+	check(after_shot > 10 and worst_shot < 36.0,
+		"and when it comes off after a shot (worst %.0f degrees over %d frames)" % [worst_shot, after_shot])
+
+
 func check_stride() -> void:
 	game._start(game.Mode.FREE_SKATE)
 	await frames(8)
@@ -140,6 +218,7 @@ func run() -> void:
 	await frames(10)
 	await check_stride()
 	await check_one_hand_turns()
+	await check_hand_comes_off()
 
 	game._start(game.Mode.FREE_SKATE)
 	await frames(8)

@@ -106,6 +106,28 @@ const ONE_HAND_SWING := Vector3(0.04, 0.06, 0.25)
 ## How much of the upper body's lean into a turn the knob goes with. Left
 ## upright over the hips, the hand ends up under or wide of a leaning shoulder.
 const ONE_HAND_LEAN := 0.7
+## Changing to one hand goes in order. The lower hand is off the stick by this
+## far in, and only from this far in does the top hand start for its one-handed
+## place. A hand that is leaving while it still holds the stick drags the knob
+## after it.
+const ONE_HAND_LET_GO := 0.45
+const ONE_HAND_CARRY_FROM := 0.25
+## The stick has had nothing to do for this long before the lower hand leaves
+## it. Straight off a shot or a pass the arms are still on their way back.
+const ONE_HAND_SETTLE := 0.35
+## Striding hard with nothing for the stick to do, both hands carry it out in
+## front, the way the body leans: the knob this much further ahead of the hips,
+## the hands this much closer together, the shoulders turning this much less
+## with each push, and the blade leading this much further.
+const STRIDE_KNOB_AHEAD := 0.20
+const STRIDE_HANDS_IN := 0.08
+const STRIDE_TWIST_CUT := 0.12
+const STRIDE_BLADE_AHEAD := 0.28
+## The blade's lead fades out between these distances from the puck, the nearer
+## first, so the blade is about where the game has it when the puck is in reach.
+const STRIDE_BLADE_NEAR := Vector2(1.2, 2.6)
+## How much of the shoulders' shift to one side in a lean the hands go with.
+const STRIDE_LEAN := 1.0
 ## The blade skims this far over the ice, pointed at a spot this far across to
 ## the stick side and this far ahead.
 const ONE_HAND_BLADE_UP := 0.03
@@ -236,6 +258,8 @@ var _previous_foot: Array[Vector3] = [Vector3.INF, Vector3.INF]
 var _tracking := Vector2.ZERO
 var _coast := 0.0
 var _one_ramp := 0.0
+var _stick_out := 0.0    ## 0 .. 1 striding hard with a free stick, carried out in front
+var _stick_idle := 0.0   ## seconds since the stick last had a job to do
 var _grip := Vector3.ZERO   ## top hand, relative to the hips
 var _fore := 1.0
 var _blade_pos := Vector3(-0.4, 0.0, 0.9)
@@ -319,6 +343,8 @@ func _process(dt: float) -> void:
 		_body_tilt = 0
 		_one_hand = 0
 		_one_ramp = 0
+		_stick_out = 0
+		_stick_idle = 0
 		_cheer = 0
 		_cheer_time = 0
 		_grip = Vector3(-stick_x * 0.30, 0.085, 0.28)
@@ -540,7 +566,7 @@ func _process(dt: float) -> void:
 
 	# Chest twist counters the hips and rotates cleanly with shots, passes, dekes and contact.
 	var twist: float = stick_x * (-0.17 * (1.0 - _finish) + 0.62 * _load * (1.0 if not charging_bh else -0.65) - float(shot_prof["twist"]) * _finish) * (1.0 - 0.6 * _one_hand)
-	twist += -0.42 * _handling * (1.0 - _finish) + pump * (0.276 + 0.14 * _one_hand)
+	twist += -0.42 * _handling * (1.0 - _finish) + pump * (0.276 + 0.14 * _one_hand - STRIDE_TWIST_CUT * _stick_out * (1.0 - _one_hand))
 	twist += stick_x * (0.24 * _pass_load - 0.30 * _pass_follow - 0.32 * _poke + 0.24 * _stick_lock)
 	twist += skill.side * (0.40 * fake - 0.38 * toe_drag + 0.48 * thru_legs + 0.42 * spin_arc - 0.44 * tuck_arc - 0.22 * kick_arc)
 	twist += -stick_x * 0.42 * _protect
@@ -987,7 +1013,25 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 		shot_prof: Dictionary, celly: int, celly_t: float) -> void:
 	var skill := skater.skills
 	var carrying := skater.puck != null
+	# Striding hard with nothing else for the stick to do, it is carried out in front.
+	var free := not carrying and not skater.is_charging() and not skater.frozen \
+		and skater._poke_time <= 0.0 and not skill.blocking and not skill.vision \
+		and skill.defend.length() < 0.3 and skill.lift <= 0.0 and skill.stick_lock <= 0.0 \
+		and _cheer < 0.01 and skater.down <= 0.0
+	var busy := maxf(maxf(_load, _finish), maxf(_pass_load, maxf(_pass_follow, _catch)))
+	var out := float(free) * (1.0 - smoothstep(0.05, 0.4, busy)) * smoothstep(0.25, 0.85, _drive) * (1.0 - _back)
+	_stick_out = lerpf(_stick_out, out, 1.0 - exp(-12.0 * dt))
+	_stick_idle = _stick_idle + dt if free and busy < 0.1 else 0.0
+	# How far off the puck is. Nothing when it is on its way to this skater.
+	var puck_away := 0.0
+	var loose := skater._free_puck
+	if loose != null and loose.pass_target != skater:
+		puck_away = loose.global_position.distance_to(skater.global_position)
 	var target := skater.blade_local() / visual_scale
+	# The blade rides with the hips and leads. The lead is gone by the time the
+	# puck is in reach, so the blade is about where the game has it.
+	var lead := STRIDE_BLADE_AHEAD * smoothstep(STRIDE_BLADE_NEAR.x, STRIDE_BLADE_NEAR.y, puck_away)
+	target += Vector3(_lean.position.x, 0, lead) * _stick_out
 	if carrying:
 		target = to_local(skater.puck.render_position())
 	if skill.move == SkateSkills.Move.KICK:
@@ -1026,9 +1070,14 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 		0.085 + 0.07 * backhand + 0.14 * _load + 0.16 * _finish - 0.08 * _block_pose + 0.12 * close
 			- 0.10 * thru_legs + 0.14 * _lift + 0.10 * _stick_lock + 0.05 * _pass_follow,
 		0.28 - TOP_HIP * (1.0 - shooting) * (1.0 - backhand) * (1.0 - _poke)
-			+ 0.12 * shooting + 0.08 * backhand + 0.08 * _drive + 0.085 * _finish - 0.05 * _catch + 0.16 * _poke - 0.08 * thru_legs)
+			+ 0.12 * shooting + 0.08 * backhand + 0.08 * _drive + 0.085 * _finish - 0.05 * _catch + 0.16 * _poke - 0.08 * thru_legs
+			+ STRIDE_KNOB_AHEAD * _stick_out)
 	_grip = _grip.lerp(grip, 1.0 - exp(-16.0 * dt))
 	var top := hips + _grip.rotated(Vector3.UP, chest_yaw)
+	# Leaning into a turn carries the shoulders off to one side of the hips, and
+	# the hands go with them.
+	var across := Vector3.RIGHT.rotated(Vector3.UP, chest_yaw)
+	top += across * ((top_shoulder + low_shoulder) * 0.5 - hips).dot(across) * STRIDE_LEAN * _stick_out
 	# Keep the knob out in front as the shoulders turn through a backhand.
 	# Otherwise the wrist can fold all the way into the shoulder.
 	if skill.shot == "BACKHAND":
@@ -1042,19 +1091,19 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	var face := Vector3.UP.cross(toe) * (-stick_x * _fore)
 	var heel := _blade_pos - toe * 0.13 - face * (0.09 if carrying else 0.0)
 	heel.y += HEEL_HEIGHT
+	# Carried out in front, the stick rides where the hands hold it. The blade
+	# slides out and back as the hips sink and rise through the stride. Held to
+	# one spot on the ice it would shove the top hand up into the shoulder.
+	var ride_drop := top.y - HEEL_HEIGHT
+	var ride_out := (heel - top).slide(Vector3.UP).normalized() * sqrt(maxf(0.0, TOP_GRIP * TOP_GRIP - ride_drop * ride_drop))
+	var ride := top + ride_out + Vector3.DOWN * ride_drop
+	var riding := _stick_out * (1.0 - smoothstep(0.0, 0.08, heel.y - HEEL_HEIGHT))
+	heel = heel.lerp(ride, riding)
 
 	# Skating hard without the puck the bottom hand comes off.
-	var near_puck := true
-	var loose := skater._free_puck
-	if loose != null:
-		near_puck = loose.pass_target == skater or \
-			loose.global_position.distance_to(skater.global_position) < 5.0
-	var pumping := not carrying and not near_puck and not skater.is_charging() and not skater.frozen \
-		and skater._poke_time <= 0.0 and not skill.blocking and not skill.vision \
-		and skill.defend.length() < 0.3 and skill.lift <= 0.0 and skill.stick_lock <= 0.0 \
-		and _drive > 0.5 and speed > 3.0 and _cheer < 0.01 and skater.down <= 0.0
+	var pumping := free and _stick_idle > ONE_HAND_SETTLE and puck_away >= 5.0 and _drive > 0.5 and speed > 3.0
 	_one_ramp = move_toward(_one_ramp, float(pumping), dt * (2.6 if pumping else 4.5))
-	_one_hand = smoothstep(0.0, 1.0, _one_ramp)
+	_one_hand = smoothstep(ONE_HAND_CARRY_FROM, 1.0, _one_ramp)
 	var top_swing := stick_x * weight
 	var knob_free := ONE_HAND_KNOB + ONE_HAND_SWING * Vector3(-top_swing, top_swing, top_swing)
 	knob_free.x *= _shoulder_width / SHOULDER_HALF_WIDTH
@@ -1070,7 +1119,7 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	heel = heel.lerp(heel_free, _one_hand)
 	top = top.lerp(top_free, _one_hand)
 
-	var release := _one_hand
+	var release := smoothstep(0.0, ONE_HAND_LET_GO, _one_ramp)
 
 	# One-hand tuck deke: bottom hand releases behind for counterbalance.
 	if skill.move == SkateSkills.Move.TUCK:
@@ -1128,8 +1177,10 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 				top = top.lerp(w_top, _cheer)
 				heel = heel.lerp(w_heel, _cheer)
 
-	var spacing := 0.375 + 0.13 * _load - 0.11 * backhand - 0.04 * _finish + 0.04 * _pass_load
-	var horizontal := ((top - heel) / TOP_GRIP).slide(Vector3.UP).limit_length(cos(SHAFT_LOW))
+	var spacing := 0.375 + 0.13 * _load - 0.11 * backhand - 0.04 * _finish + 0.04 * _pass_load - STRIDE_HANDS_IN * _stick_out
+	# A stick that rides with the hands lies as flat as they hold it.
+	var flattest := lerpf(SHAFT_LOW, minf(SHAFT_LOW, asin(clampf(ride_drop / TOP_GRIP, 0.0, 1.0))), riding)
+	var horizontal := ((top - heel) / TOP_GRIP).slide(Vector3.UP).limit_length(cos(flattest))
 	# Let the knob travel out to the top-hand side when the puck moves in.
 	# A vertical shaft lifts the heel and drives the upper glove into the chin.
 	var carry := _drive * (1.0 - backhand) * (1.0 - maxf(_load, _finish))
