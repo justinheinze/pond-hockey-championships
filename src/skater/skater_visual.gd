@@ -97,11 +97,15 @@ const TOP_ELBOW_UNDER := 0.03
 const TOP_CUFF_PULL := 0.4
 ## Skating hard with one hand on the stick, the knob rides in front of the
 ## top-hand hip and inside the elbow, so the forearm meets the glove the way it
-## does with both hands on. From the hips: out to the top-hand side, up, ahead.
+## does with both hands on. From the hips: out to the top-hand side (for
+## shoulders of the usual width), up, ahead.
 const ONE_HAND_KNOB := Vector3(0.30, 0.08, 0.54)
 ## How far a stride carries it as the arm swings forward: in toward the middle,
 ## up and ahead. It goes as far the other way as the arm swings back.
-const ONE_HAND_SWING := Vector3(0.04, 0.09, 0.25)
+const ONE_HAND_SWING := Vector3(0.04, 0.06, 0.25)
+## How much of the upper body's lean into a turn the knob goes with. Left
+## upright over the hips, the hand ends up under or wide of a leaning shoulder.
+const ONE_HAND_LEAN := 0.7
 ## The blade skims this far over the ice, pointed at a spot this far across to
 ## the stick side and this far ahead.
 const ONE_HAND_BLADE_UP := 0.03
@@ -1053,7 +1057,10 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	_one_hand = smoothstep(0.0, 1.0, _one_ramp)
 	var top_swing := stick_x * weight
 	var knob_free := ONE_HAND_KNOB + ONE_HAND_SWING * Vector3(-top_swing, top_swing, top_swing)
-	var top_free := hips + Vector3(-stick_x * knob_free.x, knob_free.y, knob_free.z).rotated(Vector3.UP, chest_yaw)
+	knob_free.x *= _shoulder_width / SHOULDER_HALF_WIDTH
+	# The hand leans into a turn with the body, about the same line the body rolls on.
+	var top_free := hips + Vector3(-stick_x * knob_free.x, knob_free.y, knob_free.z).rotated(Vector3.UP, chest_yaw) \
+		.rotated(body.basis.z.normalized(), _upper.rotation.z * ONE_HAND_LEAN)
 	# The blade skims the ice out in front and slides ahead and back with the
 	# hand. Held to one spot it would lift and dip as the hand swung.
 	var aim := Vector3(stick_x * ONE_HAND_BLADE_AIM.x, 0.0, ONE_HAND_BLADE_AIM.y) - top_free

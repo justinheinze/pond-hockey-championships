@@ -22,6 +22,46 @@ func limbs_healthy(skater: Skater) -> bool:
 	return true
 
 
+## How far the forearm leaves the top glove from the way its cuff opens, in degrees.
+func top_wrist_bend(v: SkaterVisual, top: int) -> float:
+	var elbow := v._gloves[top].transform.affine_inverse() * v._forearms[top].position
+	elbow.x *= 1.0 if top == 0 else -1.0
+	return rad_to_deg((elbow - SkaterVisual.TOP_WRIST).angle_to(SkaterVisual.TOP_CUFF))
+
+
+## Skating hard through a tight turn each way, one hand on the stick, for the
+## usual, the narrowest and the broadest build.
+func check_one_hand_turns() -> void:
+	game._start(game.Mode.FREE_SKATE)
+	await frames(8)
+	var me: Skater = game.human
+	var v := visual(me)
+	me.get_node("Controller").set_physics_process(false)
+	var top := 0 if me.stick_side > 0.0 else 1
+	var usual := me.look.build
+	var worst := 0.0
+	var seen := 0
+	for build: int in [0, 1, 4]:
+		me.look.build = build
+		v.apply_look()
+		for way: float in [-1.0, 1.0]:
+			me.teleport(Vector3(-8, 0, 0), PI * 0.5)
+			game.puck.place(Vector3(12, 0, -8.0 * way))
+			for f in 170:
+				me.intent_move = Vector2.RIGHT.rotated(maxf(0.0, f - 70) * 0.037 * way)
+				me.intent_hustle = true
+				await process_frame
+				if f >= 90 and v._one_hand > 0.999:
+					worst = maxf(worst, top_wrist_bend(v, top))
+					seen += 1
+	me.look.build = usual
+	v.apply_look()
+	me.intent_move = Vector2.ZERO
+	me.intent_hustle = false
+	check(seen > 300 and worst < 35.0,
+		"leaning through a tight turn either way leaves the top wrist straight (worst %.0f degrees over %d frames)" % [worst, seen])
+
+
 func check_stride() -> void:
 	game._start(game.Mode.FREE_SKATE)
 	await frames(8)
@@ -41,10 +81,8 @@ func check_stride() -> void:
 	var extension := Vector2.ZERO
 	var crossover := false
 	var top := 0 if me.stick_side > 0.0 else 1
-	var top_side := 1.0 if top == 0 else -1.0
 	var one_handed := 0
 	var wrist_bend := 0.0
-	var wrist_bend_turning := 0.0
 	var blade_low := INF
 	var blade_high := -INF
 	for f in 165:
@@ -69,15 +107,9 @@ func check_stride() -> void:
 			sleeves_fit = sleeves_fit and cuff.normalized().dot(-v._forearms[i].basis.y.normalized()) > 0.999
 		grounded = grounded and lowest >= -0.00001 and lowest < 0.004
 		if v._one_hand > 0.999:
-			# How far the forearm leaves the top glove from the way its cuff opens.
-			var elbow := v._gloves[top].transform.affine_inverse() * v._forearms[top].position
-			elbow.x *= top_side
-			var bend := rad_to_deg((elbow - SkaterVisual.TOP_WRIST).angle_to(SkaterVisual.TOP_CUFF))
 			if f < 105:
-				wrist_bend = maxf(wrist_bend, bend)
+				wrist_bend = maxf(wrist_bend, top_wrist_bend(v, top))
 				one_handed += 1
-			else:
-				wrist_bend_turning = maxf(wrist_bend_turning, bend)
 			blade_low = minf(blade_low, v._shaft.position.y)
 			blade_high = maxf(blade_high, v._shaft.position.y)
 		if f >= 105 and v._skates[0].position.x < v._skates[1].position.x:
@@ -89,8 +121,8 @@ func check_stride() -> void:
 	check(extension.x > 0.86 and extension.y > 0.86, "both legs reach full extension during a sprint")
 	check(crossover, "turning under power crosses the outside foot over the inside skate")
 	check(sleeves_fit, "sleeves bend with both forearms through a sprint and turn")
-	check(one_handed > 40 and wrist_bend < 30.0 and wrist_bend_turning < 60.0,
-		"skating hard with one hand on the stick leaves the top wrist straight (worst %.0f degrees, %.0f in a tight turn)" % [wrist_bend, wrist_bend_turning])
+	check(one_handed > 40 and wrist_bend < 30.0,
+		"skating hard with one hand on the stick leaves the top wrist straight (worst %.0f degrees)" % wrist_bend)
 	check(blade_low > SkaterVisual.HEEL_HEIGHT - 0.001 and blade_high < 0.16,
 		"the blade skims the ice through a one-handed stride (%.2f to %.2f m)" % [blade_low, blade_high])
 	var lag := v.cloth_lag()
@@ -107,6 +139,7 @@ func run() -> void:
 	seed(612)
 	await frames(10)
 	await check_stride()
+	await check_one_hand_turns()
 
 	game._start(game.Mode.FREE_SKATE)
 	await frames(8)
