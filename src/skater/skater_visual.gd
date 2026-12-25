@@ -46,6 +46,8 @@ const GEAR_PARTS := ["glove", "glove_trim", "palm", "skate", "quarter", "holder"
 	"shaft", "shaft_accent", "blade", "tape", "grip"]
 
 static var _target_frame := -1
+static var ELBOW_COS := PackedFloat32Array()
+static var ELBOW_SIN := PackedFloat32Array()
 static var _pass_targets := {}
 static var _incoming_target: Skater = null
 static var _breath_mesh: QuadMesh
@@ -66,10 +68,31 @@ const ARM_REACH := UPPER_ARM + FOREARM + WRIST_TO_GRIP - 0.012
 const TOP_GRIP := 1.315
 const HEEL_HEIGHT := 0.04
 const STICK_LIE := deg_to_rad(53.0)
-## The shaft may rock back onto the heel this far, which brings the knob down to the belt.
-const SHAFT_LOW := deg_to_rad(46.0)
+## The shaft may rock back onto the heel this far, which lets the knob ride down beside the hip.
+const SHAFT_LOW := deg_to_rad(42.0)
+## Standing easy, off the play, the hips come up this far and the back straightens this much.
+const EASE_RISE := 0.07
+const EASE_STRAIGHTEN := 0.17
+## How far back toward the hip the knob rides while the stick is simply carried.
+## Shots, pokes and the backhand bring it out in front again.
+const TOP_HIP := 0.15
 ## How fast the top elbow may swing around the arm, in radians a second.
 const TOP_ELBOW_RATE := 7.0
+## A folded top arm draws its shoulder back this far.
+const TOP_SHOULDER_BACK := 0.04
+## The top elbow stays this far outside its shoulder, clear of the jersey.
+const TOP_ELBOW_OUT := 0.13
+## It stays at least this far below the shoulder, and between this far over and
+## this far under the wrist, so the forearm drops into the knob and never climbs to it.
+const TOP_ELBOW_DROP := 0.16
+const TOP_ELBOW_OVER := 0.12
+const TOP_ELBOW_UNDER := 0.03
+## How strongly the elbow leans toward the way the glove's cuff opens.
+const TOP_CUFF_PULL := 0.4
+## How many places round the arm the top elbow is tried in, and how many times
+## the search then halves the gap around the best of them.
+const ELBOW_STEPS := 16
+const ELBOW_NARROW := 6
 const FORWARD := Vector3(0.0, 0.0, 1.0)
 
 ## Materials the game recolours, by their name in Blender. Each skater gets
@@ -168,6 +191,11 @@ var _lift := 0.0
 var _stick_lock := 0.0
 var _one_hand := 0.0     ## 0 both hands on the stick .. 1 bottom hand off, arms pumping
 var _breath_phase := 0.0
+## Slow idle motion reads this instead of the breath, which wraps every few
+## seconds and would make anything slower than a breath jump. It wraps only
+## where every rate used with it (hundredths) comes back to the same place.
+var _idle_time := 0.0
+var _ease := 0.0         ## 0 set in the ready crouch .. 1 standing easy, off the play
 var _blink_in := 0.0
 var _blink_key := -1
 var _exhale_keys: Dictionary[MeshInstance3D, int] = {}
@@ -202,6 +230,10 @@ var _fall_since := 0.0
 
 func _ready() -> void:
 	top_level = true
+	if ELBOW_COS.is_empty():
+		for step in ELBOW_STEPS:
+			ELBOW_COS.append(cos(TAU * step / ELBOW_STEPS))
+			ELBOW_SIN.append(sin(TAU * step / ELBOW_STEPS))
 	scale = Vector3.ONE * visual_scale
 	_marks = get_tree().get_first_node_in_group(&"ice_marks") as IceMarks
 	_puck = get_tree().get_first_node_in_group(&"puck") as Puck
@@ -270,6 +302,7 @@ func _process(dt: float) -> void:
 		_cheer_time = 0
 		_grip = Vector3(-stick_x * 0.30, 0.085, 0.28)
 		_grip_roll.fill(0.0)
+		_ease = 0.0
 		_top_pole = Vector3.ZERO
 		_fore = 1.0
 		_blade_pos = skater.blade_local() / visual_scale
@@ -286,6 +319,7 @@ func _process(dt: float) -> void:
 
 	_stride = skater.render_stride()
 	_breath_phase = fmod(_breath_phase + dt * (1.7 + 0.065 * (skater.number % 7) + _drive), TAU)
+	_idle_time = fmod(_idle_time + dt * (1.7 + 0.065 * (skater.number % 7)), TAU * 100.0)
 
 	# Knockdown phase decomposition (impact -> sprawl/slide -> knee push-up recovery).
 	_fall_sprawl = 0.0
@@ -390,6 +424,16 @@ func _process(dt: float) -> void:
 	var plant := maxf(_load, maxf(_finish, _pass_load * 0.7))
 	var want_drive := smoothstep(0.07, 0.48, skater.thrust) * active_skate * (1.0 - plant * 0.88)
 	_drive = lerpf(_drive, want_drive, 1.0 - exp(-(8.0 if want_drive > _drive else 3.4) * dt))
+	# A skater who is not pushing and has no part in the play comes up out of
+	# the crouch, the way players glide between shifts of effort. It is slow to
+	# settle and quick to get back down.
+	var away := 1.0
+	if is_instance_valid(_puck):
+		away = smoothstep(6.0, 10.0, _puck.render_position().distance_to(skater.global_position))
+	var idle := skater.puck == null and not skater.frozen and not skater.celebrating and skater.down <= 0.0 \
+		and not skater.is_charging() and not skill.blocking and skater._poke_time <= 0.0
+	var want_ease := away * (1.0 - smoothstep(0.05, 0.35, _drive)) * (1.0 - _stop) * float(idle)
+	_ease = lerpf(_ease, want_ease, 1.0 - exp(-(1.5 if want_ease > _ease else 6.0) * dt))
 
 	var cycle := _stride / TAU
 	# Peak pressure arrives early, before the loaded leg extends.
@@ -423,7 +467,7 @@ func _process(dt: float) -> void:
 		local_hit = FORWARD
 
 	# --------------------------------------------------------- hips & pelvis --
-	var hip_y := lerpf(0.886, 0.817 - 0.044 * _power, _drive)
+	var hip_y := lerpf(0.886, 0.817 - 0.044 * _power, _drive) + EASE_RISE * _ease
 	# Compress after touchdown and rise as the knee opens into the push.
 	var compression := cos(2.0 * TAU * (cycle - 0.13)) * _drive
 	hip_y -= 0.039 * compression + 0.022 * absf(_cross_step) * _drive
@@ -440,7 +484,10 @@ func _process(dt: float) -> void:
 		elif celly == 2:
 			hip_y -= 0.03 * _cheer
 
-	var hips := Vector3(0.138 * weight + _edge * 0.43 + 0.055 * _coast, hip_y, -0.067 - 0.091 * _drive)
+	# Nobody stands dead still on skates. The weight drifts from one foot to the other.
+	var shift := sin(_idle_time * 0.21 + skater.number) * (1.0 - smoothstep(0.3, 1.6, speed)) \
+		* (1.0 - _drive) * (1.0 - maxf(_cheer, maxf(_fall_sprawl, _fall_pushup)))
+	var hips := Vector3(0.138 * weight + _edge * 0.43 + 0.055 * _coast + 0.014 * shift, hip_y, -0.067 - 0.091 * _drive)
 	hips -= travel_dir * 0.17 * _stop
 	# Weight shift on shots, passes, dekes, pokes, and physical hits.
 	hips.x += coil_sign * 0.055 * _load - stick_x * float(shot_prof["side"]) * 0.085 * _finish
@@ -461,6 +508,7 @@ func _process(dt: float) -> void:
 	# A slow breath lifts the collar on the turntable and between strides.
 	var breath := sin(_breath_phase) * (1.0 - _drive)
 	var pitch := lerpf(0.36, 0.56 + 0.115 * _power, _drive) + 0.15 * _load + _body_tilt - 0.014 * breath
+	pitch -= EASE_STRAIGHTEN * _ease
 	pitch += 0.034 * compression - 0.015 * absf(_coast)
 	pitch += 0.05 * minf(speed / 9.0, 1.0) + 0.06 * _stop - 0.14 * _back
 	pitch += 0.05 * _pass_load + 0.06 * _catch + 0.12 * _protect + 0.24 * _poke + 0.25 * _bump
@@ -478,7 +526,7 @@ func _process(dt: float) -> void:
 	var hit_side := -signf(local_hit.x) if absf(local_hit.x) > 0.2 else stick_x
 	twist += hit_side * 0.32 * _bump + local_hit.x * 0.26 * _bumped
 
-	var roll := -_edge * 0.78 - stick_x * 0.09 * (1.0 - _one_hand) - weight * 0.046
+	var roll := -_edge * 0.78 - stick_x * 0.09 * (1.0 - _one_hand) - weight * 0.046 - 0.012 * shift
 	roll += -_cross_step * 0.14 * _drive - stick_x * float(shot_prof["side"]) * 0.13 * _finish
 	roll += skill.side * (0.28 * fake - 0.16 * toe_drag + 0.22 * loose_arc - 0.20 * tuck_arc + 0.18 * kick_arc)
 	roll += hit_side * 0.46 * _bump - local_hit.x * 0.42 * _bumped
@@ -488,8 +536,8 @@ func _process(dt: float) -> void:
 	var head_yaw_add := skill.side * 0.34 * fake
 	if skater.frozen and _cheer <= 0.01 and _fall_sprawl <= 0.01:
 		# Subtle living head glance on the locker-room turntable.
-		head_yaw_add += sin(_breath_phase * 0.37) * 0.085
-		head_pitch_add += sin(_breath_phase * 0.52) * 0.028
+		head_yaw_add += sin(_idle_time * 0.37) * 0.085
+		head_pitch_add += sin(_idle_time * 0.52) * 0.028
 	if _cheer > 0.0:
 		match celly:
 			0:
@@ -578,7 +626,7 @@ func _update_expressions(dt: float, quick: float, snappy: float, move: int, arc:
 	var raw_load := maxf(skater.charge, _load)
 	var want_strain := clampf(maxf(raw_load * 1.12, maxf(_bump * 0.95, maxf(_stop * 0.68, maxf(_finish * 0.58, _power * _drive * 0.52)))), 0.0, 1.0) * (1.0 - suppress * 0.85)
 	var deke_grin := arc * 0.78 if move in [SkateSkills.Move.FAKE, SkateSkills.Move.TOE, SkateSkills.Move.LEGS, SkateSkills.Move.SPIN, SkateSkills.Move.TUCK, SkateSkills.Move.FAKE_SHOT] else 0.0
-	var idle_smirk := (0.20 + 0.24 * maxf(0.0, sin(_breath_phase * 0.45))) if (skater.frozen and _cheer <= 0.01) else 0.0
+	var idle_smirk := (0.20 + 0.24 * maxf(0.0, sin(_idle_time * 0.45))) if (skater.frozen and _cheer <= 0.01) else 0.0
 	var want_smirk := maxf(deke_grin, idle_smirk) * (1.0 - maxf(suppress, want_strain * 0.8))
 
 	var impact_attack := 1.0 - exp(-36.0 * dt)
@@ -956,7 +1004,8 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 		-stick_x * (0.30 - 0.07 * shooting + 0.12 * backhand * (1.0 - _finish) + 0.12 * _load + 0.08 * _poke) + 0.025 * weight,
 		0.085 + 0.07 * backhand + 0.14 * _load + 0.16 * _finish - 0.08 * _block_pose + 0.12 * close
 			- 0.10 * thru_legs + 0.14 * _lift + 0.10 * _stick_lock + 0.05 * _pass_follow,
-		0.28 + 0.12 * shooting + 0.08 * backhand + 0.08 * _drive + 0.085 * _finish - 0.05 * _catch + 0.16 * _poke - 0.08 * thru_legs)
+		0.28 - TOP_HIP * (1.0 - shooting) * (1.0 - backhand) * (1.0 - _poke)
+			+ 0.12 * shooting + 0.08 * backhand + 0.08 * _drive + 0.085 * _finish - 0.05 * _catch + 0.16 * _poke - 0.08 * thru_legs)
 	_grip = _grip.lerp(grip, 1.0 - exp(-16.0 * dt))
 	var top := hips + _grip.rotated(Vector3.UP, chest_yaw)
 	# Keep the knob out in front as the shoulders turn through a backhand.
@@ -1104,17 +1153,17 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 ## and the thumb runs down the shaft toward the blade.
 func _pose_top_hand(dt: float, i: int, side: float, shoulder: Vector3) -> void:
 	var hand := _shaft.transform * (Vector3.UP * TOP_GRIP)
-	# Relax the top shoulder as the hand drops to the belt. Ease off when
-	# the arm reaches up or out so the sleeve stays seated on the shoulder.
-	var relax := smoothstep(0.15, 0.34, shoulder.y - hand.y)
-	shoulder.y -= 0.045 * relax * (1.0 - smoothstep(0.4, 0.55, shoulder.distance_to(hand)))
+	# A folded arm draws its shoulder back and a little up, as a real one does,
+	# which leaves the elbow room behind the ribs.
+	var folded := 1.0 - smoothstep(0.30, 0.46, shoulder.distance_to(hand))
+	shoulder += (_lean.basis * _upper.basis) * (Vector3(0.0, 0.3, -1.0).normalized() * TOP_SHOULDER_BACK * folded)
 	var target := _overhand_angle(side)
 	var angle := move_toward(_grip_roll[i], target, 18.0 * dt)
 	_grip_roll[i] = angle
 	var grip := _overhand_basis(angle)
 	var wrist_local := Vector3(side * TOP_WRIST.x, TOP_WRIST.y, TOP_WRIST.z)
 	var wrist := Transform3D(grip, hand) * wrist_local
-	var pole := _top_elbow(side, shoulder, wrist).normalized()
+	var pole := _top_elbow(side, shoulder, wrist, (grip * wrist_local).normalized()).normalized()
 	# A folded arm can ask for the elbow on the other side from one frame to the
 	# next. Swing it there instead of letting it jump.
 	var line := (wrist - shoulder).normalized()
@@ -1128,35 +1177,76 @@ func _pose_top_hand(dt: float, i: int, side: float, shoulder: Vector3) -> void:
 	_pose_arm_at(i, shoulder, hand, grip, wrist_local, pole)
 
 
-## Which way the top elbow bends. It hangs tucked outside and behind the ribs,
-## and in a deep crouch swings out just enough to stay level with the knob
-## wrist so the forearm never climbs steeply upward into the cuff.
-func _top_elbow(side: float, shoulder: Vector3, wrist: Vector3) -> Vector3:
+## Which way the top elbow bends. It hangs behind the ribs, out far enough to
+## clear the jersey and low enough that the forearm drops into the knob. It
+## leans toward the way the glove's cuff opens, so the wrist is not asked to
+## bend further than a wrist can.
+func _top_elbow(side: float, shoulder: Vector3, wrist: Vector3, cuff: Vector3) -> Vector3:
 	var span := wrist - shoulder
 	var hang := Vector3(side * 0.55, -0.45, -0.75)
-	var lower := FOREARM
-	var dist := minf(span.length(), UPPER_ARM + lower - 0.002)
+	var dist := minf(span.length(), UPPER_ARM + FOREARM - 0.002)
 	if dist < 0.05:
 		return hang
 	var dir := span / span.length()
-	var rise := Vector3.UP.slide(dir)
-	var steep := rise.length()
-	var foot := (UPPER_ARM * UPPER_ARM + dist * dist - lower * lower) / (2.0 * dist)
+	var foot := (UPPER_ARM * UPPER_ARM + dist * dist - FOREARM * FOREARM) / (2.0 * dist)
 	var radius := sqrt(maxf(0.0, UPPER_ARM * UPPER_ARM - foot * foot))
-	hang = hang.slide(dir)
-	if steep < 0.05 or radius < 0.02 or hang.length_squared() < 0.0001:
-		return hang
-	hang = hang.normalized()
-	rise /= steep
-	# Level with the ice and out from the body. No sign test here: one would flip
-	# the elbow to the other side of the arm as the hand crosses the chest.
-	var level := dir.cross(rise) * -side
-	# Swing around the shoulder-to-wrist line, measured from straight down.
-	var floor_y := minf(wrist.y - 0.02, shoulder.y - 0.08)
-	var need := (floor_y - shoulder.y - dir.y * foot) / (radius * steep)
-	var swing := acos(clampf(-need, -0.45, 1.0))
-	swing += atan2(hang.dot(level), -hang.dot(rise)) * (1.0 - smoothstep(0.0, 0.6, swing))
-	return level * sin(swing) - rise * cos(swing)
+	var rest := hang.slide(dir)
+	if radius < 0.02 or rest.length_squared() < 0.0001:
+		return rest
+	rest = rest.normalized()
+	# The elbow can sit anywhere on a ring around the line from shoulder to
+	# wrist. Weigh places all the way round it and take the best, so no rule
+	# can flip the elbow across the arm as the hand moves. A straighter arm
+	# has less elbow to place, and is asked for less room.
+	#
+	# A place on the ring is rest * cos + turned * sin, so everything weighed
+	# is a number times cos plus a number times sin. Work those numbers out
+	# once: this runs for every skater on every frame.
+	var turned := dir.cross(rest)
+	var centre := shoulder + dir * foot
+	var aim := (wrist + cuff * FOREARM - centre).slide(dir).normalized()
+	var across := (_lean.basis * _upper.basis).x * side
+	var lean_c := 1.0 + TOP_CUFF_PULL * aim.dot(rest)
+	var lean_s := TOP_CUFF_PULL * aim.dot(turned)
+	var out_0 := (centre - shoulder).dot(across) - TOP_ELBOW_OUT * minf(radius / 0.22, 1.0)
+	var out_c := radius * rest.dot(across)
+	var out_s := radius * turned.dot(across)
+	var ceiling := minf(shoulder.y - TOP_ELBOW_DROP, wrist.y + TOP_ELBOW_OVER)
+	var floor_y := minf(wrist.y - TOP_ELBOW_UNDER, ceiling)
+	var up_c := radius * rest.y
+	var up_s := radius * turned.y
+	var best := 0
+	var low := INF
+	for step in ELBOW_STEPS:
+		var c := ELBOW_COS[step]
+		var n := ELBOW_SIN[step]
+		var jammed := minf(0.0, out_0 + out_c * c + out_s * n)
+		var height := centre.y + up_c * c + up_s * n
+		var off := maxf(0.0, height - ceiling) + maxf(0.0, floor_y - height)
+		var cost := 900.0 * (jammed * jammed + off * off) - lean_c * c - lean_s * n
+		if cost < low:
+			low = cost
+			best = step
+	# The true best lies between the places tried, and often hard against one of
+	# the limits, where the cost turns a corner. Close in on it by halves, so the
+	# elbow rests on the limit and moves smoothly as the hand does.
+	var angle := TAU * best / ELBOW_STEPS
+	var reach := TAU / ELBOW_STEPS
+	for narrowing in ELBOW_NARROW:
+		reach *= 0.5
+		var middle := angle
+		for way in 2:
+			var at := middle + reach * (2.0 * way - 1.0)
+			var c := cos(at)
+			var n := sin(at)
+			var jammed := minf(0.0, out_0 + out_c * c + out_s * n)
+			var height := centre.y + up_c * c + up_s * n
+			var off := maxf(0.0, height - ceiling) + maxf(0.0, floor_y - height)
+			var cost := 900.0 * (jammed * jammed + off * off) - lean_c * c - lean_s * n
+			if cost < low:
+				low = cost
+				angle = at
+	return rest * cos(angle) + turned * sin(angle)
 
 
 ## Keep the sliding hand on the same side of the shaft as the top palm.
