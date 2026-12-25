@@ -320,6 +320,11 @@ func host() -> void:
 
 	# A goal, its replay, and a friend skipping it.
 	await until(func() -> bool: return game.phase == game.Phase.PLAY, 5.0)
+	# The computer's skaters have been playing all this while and may have
+	# scored. Start level, so the goal below is the one that decides the game:
+	# a tie at full time would go to overtime and never reach the result.
+	game.home.score = 0
+	game.away.score = 0
 	game.puck.place(Vector3(4.0, 0.0, 0.0))
 	await seconds(0.3)
 	game._on_goal(game.home.target_goal)
@@ -592,12 +597,17 @@ func late() -> void:
 	report["dressed"] = false
 	for s in Skater.all:
 		report["dressed"] = report["dressed"] or s.number == 77
+	# A goal just before they arrived holds everybody still for the face-off.
+	await until(func() -> bool: return game.phase == game.Phase.PLAY and not me.frozen, 12.0)
+	# Skate for the middle of the ice from wherever the skater happens to be.
+	# Up the ice would stop at the end boards whenever the newcomer is handed
+	# a skater who is already deep in the other end.
 	var from := me.global_position
-	var ahead := "move_left" if me.team == game.away else "move_right"
-	Input.action_press(ahead)
+	var inward := "move_left" if from.x > 0.0 else "move_right"
+	Input.action_press(inward)
 	Input.action_press("hustle")
 	await seconds(2.2)
-	Input.action_release(ahead)
+	Input.action_release(inward)
 	Input.action_release("hustle")
 	report["moved"] = me.global_position.distance_to(from) if is_instance_valid(me) else 0.0
 	report["snaps"] = net.stats.snaps
