@@ -127,8 +127,9 @@ func run() -> void:
 	await mouse_click(row_center(3))
 	await frames(3)
 	check(menu.page == Clubhouse.Page.SETTINGS and menu.tabs == ["GAME", "PICTURE", "SOUND", "CONTROLS"] and menu.tab_index == 0
-		and menu.rows.size() == 4 and menu.rows[0].begins_with("POND|") and menu.rows[2].begins_with("GAMEPAD|"),
-		"clicking Settings opens off-ice Settings on its Game tab with Pond, Camera and Gamepad")
+		and menu.rows.size() == 5 and menu.rows[0].begins_with("POND|") and menu.rows[2].begins_with("GAMEPAD|")
+		and menu.rows[3] == "HUD SIZE|NORMAL",
+		"clicking Settings opens off-ice Settings on its Game tab with Pond, Camera, Gamepad and HUD Size")
 	check(menu._hit_tabs.size() == 4, "the Settings tabs can be clicked")
 	# Direct Save test for Settings (Pond, Volumes, Gamepad Pro persistence).
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
@@ -688,6 +689,35 @@ func run() -> void:
 	await mouse_move(row_center(start_idx))
 	check(not menu._pad_hints, "mouse navigation restores desktop prompts")
 
+	# ------------------------------------------ 7b. On a Steam Deck --
+	check(not Handheld.deck(game.steam) and not game._handheld, "a desk is not taken for a Steam Deck")
+	check(not game.steam.on_deck() and not game.steam.show_keyboard(Rect2i(0, 0, 10, 10)),
+		"with Steam not running, nothing is asked of it about a Deck or its keyboard")
+	Handheld.forced = 1
+	var rate_before: int = locker.frame_rate
+	game._controls_pad = false
+	game._greet_handheld(false)
+	check(game._handheld and menu.on_pad() and game._controls_pad and locker.frame_rate == rate_before,
+		"on a Deck the menus and the Controls tab show the pad first, and a save already played on keeps its frame rate")
+	game._greet_handheld(true)
+	check(locker.frame_rate == RenderScale.SCREEN and locker.large_hud,
+		"a new save on a Deck aims for its screen's own refresh rate and draws the HUD a size up")
+	locker.large_hud = false
+	game._join_menu(0)
+	await frames(3)
+	var field: Rect2i = menu.field_rect()
+	check(menu.naming() and field.size.x > root.size.x / 4 and field.size.y > 0 and Rect2i(Vector2i.ZERO, root.size).encloses(field),
+		"the row a code is typed in says where it sits in the window, for Steam's keyboard to stay clear of")
+	check(game._keyboard_up, "Steam's keyboard is asked for while the code row is being typed in")
+	await tap(KEY_DOWN)
+	await frames(2)
+	check(not game._keyboard_up, "and sent away when the row is left")
+	Handheld.forced = -1
+	game._greet_handheld(false)
+	game._controls_pad = false
+	locker.frame_rate = rate_before
+	check(not game._handheld, "the stand-in for a Deck is put away again")
+
 	# --------------------------- 8. Pause Settings omits Pond cleanly --
 	game._start(game.Mode.FREE_SKATE)
 	await frames(6)
@@ -695,8 +725,35 @@ func run() -> void:
 	check(paused and menu.page == Clubhouse.Page.PAUSE, "Esc pauses Free Skate")
 	await mouse_click(row_center(3)) # SETTINGS
 	await frames(3)
-	check(menu.page == Clubhouse.Page.SETTINGS and menu.tab_index == 0 and menu.rows.size() == 3 and menu.rows[0].begins_with("CAMERA|")
+	check(menu.page == Clubhouse.Page.SETTINGS and menu.tab_index == 0 and menu.rows.size() == 4 and menu.rows[0].begins_with("CAMERA|")
 		and menu.rows[1].begins_with("GAMEPAD|"), "Pause Settings omits Pond while keeping Camera and Gamepad layout")
+	await tap(KEY_DOWN)
+	await tap(KEY_DOWN)
+	await tap(KEY_RIGHT)
+	await frames(2)
+	check(menu.rows[2] == "HUD SIZE|LARGE" and locker.large_hud and is_equal_approx(root.content_scale_factor, Hud.LARGE),
+		"HUD Size on Large draws everything outside the menus a size up")
+	var kept := Locker.new()
+	kept.path = SAVE
+	kept.large_hud = true
+	var back := Locker.new()
+	back.path = SAVE
+	check(kept.save() and back.load_file() and back.large_hud, "and a save keeps the choice")
+	var hud_now: Hud = game.hud
+	hud_now.set_help("SHOOT X    PASS A    HUSTLE RT    VISION L3    PAUSE & GUIDE Start    HIDE H")
+	if not hud_now._help_box.visible:
+		hud_now.toggle_help()
+	hud_now.show_chyron("DAVE", "A long line from the booth, the kind that runs most of the way across a small screen before it is done.")
+	await frames(4)
+	check(hud_now._help_box.visible and hud_now._chyron.visible
+		and not hud_now._help_box.get_global_rect().intersects(hud_now._chyron.get_global_rect()),
+		"the control hints step up over a caption they would otherwise sit on")
+	hud_now.toggle_help()
+	await tap(KEY_RIGHT)
+	await frames(2)
+	check(menu.rows[2] == "HUD SIZE|NORMAL" and is_equal_approx(root.content_scale_factor, 1.0), "and Normal puts it back")
+	await tap(KEY_UP)
+	await tap(KEY_UP)
 	await tap(KEY_E)
 	check(menu.tab_index == 1 and menu.rows[1] == "RESOLUTION|AUTO" and "RUN BENCHMARK" not in menu.rows and "RESTART NOW" not in menu.rows
 		and menu.rows.size() == 7, "and its Picture tab leaves out the benchmark and the restart, which are not for mid-game")

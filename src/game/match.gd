@@ -88,6 +88,9 @@ var _builder_tab := 0
 var _settings_tab := 0
 ## The Controls tab lists the keyboard's keys, or the gamepad's buttons.
 var _controls_pad := false
+## On a Steam Deck (see Handheld), and whether Steam's keyboard was asked for.
+var _handheld := false
+var _keyboard_up := false
 var _controls_note := ""
 ## True when the engine started with the drawing on a thread of its own.
 var _threaded := false
@@ -284,6 +287,8 @@ func _ready() -> void:
 			scenery.resolution.lasting = true
 		elif arg == "--benchmark":
 			_bench_and_quit = true
+		elif arg == "--deck":
+			Handheld.forced = 1
 		elif arg.begins_with("--bench="):
 			var bench := Bench.new()
 			bench.setup(args, self)
@@ -306,6 +311,7 @@ func _ready() -> void:
 	var loaded := locker.load_file()
 	Controls.live = locker.controls
 	locker.controls.apply()
+	_greet_handheld(not loaded)
 	camera.view = locker.camera_view
 	if "--end-view" in args:
 		camera.view = BroadcastCamera.View.END_ICE
@@ -805,6 +811,16 @@ func _process(dt: float) -> void:
 	# so they hear the same calls from their own booth.
 	if net.watching() and phase == Phase.PLAY and not overtime:
 		_clock_calls(_net_seconds)
+	# A Deck has no keys. Steam's keyboard comes up while a name or a code is
+	# being typed and goes away with the row. On a desk it is only asked for
+	# when the row was reached on a pad, and Steam only shows it in Big Picture.
+	var typing := menu.visible and menu.naming()
+	if typing != _keyboard_up:
+		_keyboard_up = typing
+		if not typing:
+			steam.hide_keyboard()
+		elif _handheld or menu.on_pad():
+			steam.show_keyboard(menu.field_rect())
 	sound.voice_ducking = announcer.is_speaking()
 	sound.replay_speed = _replay.current_speed() if phase == Phase.REPLAY and _replay.playing else 1.0
 	if phase == Phase.REPLAY and _replay.playing:
@@ -1535,6 +1551,8 @@ func _apply_picture() -> void:
 	scenery.resolution.pace(locker.frame_rate, locker.vsync)
 	scenery.sync_picture()
 	camera.sync_lens()
+	# The menus fit themselves to the window either way; this sizes the rest.
+	get_window().content_scale_factor = Hud.LARGE if locker.large_hud else 1.0
 	hud.counter.sizing = scenery.resolution
 	hud.counter.preset = Scenery.QUALITY[scenery.drawn_quality()]
 	if hud.counter.visible != locker.frame_counter:
@@ -1605,6 +1623,19 @@ func _on_first_look(preset: int, balanced_ms: float) -> void:
 		if menu.visible and menu.page == Clubhouse.Page.SETTINGS:
 			_settings_menu(menu.index)
 	locker.save()
+
+
+## Sets the game up for a Steam Deck when it is on one: its own pad is what
+## it is played on from the first screen, and a save nobody has played on
+## gets the handheld's starting settings.
+func _greet_handheld(fresh: bool) -> void:
+	_handheld = Handheld.deck(steam)
+	if not _handheld:
+		return
+	menu.pad_first()
+	_controls_pad = true
+	if fresh:
+		Handheld.settle(locker)
 
 
 # --------------------------------------------------------------------- controls --
@@ -1751,6 +1782,7 @@ func _settings_menu(row := 0) -> void:
 				options.append("POND|" + scenery.pond.name)
 			options.append("CAMERA|" + BroadcastCamera.VIEWS[camera.view])
 			options.append("GAMEPAD|" + ("SKILL STICK" if roster.pro else "CLASSIC"))
+			options.append("HUD SIZE|" + ("LARGE" if locker.large_hud else "NORMAL"))
 		"PICTURE":
 			options.append("GRAPHICS|" + Scenery.QUALITY[locker.graphics])
 			options.append("RESOLUTION|" + ("AUTO" if locker.resolution <= 0.0 else "%d%%" % roundi(locker.resolution * 100.0)))
@@ -1932,6 +1964,10 @@ func _adjust(row: int, step: int) -> void:
 				for p in roster.players:
 					p.pro = roster.pro
 					p.bind_input()
+			"HUD SIZE":
+				locker.large_hud = not locker.large_hud
+				_apply_picture()
+				locker.save()
 			"SHOWING":
 				_controls_pad = not _controls_pad
 				_controls_note = ""
@@ -2922,6 +2958,8 @@ func _refresh_tip() -> void:
 					menu.scout = "PICTURE SIZE|%d × %d. 100%% draws every pixel; go back to Auto if play turns choppy" % [drawn.x, drawn.y]
 			"GAMEPAD":
 				menu.scout = "GAMEPAD LAYOUT|Classic uses RT hustle & A pass; Skill Stick uses RT pass & LT vision"
+			"HUD SIZE":
+				menu.scout = "HUD SIZE|Large draws the scoreboard, captions and prompts a size up, for a small screen or a far couch"
 			"V-SYNC":
 				menu.scout = "V-SYNC|On: each frame waits for the screen, so the picture never tears" if locker.vsync \
 					else "V-SYNC|Off: frames show the moment they are drawn. Quicker to respond, but the picture can tear"

@@ -6,6 +6,8 @@ extends CanvasLayer
 
 const Style := preload("res://src/ui/pond_style.gd")
 const MPH_PER_MPS := 2.23694
+## How much bigger everything here is drawn with HUD Size on Large.
+const LARGE := 1.25
 const ICE := Style.ICE
 const GOLD := Style.GOLD
 const INK := Style.INK
@@ -49,6 +51,8 @@ var _replay_tween: Tween
 var _score_tweens: Array[Tween] = [null, null]
 var _last_scores := [-1, -1]
 var _help_wanted := false
+## How far the hints have stepped up to clear the captions.
+var _help_lift := 0.0
 var _readout_wanted := false
 var _replay_active := false
 
@@ -111,6 +115,8 @@ func _ready() -> void:
 	add_child(menu)
 	_build_chyron()
 	add_child(counter)
+	# Every frame, paused or not: a caption can arrive under the pause menu.
+	get_tree().process_frame.connect(_seat_help)
 
 	_curtain = ColorRect.new()
 	_curtain.color = INK
@@ -129,6 +135,21 @@ func _process(_dt: float) -> void:
 	if _chyron_active and _chyron_dot != null:
 		var mic_pulse := 0.62 + 0.38 * sin(Time.get_ticks_msec() * 0.009)
 		_chyron_dot.modulate.a = mic_pulse
+
+
+## The control hints sit in the bottom corner, and step up over the captions
+## when the two would meet: a long line, a narrow window or a large HUD.
+func _seat_help() -> void:
+	var lift := 0.0
+	if _help_box.visible and _chyron.visible:
+		var caption := _chyron.get_global_rect()
+		var hints := _help_box.get_global_rect()
+		var resting := hints.end.y + _help_lift
+		if hints.position.x < caption.end.x + 14.0 and resting > caption.position.y - 6.0:
+			lift = resting - caption.position.y + 10.0
+	if absf(lift - _help_lift) > 0.5:
+		_help_box.position.y += _help_lift - lift
+		_help_lift = lift
 
 
 # ------------------------------------------------------------------ scoreboard --

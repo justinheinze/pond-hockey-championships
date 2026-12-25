@@ -1,8 +1,9 @@
 #!/bin/zsh
-# Builds the Mac and Windows packages in build/dist (needs Godot 4.8 and its
-# export templates).
+# Builds the Mac, Windows and Linux packages in build/dist (needs Godot 4.8
+# and its export templates). The Linux one is also the Steam Deck's, and is
+# left out with a note when Godot has no Linux template installed.
 #   ./Package.command              Steam builds (bundles GodotSteam for online play)
-#   ./Package.command --standalone Standalone zips (no Steam binaries; Online Play grayed out, Local & LAN enabled)
+#   ./Package.command --standalone Standalone archives (no Steam binaries; Online Play grayed out, Local & LAN enabled)
 #
 # The Mac app opens on a friend's Mac without a trip to System Settings when
 # it is signed with an Apple Developer ID and notarized by Apple. To do that,
@@ -37,10 +38,12 @@ for arg in "$@"; do
 done
 mac_preset='macOS'
 win_preset='Windows'
+linux_preset='Linux'
 suffix=''
 if [[ "$standalone" -eq 1 ]]; then
   mac_preset='macOS Standalone'
   win_preset='Windows Standalone'
+  linux_preset='Linux Standalone'
   suffix='-Standalone'
 fi
 
@@ -49,10 +52,11 @@ name='Warming House Hockey'
 out='build/dist'
 mac="$out/$name (Mac)"
 win="$out/$name (Windows)"
+linux="$out/$name (Linux)"
 rm -rf "$out"
 mkdir -p "$out/stage" "$mac" "$win" || exit 1
 
-echo "Packaging $name $version (${mac_preset} / ${win_preset})"
+echo "Packaging $name $version (${mac_preset} / ${win_preset} / ${linux_preset})"
 "$engine" --headless --path . --import >"$out/stage/import.log" 2>&1 || { cat "$out/stage/import.log"; exit 1; }
 
 echo 'Building the Mac app…'
@@ -113,7 +117,31 @@ cp art/fonts/archivo/OFL.txt "$win/Archivo License.txt"
 perl -pi -e 's/\r?\n/\r\n/' "$win/READ ME FIRST.txt"
 (cd "$out" && zip -r -X -q "Warming-House-Hockey-$version$suffix-Windows.zip" "$name (Windows)") || exit 1
 
+if [[ -f "$templates/linux_release.x86_64" ]]; then
+  echo 'Building the Linux and Steam Deck program…'
+  mkdir -p "$linux" || exit 1
+  "$engine" --headless --path . --export-release "$linux_preset" >"$out/stage/linux.log" 2>&1
+  if [[ ! -f "$linux/WarmingHouseHockey.x86_64" ]]; then
+    cat "$out/stage/linux.log"
+    echo 'The Linux build failed.'
+    exit 1
+  fi
+  chmod 755 "$linux/WarmingHouseHockey.x86_64"
+  cp 'packaging/READ ME FIRST (Linux).txt' "$linux/READ ME FIRST.txt"
+  cp art/fonts/OFL.txt "$linux/Barlow License.txt"
+  cp art/fonts/archivo/OFL.txt "$linux/Archivo License.txt"
+  # A tar keeps the program's permission to run, and Linux unpacks one
+  # without help. The Mac's own extras are left out of it, and so is the
+  # name of whoever built it.
+  (cd "$out" && COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs \
+    --uid 0 --gid 0 --uname root --gname root -czf \
+    "Warming-House-Hockey-$version$suffix-Linux.tar.gz" "$name (Linux)") || exit 1
+else
+  echo "Godot has no Linux export template for $release, so there is no Linux or Steam Deck build."
+  echo 'To add one: open Godot, choose Editor > Manage Export Templates, then Download and Install.'
+fi
+
 rm -rf "$out/stage"
 echo
 echo 'Done. Send these to friends:'
-ls -lh "$out"/*.zip | awk '{print "  " $5 "  " $9 " " $10 " " $11}'
+ls -lh "$out"/*.zip "$out"/*.tar.gz(N) | awk '{print "  " $5 "  " $9 " " $10 " " $11}'

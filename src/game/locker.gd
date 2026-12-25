@@ -41,6 +41,9 @@ var frame_rate := RenderScale.AUTO
 var frame_counter := false
 ## Draw on a thread of its own. Like Lite, the engine has to start that way.
 var render_thread := false
+## Draw the scoreboard, captions and prompts a size up (see Hud.LARGE), for
+## a small screen or one across the room.
+var large_hud := false
 ## False until a preset has been picked for this computer, by the player or
 ## by the game timing its first few seconds (see FirstLook).
 var sized_up := false
@@ -143,6 +146,7 @@ func load_file() -> bool:
 	frame_rate = clampi(int(file.get_value("video", "frame_rate", RenderScale.AUTO)), RenderScale.UNLIMITED, 1000)
 	frame_counter = bool(file.get_value("video", "frame_counter", false))
 	render_thread = bool(file.get_value("video", "render_thread", false))
+	large_hud = bool(file.get_value("video", "large_hud", false))
 	# A save from before the game sized computers up already names a preset.
 	sized_up = bool(file.get_value("video", "sized_up",
 		file.has_section_key("video", "quality") or file.has_section_key("video", "graphics")))
@@ -211,6 +215,7 @@ func save() -> bool:
 	file.set_value("video", "frame_rate", frame_rate)
 	file.set_value("video", "frame_counter", frame_counter)
 	file.set_value("video", "render_thread", render_thread)
+	file.set_value("video", "large_hud", large_hud)
 	file.set_value("video", "sized_up", sized_up)
 	file.set_value("audio", "sfx", snappedf(sfx_volume, 0.05))
 	file.set_value("audio", "ambience", snappedf(ambience_volume, 0.05))

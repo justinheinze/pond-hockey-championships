@@ -1,0 +1,58 @@
+WARMING HOUSE HOCKEY for Linux and Steam Deck
+=============================================
+
+GETTING IT RUNNING (once)
+
+1. Unpack the archive somewhere you keep games:
+
+     tar -xzf Warming-House-Hockey-*-Linux.tar.gz
+
+2. Run "WarmingHouseHockey.x86_64" from the folder it unpacked, by
+   double-clicking it or from a terminal. Keep the files beside it where
+   they are. If your file manager refuses, the file lost its permission
+   to run on the way to you:
+
+     chmod +x WarmingHouseHockey.x86_64
+
+Needs a 64-bit Linux from roughly the last five years and a graphics card
+with a Vulkan driver (Mesa or NVIDIA), which covers most cards from the
+last eight years or so.
+
+
+ON A STEAM DECK
+
+In Desktop Mode, unpack the archive, then in Steam choose Games > Add a
+Non-Steam Game to My Library and pick WarmingHouseHockey.x86_64. Back in
+Gaming Mode it is in your library under Non-Steam. Nothing needs setting
+up: the Deck's own controls work as a gamepad, the menus show its buttons,
+and the game picks a picture that fits the Deck in its first few seconds.
+Settings > Picture has the rest, with a benchmark.
+
+
+PLAYING
+
+Keyboard, mouse or any gamepad. Every control is in the game under
+Practice > Field Guide, and every key and button can be moved under
+Settings > Controls.
+
+Up to four can share one screen under Play > Local Play.
+
+
+PLAYING ON YOUR NETWORK (LAN) & ONLINE
+
+Play > LAN Play. One person chooses Host LAN Game; everybody else on the
+same Wi-Fi or wired network sees it automatically in the LAN Play list,
+or can choose Join by Address and type the LAN code or IP address.
+Everybody needs this same copy of the game. Linux, Mac and Windows play
+together. If your firewall asks, allow the game on private networks.
+
+Internet Online Play (Steam Lobbies, friend invites, and global relay) is
+available in the Steam version of Warming House Hockey.
+
+
+LICENSES
+
+Warming House Hockey — Copyright (c) 2026 Marluni Labs (MIT License).
+Built with Godot Engine — Copyright (c) 2014-present Godot Engine
+contributors; Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur
+(MIT License, https://godotengine.org/license).

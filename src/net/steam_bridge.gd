@@ -33,6 +33,7 @@ const ENTER_DOESNT_EXIST := 2
 const ENTER_NOT_ALLOWED := 3
 const ENTER_FULL := 4
 const LOBBY_TIMEOUT := 10.0
+const KEYBOARD_ONE_LINE := 0
 
 var app_id := DEFAULT_APP_ID
 var lobby_id := 0
@@ -78,6 +79,28 @@ func friend_name(id: int) -> String:
 	if not active() or id <= 0:
 		return ""
 	return clean_name(str(_steam.call("getFriendPersonaName", id)))
+
+
+## True on a Steam Deck, by Steam's own word.
+func on_deck() -> bool:
+	return active() and _steam.has_method("isSteamRunningOnSteamDeck") \
+		and _steam.call("isSteamRunningOnSteamDeck") == true
+
+
+## Brings up Steam's own keyboard over the game for a row that is typed in,
+## which is the only keyboard a Deck has. Steam shows it on a Deck and in Big
+## Picture, and what is typed arrives as ordinary key presses. `field` is
+## where the text is on the screen, so the keyboard stays clear of it.
+func show_keyboard(field: Rect2i) -> bool:
+	if not active() or not _steam.has_method("showFloatingGamepadTextInput"):
+		return false
+	return _steam.call("showFloatingGamepadTextInput", KEYBOARD_ONE_LINE,
+		field.position.x, field.position.y, field.size.x, field.size.y) == true
+
+
+func hide_keyboard() -> void:
+	if active() and _steam.has_method("dismissFloatingGamepadTextInput"):
+		_steam.call("dismissFloatingGamepadTextInput")
 
 
 static func clean_name(raw: String) -> String:

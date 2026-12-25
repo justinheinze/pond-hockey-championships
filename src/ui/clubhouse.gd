@@ -490,6 +490,30 @@ func _long() -> bool:
 	return page in [Page.LOCKER, Page.BUILDER]
 
 
+## Show pad buttons in the hints before anything has been pressed: a
+## handheld is played on the pad it is built around.
+func pad_first() -> void:
+	_pad_hints = true
+	queue_redraw()
+
+
+## True while the hints name pad buttons, which is while the pad was the last
+## thing touched.
+func on_pad() -> bool:
+	return _pad_hints
+
+
+## Where the row being typed in sits on the screen, in pixels, so a keyboard
+## drawn over the game can stay clear of it.
+func field_rect() -> Rect2i:
+	if index < 0 or index >= _hit_rows.size():
+		return Rect2i()
+	var row := _hit_rows[index]
+	var on_screen := get_viewport().get_screen_transform() * get_global_transform() \
+		* Rect2(row.position * _scale_factor + _offset, row.size * _scale_factor)
+	return Rect2i(on_screen)
+
+
 ## True while the keyboard is spelling a club's name in the Team Builder.
 func naming() -> bool:
 	if page == Page.ONLINE:
