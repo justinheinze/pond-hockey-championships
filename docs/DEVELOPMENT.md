@@ -26,24 +26,26 @@ You can also import `project.godot` in the Godot editor and press Play. Use `god
 
 On a Mac, double-clicking **Play.command** in Finder does the same. The launcher imports a fresh checkout, tries normal sound, then retries silently if startup stalls for about ten seconds, which CoreAudio occasionally does on some Macs before the scene loads. Use `./Play.command --silent` to skip the wait.
 
-## Build the Mac and Windows downloads
+## Build the Mac, Windows and Linux downloads
 
-**Package.command** builds Mac and Windows packages in `build/dist`, each with a short **READ ME FIRST** note. It runs on a Mac and supports two build flavors:
+**Package.command** builds Mac, Windows and Linux packages in `build/dist`, each with a short **READ ME FIRST** note. It runs on a Mac and supports two build flavors:
 
 - **Steam builds** (`./Package.command`): bundles GodotSteam + Steamworks native libraries for **Online Play** (Steam Lobbies + SDR), Achievements, Rich Presence, and Cloud Saves:
   ```
   build/dist/Warming-House-Hockey-0.17.0-Mac.zip        Apple silicon and Intel
   build/dist/Warming-House-Hockey-0.17.0-Windows.zip    64-bit Windows 10 and 11
+  build/dist/Warming-House-Hockey-0.17.0-Linux.tar.gz   64-bit Linux and the Steam Deck
   ```
 - **Standalone zips** (`./Package.command --standalone`): omits all Steam binaries and tags the build with `standalone` so **Online Play** appears grayed out (`STEAM ONLY`) while all solo modes, **Local Play**, and **LAN Play** work offline:
   ```
   build/dist/Warming-House-Hockey-0.17.0-Standalone-Mac.zip
   build/dist/Warming-House-Hockey-0.17.0-Standalone-Windows.zip
+  build/dist/Warming-House-Hockey-0.17.0-Standalone-Linux.tar.gz
   ```
 
-Mac and Windows copies play together over both Steam and LAN, and everybody needs a copy from the same build.
+Mac, Windows and Linux copies play together over both Steam and LAN, and everybody needs a copy from the same build.
 
-The first build on a machine needs Godot's export templates: in Godot choose **Editor**, **Manage Export Templates**, **Download and Install**. The script says so if they are missing.
+The first build on a machine needs Godot's export templates: in Godot choose **Editor**, **Manage Export Templates**, **Download and Install**. The script says so if they are missing. The Linux package is a `tar.gz` so the program keeps its permission to run. It is left out, with a note, when the Linux template (`linux_release.x86_64`) is not installed. The Linux build has been exported on a Mac and its contents checked, but it has not been run on Linux or on a Steam Deck.
 
 A plain run signs the Mac app for nobody in particular, and another Mac then refuses it until its owner opens **System Settings**, **Privacy & Security** and clicks **Open Anyway**. To avoid that, sign it with an Apple Developer ID and have Apple notarize it (inner `.dylib` libraries are signed automatically before the outer app bundle). Name the certificate and a notarytool keychain profile (made once with `xcrun notarytool store-credentials`):
 
@@ -55,7 +57,7 @@ Add `--standalone` to build and notarize the standalone zips instead. This sends
 
 The Windows program is not signed. On the blue "Windows protected your PC" box a player clicks **More info**, then **Run anyway**, once.
 
-What goes into the builds is set in `export_presets.cfg`: everything except the Blender sources, `steam_appid.txt`, the `build` folder and the test suites (plus `addons/godotsteam/*` in the Standalone presets). The version number in the file names comes from `application/short_version` in that file. The wording of the notes is in `packaging/`. See [docs/STEAM.md](STEAM.md) for Steamworks setup.
+What goes into the builds is set in `export_presets.cfg` (six presets: macOS, Windows and Linux, each with a Standalone twin): everything except the Blender sources, `steam_appid.txt`, the `build` folder and the test suites (plus `addons/godotsteam/*` in the Standalone presets). The version number in the file names comes from `application/short_version` in that file. The wording of the notes is in `packaging/`. See [docs/STEAM.md](STEAM.md) for Steamworks setup.
 
 ## Tuning
 
@@ -100,7 +102,11 @@ The Blender scene contains 31 objects.
 - **16 moving parts** include `torso`, `head`, `thigh_L/R`, `shin_L/R`, `skate_L/R`, `upper_arm_L/R`, `forearm_L/R`, `glove_L/R`, `glove_top` and `stick`.
 - **15 pieces of gear** that ride on the head or torso. The game shows the ones a skater has chosen and hides the rest: `hat_toque`, `hat_beanie`, `hat_helmet`, `hat_cap`, `hat_trapper`, `hat_band`, `hair_top`, `hair_short`, `hair_flow`, `beard`, `mustache`, `shades`, `visor`, `hood`, `flannel`.
 
-The blade and shaft share a single mesh with a 53° lie. The stick pivots at the heel and mirrors for a left shot. Each glove turns independently of its cuff. The knob sits low in front of the top-hand hip. The shaft can rock back onto the heel as far as `SHAFT_LOW` (46°) so the knob can sit at the belt. `TOP_ELBOW_RATE` smooths elbow swings as the arm folds.
+The blade and shaft share a single mesh with a 53° lie. The stick pivots at the heel and mirrors for a left shot. Each glove turns independently of its cuff. While the stick is simply carried the knob rides beside the top-hand hip (`TOP_HIP`), and it comes out in front for a shot, a poke or the backhand. The shaft can rock back onto the heel as far as `SHAFT_LOW` (42°) so the knob can sit that low.
+
+The top arm is short for where the knob sits, so its elbow has to fold, and `_top_elbow()` chooses where. The elbow can be anywhere on a ring around the line from shoulder to wrist. The function weighs every place on that ring: it prefers the elbow down, back and out, leans it toward the way the glove's cuff opens (`TOP_CUFF_PULL`), and charges for an elbow inside the jersey (`TOP_ELBOW_OUT`), too near the shoulder's height (`TOP_ELBOW_DROP`) or above or below the wrist by more than `TOP_ELBOW_OVER` and `TOP_ELBOW_UNDER`. Because it is one weighing and not a set of rules, the elbow cannot flip across the arm as the hand moves. `TOP_ELBOW_RATE` still smooths whatever swing is left. A folded arm also draws its shoulder back a little (`TOP_SHOULDER_BACK`).
+
+A skater who is not pushing and has no part in the play stands easy: `_ease` rises over about a second when the puck is more than 6 to 10 m away and falls quickly when the play returns. It lifts the hips (`EASE_RISE`) and straightens the back (`EASE_STRAIGHTEN`). Face-offs, the locker room and anyone carrying, shooting, checking or stopping keep the ready crouch. Slow idle motion (the weight drifting between the feet, the locker-room glance and smile) reads `_idle_time`, which does not wrap every breath the way `_breath_phase` does.
 
 The top hand wears `glove_top` (true left-hand chirality for a right shot, mirrored in X onto the right hand for a left shot by `apply_look()`). Its wrist heel and three backhand rolls angle ~52° toward the knob end (ulnar tilt) so the forearm flows naturally into the butt of the stick, with the padded back of the glove facing forward/out, the palm hidden against the knob, the four fingers wrapping over the front and curling underneath (pinky at the knob), and the thumb running down the shaft toward the blade (+Y).
 
@@ -127,6 +133,10 @@ Three things must stay as they are for the game to pick the model up:
 ```
 scenes/          main.tscn (the game), skater.tscn, puck.tscn
 src/game/        match.gd, team.gd, cup.gd, goal_replay.gd
+                 controls.gd (which key and button each control is on, and moving them)
+                 benchmark.gd (times each preset for Settings and --benchmark)
+                 first_look.gd (picks a starting preset the first time the game runs on a computer)
+                 handheld.gd (tells a Steam Deck from a desk, and what starts out differently there)
                  career.gd (seasons, standings, playoffs, going up and down)
                  custom_club.gd (a Team Builder club), trophies.gd (what to do and what it unlocks)
                  arcade.gd (arcade rules: heat, big hits, the six specials and their effects)
@@ -147,7 +157,7 @@ src/rink/        rink.gd, goal.gd, ice_marks.gd (skate cuts), crowd.gd (spectato
                  kit.gd (small helpers for building props out of boxes and cylinders)
                  impact_fx.gd (snow, ice and wood chips thrown up by shots, checks and goals)
 src/camera/      broadcast_camera.gd
-src/ui/          hud.gd (scoreboard and banners), field_guide.gd
+src/ui/          hud.gd (scoreboard and banners), field_guide.gd, frame_counter.gd
                  clubhouse.gd (menus, bracket, standings, Team Builder and Trophy Case pages)
 src/audio/       pond_audio.gd (music, ambience and effects)
                  announcer.gd (the two-voice broadcast booth: which lines to say and when)
@@ -163,7 +173,7 @@ src/dev/         demo_pilot.gd, shot_recorder.gd, bench.gd, regression.gd, local
                  announcer_regression.gd, render_scale_regression.gd, online_regression.gd,
                  steam_regression.gd, online_film.gd
 tools/           generate_announcer.py (renders the announcers' lines with ElevenLabs; needs your own API key)
-packaging/       the READ ME FIRST notes that go into the Mac and Windows zips
+packaging/       the READ ME FIRST notes that go into the Mac, Windows and Linux packages
 docs/            the player's manual, this page and the pictures in the README
 shaders/         ice, snow, winter_sky, skate marks, shadows under the blades, rings on the ice,
                  arcade rings, lit windows on the skyline, the northern lights, skater_skin,
@@ -196,14 +206,16 @@ godot --headless --fixed-fps 60 --path . --script src/dev/arcade_regression.gd -
 godot --headless --fixed-fps 60 --path . --script src/dev/career_regression.gd --quit-after 9000
 godot --headless --fixed-fps 60 --path . --script src/dev/audio_regression.gd --quit-after 6000
 godot --headless --fixed-fps 60 --path . --script src/dev/animation_regression.gd --quit-after 9000
-godot --headless --fixed-fps 60 --path . --script src/dev/menu_ux_regression.gd --quit-after 3000
+godot --headless --fixed-fps 60 --path . --script src/dev/menu_ux_regression.gd --quit-after 9000
 godot --headless --fixed-fps 60 --path . --script src/dev/announcer_regression.gd --quit-after 6000
 godot --headless --path . --script src/dev/render_scale_regression.gd
 ```
 
 The last one needs no game: it drives the picture-size governor (`src/rink/render_scale.gd`) with pretend graphics chips and checks that each settles on a steady frame rate without hunting (`RENDER SCALE REGRESSION failures=0`).
 
-`online_regression.gd` runs in real time, so leave `--fixed-fps` off. It tests lobby, puck drop, remote controls, leaving, late refusal, goals, replays, host pause, rematch and a slow/lossy link (`ONLINE failures=0`). `steam_regression.gd` checks GodotSteam GDExtension registration, `SteamBridge` safe offline fallback, room-code & invite guards, and all 14 trophy-to-achievement IDs (`STEAM REGRESSION failures=0`).
+`online_regression.gd` runs in real time, so leave `--fixed-fps` off. It tests lobby, puck drop, remote controls, leaving, joining a game under way, coming back to one, goals, replays, host pause, rematch and a slow/lossy link (`ONLINE failures=0`). `steam_regression.gd` checks GodotSteam GDExtension registration, `SteamBridge` safe offline fallback, room-code & invite guards, open lobbies and their listing, and all 14 trophy-to-achievement IDs (`STEAM REGRESSION failures=0`).
+
+Steam itself is never running in the suites. `steam_regression.gd` holds a pretend one, the inner class `Stand`, which answers the bridge's lobby calls from memory and delivers each answer on the next `run_callbacks()`, as Steam does. `SteamBridge.stand_in(double)` attaches it and `stand_in(null)` puts it away; a bridge on a stand-in never makes a network connection. The menu suite uses the same `Stand` for the Find a Game screens. It lives in a `*regression.gd` file so the export filter keeps it out of the builds. What this cannot show is a real lobby on Steam's servers: hosting, listing and joining between two Steam accounts still needs trying by hand.
 
 ```
 godot --headless --path . --script src/dev/online_regression.gd
@@ -249,6 +261,13 @@ godot --path . --resolution 1600x900 --fixed-fps 30 --write-movie /tmp/pond.avi 
 # looks; this also leaves the frame rate uncapped. Movie captures, --shots and
 # the suites always use 1.
 godot --path . --print-fps -- --exhibition --render-scale=0.5
+
+# Run the Settings benchmark as the game opens, print the figures and quit.
+godot --path . -- --benchmark
+
+# Behave as on a Steam Deck on any computer: pad prompts from the start, Steam's
+# keyboard asked for on typed rows, and a new save's handheld defaults.
+godot --path . -- --deck
 
 # Start on a pond without changing the saved one: 0 Nokomis, 1 Isles, 2 Gull,
 # 3 Bemidji, 4 Duluth, 5 Gunflint. Works with --game, --demo and --sim too.

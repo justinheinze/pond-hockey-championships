@@ -3,6 +3,7 @@
 Everything about playing the game. To get the game, see [Download and install](../README.md#download-and-install). The short version of this page is in the game itself, under **Practice**, **Field Guide**.
 
 - [Pick a game](#pick-a-game)
+- [Settings](#settings)
 - [The six ponds](#the-six-ponds)
 - [Locker Room](#locker-room)
 - [Career](#career), [Team Builder](#team-builder) and [Trophy Case](#trophy-case)
@@ -23,12 +24,56 @@ The main menu groups everything into five clean entries:
 - **Play** — **4-on-4 Game** (pick two teams, pond, Rookie/Pro/All-Star difficulty, and Pond Rules or [Arcade](#arcade)), **Warming House Cup** (travelling eight-team knockout bracket across the lakes), **Career** (multi-season promotion/relegation leagues — see [Career](#career)), **Local Play** (two to four players on any mix of gamepads and keyboards), **LAN Play** (two to four players on the same Wi-Fi or wired network), and **Online Play** (two to four players over Steam — grayed out as **STEAM ONLY** in standalone zips; see [Online Play](#online-play)).
 - **Practice** — **Free Skate** (open ice with shot speed and instant puck reset), **Skills & Drills** (five drills, six roles and two controller layouts), and the five-tab **Field Guide**.
 - **Clubhouse** — **Locker Room** (tabbed skater customization — see [Locker Room](#locker-room)), **Team Builder** (up to four custom clubs), and **Trophy Case** (14 unlockable prizes).
-- **Settings** — pick the active **Pond** (updates the lake scenery live behind the menu — see [The six ponds](#the-six-ponds)), adjust **On-Ice SFX**, **Lake Ambience**, **Clubhouse Music** and **Announcers** volumes (announcers at 0% also hides what they say on screen), and choose the saved **Gamepad** layout (`Classic` or `Skill Stick`). Also available from the pause menu.
-- **Camera** offers **Always Up** (your team attacks up), **Broadcast** (Home attacks right) and **End Ice** (Home attacks up). Always Up follows the first local player on a shared screen and keeps the same direction through turnovers. Skating, aiming and defensive reach follow the screen. Shot and deke gestures stay the same. Each online player can choose a view independently.
-- **Graphics** saves one of three presets. **Performance** lowers shadow detail and skips reflections, lens blur and ambient occlusion. **Balanced** adds anti-aliasing, reflections, ambient occlusion and volumetric winter air. **Cinematic** uses temporal anti-aliasing, longer reflections, indirect lighting and more distant shadows. **Resolution** sets how many of the screen's pixels the pond is drawn with; the scoreboard and menus always stay at full sharpness. On **Auto** the game times each frame and picks the largest picture your computer can keep smooth, at a frame rate your screen can show evenly, so a fast graphics card ends up at every pixel without being asked. Slide it from 50% to 100% to hold a size yourself: 100% is the sharpest picture the game can draw, and the frame rate drops to whatever your computer manages at that size. The note under the slider shows the size in pixels. If play feels slow on a Retina or 4K screen, **Performance** on Auto is the combination built to run at the screen's full frame rate. The game launches in fullscreen (press **F11** or **Alt+Enter** anytime to toggle windowed mode). Press **H** on the ice to show or hide control hints.
+- **Settings** — four tabs, **Game**, **Picture**, **Sound** and **Controls**. See [Settings](#settings). Also available from the pause menu.
 - **Quit** — exits the game.
 
 A game from the menus opens with a few seconds of the camera taking in the pond before the face-off. Press Enter or A to cut it short. Restarts and rematches go straight to the puck drop.
+
+## Settings
+
+**Settings** is on the main menu and in the pause menu. Switch tabs with **Q / E**, **LB / RB** or a click. A list longer than its panel scrolls. Every choice is saved as you make it.
+
+The game launches in fullscreen (press **F11** or **Alt+Enter** anytime to toggle windowed mode). Press **H** on the ice to show or hide control hints.
+
+### Game
+
+- **Pond** picks the lake, and the scenery behind the menu changes as you go (see [The six ponds](#the-six-ponds)). It is not offered while a game is paused.
+- **Camera** offers **Always Up** (your team attacks up), **Broadcast** (Home attacks right) and **End Ice** (Home attacks up). Always Up follows the first local player on a shared screen and keeps the same direction through turnovers. Skating, aiming and defensive reach follow the screen. Shot and deke gestures stay the same. Each online player can choose a view independently.
+- **Gamepad** saves the layout, `Classic` or `Skill Stick`.
+- **HUD Size** on **Large** draws the scoreboard, captions and prompts a quarter bigger, for a small screen or a far couch. The menus already fit the window.
+
+### Picture
+
+- **Graphics** saves one of four presets. **Lite** is the Performance picture drawn by a lighter renderer, for older graphics cards and handhelds. **Performance** lowers shadow detail and skips reflections, lens blur and ambient occlusion. **Balanced** adds anti-aliasing, reflections, ambient occlusion and volumetric winter air. **Cinematic** uses temporal anti-aliasing, longer reflections, indirect lighting and more distant shadows. Moving to or from Lite takes effect the next time the game starts.
+- **Resolution** sets how many of the screen's pixels the pond is drawn with; the scoreboard and menus always stay at full sharpness. On **Auto** the game times each frame and picks the largest picture your computer can keep smooth, so a fast graphics card ends up at every pixel without being asked. Slide it from 50% to 100% to hold a size yourself: 100% is the sharpest picture the game can draw, and the frame rate drops to whatever your computer manages at that size. The note under the slider shows the size in pixels. If play feels slow on a Retina or 4K screen, **Performance** on Auto is the combination built to run at the screen's full frame rate.
+- **V-Sync**, when on, makes each frame wait for the screen, so the picture never tears. Off, frames show the moment they are drawn: quicker to respond, but the picture can tear.
+- **Frame Rate** is the most frames a second the game draws. **Auto** is the fastest rate your screen shows evenly, up to 75. Or pick **30**, **60**, **90**, **120**, **Screen** (every refresh your screen has, so a 144 Hz screen gets all 144) or **Unlimited**. With V-Sync on, rates above the screen's own are not offered. A lower rate saves battery on a handheld.
+- **Frame Counter** shows frames a second, the slowest recent frame, the size the pond is drawn at and the preset, in the top corner.
+- **Threaded Drawing** is experimental and starts off. It gives drawing a processor thread of its own, which helps only where the processor, not the graphics card, holds the frame rate back. It takes effect the next time the game starts.
+- **Restart Now** appears when a choice is waiting for the game to start again. It closes the game and opens it with the new setting.
+- **Run Benchmark** times each preset for a few seconds on the pond behind the menu and marks the highest that holds sixty frames a second with room to spare as the **best fit**. Choose **Use** with that preset's name to take it, or **Copy Results** to put the figures on the clipboard. Lite belongs to the other renderer, so its figure is worked out from Performance and marked as an estimate until Lite is the preset in use.
+
+Restart Now and Run Benchmark are not offered while a game is paused or in an online lobby.
+
+The first time the game runs on a computer it times a few seconds behind the title screen. If Balanced cannot hold sixty frames a second at a sharp picture it steps down to Performance or Lite and says so once. It never steps up, and it leaves alone a save that already names a preset.
+
+### Sound
+
+**On-Ice SFX**, **Lake Ambience**, **Clubhouse Music** and **Announcers** each have a volume. Click anywhere on a bar to set it. Announcers at 0% also hides what they say on screen.
+
+### Controls
+
+**Showing** switches the list between the keyboard and the gamepad.
+
+- **Keyboard.** Every control is listed with the key it is on. Choose a row, press a key, and the control moves there. A key already in use trades places with the one given up, so no two controls ever share a key. **Esc** and **M** stay the game's own. These keys are for solo play and for Local Play's WASD player. Local Play's arrow-keys player keeps a fixed set.
+- **Gamepad.** Two buttons trade places: choose one, press the other, and everything the game asked of the first is asked of the second. **A**, **B**, **X**, **Y**, the bumpers, the triggers and the stick clicks can move. The sticks, the D-pad and the menu buttons stay as they are. The trades apply to both layouts.
+- **Reset to Defaults** puts every key and button back.
+
+The Field Guide and the hints on the ice show the keys and buttons you have set. The tables on this page list the ones the game starts with.
+
+### Steam Deck
+
+On a Steam Deck the menus show the Deck's buttons from the start, the Controls tab opens on the gamepad, and Steam's own keyboard comes up when a join code or a club name is typed. A save nobody has played on starts with **Frame Rate** on **Screen** and **HUD Size** on **Large**. Everything can be changed in Settings.
 
 ## The six ponds
 
@@ -166,7 +211,9 @@ Up to four people play one game, each on their own computer and each with one sk
 Online internet play is available when running Warming House Hockey on Steam. It uses **Steam Lobbies** and Valve's **Steam Datagram Relay (SDR)** — encrypted UDP with automatic NAT traversal, IP privacy and no port forwarding. In standalone zip installs, **Online Play** is grayed out (**STEAM ONLY**).
 
 - **To host:** choose **Play**, **Online Play**, **Host a Game**. Select **Invite Friends** to send invites through the Steam overlay, or **Copy Code** to share the 6-character code (`K7M-4NP`). Pick the clubs, pond, difficulty and rules, wait for your friends to appear on the right, then select **Drop the Puck**.
+- **To let anyone in:** set **Open To** in the lobby to **Anyone**. Your game is then listed for every player under **Find a Game**. On **Invites & Code**, which is how a lobby starts, only people you invite or give the code to can join. The code and invites work either way.
 - **To join:** accept a Steam invite or click **Join Game** beside a friend in Steam, or choose **Play**, **Online Play**, **Join with a Code**, enter the code and select **Connect**.
+- **To find a game:** choose **Play**, **Online Play**, **Find a Game**. It lists up to eight open games with the host's name, the pond, how many players are in and whether the puck has dropped. Pick one to join. **Refresh** looks again.
 
 ### LAN Play (Standalone & Steam)
 
@@ -183,7 +230,9 @@ In either lobby everybody picks their own **Side** and **Role**. Two friends on 
 - The host's pause stops the game for everybody. Anybody else's pause key opens a small menu with **Leave Game** and does not stop play.
 - Anybody may skip the opening shot or a goal replay.
 - If a player leaves or loses their connection, the computer takes over their skater and the game goes on. If the host leaves, the game ends for everybody.
-- Nobody can join a game that is under way. They can join again in the lobby after the final horn: the host chooses **Rematch** or **Back to Lobby**.
+- A game that is under way still takes players while it has a spot free. A newcomer takes over one of the computer's skaters, in their own Locker Room look.
+- Somebody who dropped out can join again the same way they joined before. They get their side, role and skater back. The game knows them by a number kept in their save, or by their Steam account on Steam.
+- After the final horn the host chooses **Rematch** or **Back to Lobby**.
 - Everybody skates in their own Locker Room look. Online games do not count toward the Trophy Case or the records.
 
 ## Classic gamepad and solo keyboard controls
