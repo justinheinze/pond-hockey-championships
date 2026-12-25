@@ -2,7 +2,7 @@
 
 Arcade 4-on-4 hockey on six frozen Minnesota lakes, from a Minneapolis park to the Gunflint Trail. No goalies, no offsides, no icing: wooden boxes for goals, snowbanks for boards and a crowd in toques along the shore. Play solo, share a screen with up to three friends, play over your local network, or play online over Steam.
 
-Standalone Mac and Windows downloads include the full solo game, **Local Play**, and **LAN Play** with no account or sign-in. Internet **Online Play** (Steam Lobbies, friend invites, and Valve's SDR relay) is part of the **Steam** version.
+Standalone Mac, Windows and Linux downloads include the full solo game, **Local Play**, and **LAN Play** with no account or sign-in. Internet **Online Play** (Steam Lobbies, friend invites, and Valve's SDR relay) is part of the **Steam** version.
 
 **[Download the latest version](https://github.com/justinheinze/warming-house-hockey/releases/latest)**
 
@@ -30,9 +30,12 @@ It needs 64-bit Windows 10 or 11 and a graphics card from roughly the last eight
 
 If it does not start or something looks wrong, please [open an issue](https://github.com/justinheinze/warming-house-hockey/issues).
 
-### Linux, or running from source
+### Linux and Steam Deck
 
-There is no Linux download, but the game runs from this repository in Godot 4.8. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#run-from-source).
+1. Download the file ending in **`-Linux.tar.gz`** and unpack it: `tar -xzf Warming-House-Hockey-*-Linux.tar.gz`.
+2. Run **`WarmingHouseHockey.x86_64`** from the unpacked folder (on a Steam Deck, add it as a Non-Steam Game from Desktop Mode).
+
+It needs 64-bit Linux with a Vulkan driver (Mesa or NVIDIA). To run from source in Godot 4.8 instead, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#run-from-source).
 
 ### Updating
 
@@ -47,7 +50,7 @@ Versions before 0.16 went by a different name. If you have one, delete the old a
 - **Career.** Seven-game seasons and playoffs, with promotion from the Park League to the City League to the State League, and relegation if it goes badly.
 - **Local Play.** Two to four people on one screen, on any mix of gamepads and keyboards, against each other or together against the computer.
 - **LAN Play.** Two to four people on the same Wi-Fi or wired network (or by IP address), available in both standalone and Steam builds.
-- **Online Play (Steam).** Two to four people over the internet via Steam Lobbies, friend invites, 6-character room codes, and Valve's Steam Datagram Relay (SDR). Mac and Windows play together.
+- **Online Play (Steam).** Two to four people over the internet via Steam Lobbies, friend invites, open game browser, join-in-progress, 6-character room codes, and Valve's Steam Datagram Relay (SDR). Mac, Windows and Linux play together.
 - **Practice.** Free Skate, five skill drills, and a Field Guide to every control.
 - **Locker Room, Team Builder and Trophy Case.** Dress your skater, make up to four clubs of your own, and win fourteen trophies that unlock gear.
 - **Pond Rules or Arcade.** Arcade adds big hits, a heat meter, fire trails and a special move for each of the six skater roles.
@@ -83,9 +86,9 @@ Everything else is in the game under **Practice**, **Field Guide**, and in [the 
 ## Play online with friends
 
 - **Steam version (Online Play):** Full internet multiplayer over **Steam Lobbies** and Valve's **Steam Datagram Relay (SDR)** — no port forwarding, IP privacy, Steam **Invite Friends** / **Join Game**, and 6-character room codes (`K7M-4NP`). Choose **Play**, **Online Play**, **Host a Game** (or **Join with a Code**).
-- **Standalone Mac & Windows zips (Local & LAN):** Full solo game, **Local Play** (2–4 players on one screen), and **LAN Play** (same Wi-Fi/wired network auto-discovery or direct IP). **Online Play** is shown as **STEAM ONLY** in standalone builds.
+- **Standalone Mac, Windows & Linux downloads (Local & LAN):** Full solo game, **Local Play** (2–4 players on one screen), and **LAN Play** (same Wi-Fi/wired network auto-discovery or direct IP). **Online Play** is shown as **STEAM ONLY** in standalone builds.
 
-Everybody needs the same version of the game. Mac and Windows play together. See [docs/STEAM.md](docs/STEAM.md) for Steamworks setup, achievements, cloud saves, and building standalone vs. Steam packages.
+Everybody needs the same version of the game. Mac, Windows and Linux play together. See [docs/STEAM.md](docs/STEAM.md) for Steamworks setup, achievements, cloud saves, and building standalone vs. Steam packages.
 
 There is more in the manual under [Online Play](docs/MANUAL.md#online-play).
 

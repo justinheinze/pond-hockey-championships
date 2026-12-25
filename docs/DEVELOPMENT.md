@@ -32,15 +32,15 @@ On a Mac, double-clicking **Play.command** in Finder does the same. The launcher
 
 - **Steam builds** (`./Package.command`): bundles GodotSteam + Steamworks native libraries for **Online Play** (Steam Lobbies + SDR), Achievements, Rich Presence, and Cloud Saves:
   ```
-  build/dist/Warming-House-Hockey-0.17.0-Mac.zip        Apple silicon and Intel
-  build/dist/Warming-House-Hockey-0.17.0-Windows.zip    64-bit Windows 10 and 11
-  build/dist/Warming-House-Hockey-0.17.0-Linux.tar.gz   64-bit Linux and the Steam Deck
+  build/dist/Warming-House-Hockey-0.18.0-Mac.zip        Apple silicon and Intel
+  build/dist/Warming-House-Hockey-0.18.0-Windows.zip    64-bit Windows 10 and 11
+  build/dist/Warming-House-Hockey-0.18.0-Linux.tar.gz   64-bit Linux and the Steam Deck
   ```
 - **Standalone zips** (`./Package.command --standalone`): omits all Steam binaries and tags the build with `standalone` so **Online Play** appears grayed out (`STEAM ONLY`) while all solo modes, **Local Play**, and **LAN Play** work offline:
   ```
-  build/dist/Warming-House-Hockey-0.17.0-Standalone-Mac.zip
-  build/dist/Warming-House-Hockey-0.17.0-Standalone-Windows.zip
-  build/dist/Warming-House-Hockey-0.17.0-Standalone-Linux.tar.gz
+  build/dist/Warming-House-Hockey-0.18.0-Standalone-Mac.zip
+  build/dist/Warming-House-Hockey-0.18.0-Standalone-Windows.zip
+  build/dist/Warming-House-Hockey-0.18.0-Standalone-Linux.tar.gz
   ```
 
 Mac, Windows and Linux copies play together over both Steam and LAN, and everybody needs a copy from the same build.
