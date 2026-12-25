@@ -157,7 +157,7 @@ src/net/         net_session.gd (hosting, joining, the lobby, snapshots, events 
                  join_code.gd (6-character Steam lobby codes, 8-char LAN codes and typed addresses)
                  steam_bridge.gd (GodotSteam init, lobbies, invites, Rich Presence and Achievements)
 addons/          godotsteam/ (GodotSteam 4.24 GDExtension for macOS universal, Windows x64, Linux x64)
-src/dev/         demo_pilot.gd, shot_recorder.gd, regression.gd, local_regression.gd, skills_regression.gd,
+src/dev/         demo_pilot.gd, shot_recorder.gd, bench.gd, regression.gd, local_regression.gd, skills_regression.gd,
                  ai_regression.gd, locker_regression.gd, pond_regression.gd, arcade_regression.gd,
                  career_regression.gd, audio_regression.gd, animation_regression.gd, menu_ux_regression.gd,
                  announcer_regression.gd, render_scale_regression.gd, online_regression.gd,
@@ -265,3 +265,34 @@ godot --path . -- --join=127.0.0.1 --no-steam --net-lag=60 --net-jitter=15 --net
 Use `--no-steam` to test the LAN/ENet fallback even while Steam is open, `--steam-app-id=<id>` to override the App ID, and `--no-predict` to see a guest's skater strictly as the host sees it. See [docs/STEAM.md](STEAM.md) for Steamworks setup, testing with Spacewar (`480`), achievements and cloud saves.
 
 Add `--shots=/some/folder` to any windowed run to save a screenshot every second, and `--closeup` with `--demo` to put the camera beside the skater for a look at the model.
+
+### Measuring speed
+
+`src/dev/bench.gd` times a stretch of play and prints one line of JSON starting `BENCH`: frame time (mean, median, 95th and 99th percentile), graphics time, draw calls, triangles and video memory. Every option is listed at the top of the file.
+
+```
+# Time 20 seconds of an exhibition at 1920x1080 on a named preset
+# (lite, performance, balanced or cinematic; --graphics= works with --exhibition).
+godot --path . --disable-vsync -- --exhibition --seed=23 --pond=0 --graphics=balanced \
+    --render-scale=1 --bench=20 --bench-window=1920x1080
+
+# What one part of the picture costs: the same run with it switched off.
+godot --path . --disable-vsync -- --exhibition --seed=23 --graphics=balanced \
+    --render-scale=1 --bench=20 --bench-window=1920x1080 --bench-off=ssr
+
+# The same frames of the same game as pictures, to compare before and after a change.
+godot --path . --fixed-fps 60 --disable-vsync -- --exhibition --seed=23 --graphics=balanced \
+    --render-scale=1 --bench=1 --bench-window=1920x1080 --bench-shots=/tmp/before --bench-off=particles,hud
+```
+
+With `--fixed-fps 60` and a seed, two runs of one build draw the same frames, apart from snowflakes, breath and what the announcers say, which `--bench-off=particles,hud` hides. The freeze on a big hit is timed on the real clock, so two builds that draw at different speeds drift apart after the first one; compare frames from before it.
+
+### The Lite preset and the renderer
+
+Performance, Balanced and Cinematic are drawn by Godot's Forward+ renderer. **Lite** is the Performance picture drawn by its Mobile renderer, which costs about half as much a pixel and has no screen-space reflections, ambient occlusion, volumetric fog or subsurface scattering. The engine picks its renderer before any of the game runs, so the choice travels in a file: `project.godot` names `user://renderer.cfg` as its settings override, `Locker.leave_renderer()` writes that file when the saved preset is Lite and deletes it for any other, and the change takes effect the next time the game starts. `Scenery.drawn_quality()` is the preset on screen until then. To try it without touching a save:
+
+```
+godot --path . --rendering-method mobile -- --exhibition --graphics=lite
+```
+
+A shader that asks for something only Forward+ has can be fenced with `#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS`, as `shaders/skater_skin.gdshader` does for skin scattering.

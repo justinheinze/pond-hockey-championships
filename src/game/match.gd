@@ -265,6 +265,10 @@ func _ready() -> void:
 			# Every capture draws the same full-size picture unless told otherwise.
 			if not scenery.resolution.pinned:
 				scenery.resolution.hold(1.0)
+		elif arg.begins_with("--bench="):
+			var bench := Bench.new()
+			bench.setup(args, self)
+			add_child(bench)
 	# Tests, the demo and the simulator always use the stock looks, and go
 	# straight to the face-off.
 	_in_script = "--script" in OS.get_cmdline_args()
