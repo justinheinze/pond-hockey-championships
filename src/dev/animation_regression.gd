@@ -218,6 +218,134 @@ func check_puck_rush() -> void:
 		"the top hand never jumps as the puck sweeps from side to side (%.1f cm in a frame at most)" % (100.0 * jump))
 
 
+## The top wrist through puck protect, dekes, shots, passes, and wide or
+## backhand turns at speed.
+func check_stick_actions() -> void:
+	var worst_protect := 0.0
+	var protect_frames := 0
+	var worst_wide_turn := 0.0
+	var worst_back_turn := 0.0
+	var worst_deke_mean := 0.0
+	var deke_high := -INF
+	var worst_wrist_shot := 0.0
+	var worst_slap_fin := 0.0
+	var worst_bh_shot := 0.0
+	var worst_pass := 0.0
+
+	# 1. Puck protect while sprinting
+	game._start(game.Mode.FREE_SKATE)
+	await frames(8)
+	var me: Skater = game.human
+	var v := visual(me)
+	me.get_node("Controller").set_physics_process(false)
+	me.teleport(Vector3(-12, 0, 0), PI * 0.5)
+	game.puck.place(me.get_blade_position())
+	game.puck.attach(me)
+	var top := 0 if me.stick_side > 0.0 else 1
+	for f in 155:
+		me.intent_move = Vector2.RIGHT
+		me.intent_hustle = true
+		me.skills.protect = f >= 80
+		await process_frame
+		if f >= 80 and me.puck != null and v._one_hand <= 0.0:
+			worst_protect = maxf(worst_protect, top_wrist_bend(v, top))
+			protect_frames += 1
+	me.skills.protect = false
+
+	# 2. Wide forehand and backhand turns into the stick side
+	for held: float in [1.0, -1.0]:
+		game._start(game.Mode.FREE_SKATE)
+		await frames(8)
+		me = game.human
+		v = visual(me)
+		me.get_node("Controller").set_physics_process(false)
+		me.teleport(Vector3(-11, 0, -4.5), PI * 0.5)
+		game.puck.place(me.get_blade_position())
+		game.puck.attach(me)
+		for f in 165:
+			me.intent_move = Vector2.RIGHT.rotated(maxf(0.0, f - 4) * 0.02)
+			me.intent_hustle = true
+			me.stick_input = me.stick_side * held
+			await process_frame
+			if f >= 80 and me.puck != null and v._one_hand <= 0.0:
+				var bend := top_wrist_bend(v, top)
+				if held > 0.0:
+					worst_wide_turn = maxf(worst_wide_turn, bend)
+				else:
+					worst_back_turn = maxf(worst_back_turn, bend)
+		me.stick_input = 0.0
+
+	# 3. Dekes at speed (no flagpole hand-over-head lift or severe wrist break)
+	for trick in [SkateSkills.Move.TOE, SkateSkills.Move.LEGS, SkateSkills.Move.SPIN, SkateSkills.Move.TUCK, SkateSkills.Move.KICK]:
+		game._start(game.Mode.FREE_SKATE)
+		await frames(8)
+		me = game.human
+		v = visual(me)
+		me.get_node("Controller").set_physics_process(false)
+		me.teleport(Vector3(-12, 0, 0), PI * 0.5)
+		game.puck.place(me.get_blade_position())
+		game.puck.attach(me)
+		var d_sum := 0.0
+		var d_n := 0
+		for f in 140:
+			me.intent_move = Vector2.RIGHT
+			me.intent_hustle = true
+			if f == 85 and me.puck != null:
+				me.skills.start(me, trick)
+			await process_frame
+			if f >= 85 and v._one_hand <= 0.0:
+				d_sum += top_wrist_bend(v, top)
+				d_n += 1
+				deke_high = maxf(deke_high, v._gloves[top].position.y - v._lean.position.y)
+		worst_deke_mean = maxf(worst_deke_mean, d_sum / maxf(1.0, d_n))
+
+	# 4. Wrist shot, slapshot follow-through, backhand shot, and quick pass at speed
+	for spec: Array in [[16, 0.0, 0], [34, 0.0, 1], [14, -1.0, 2], [0, 0.0, 3]]:
+		game._start(game.Mode.FREE_SKATE)
+		await frames(8)
+		me = game.human
+		v = visual(me)
+		me.get_node("Controller").set_physics_process(false)
+		me.teleport(Vector3(-12, 0, 0), PI * 0.5)
+		game.puck.place(me.get_blade_position())
+		game.puck.attach(me)
+		var hold: int = spec[0]
+		var kind: int = spec[2]
+		for f in 160:
+			me.intent_move = Vector2.RIGHT
+			me.intent_hustle = true
+			me.stick_input = me.stick_side * float(spec[1])
+			if kind == 3:
+				if f == 85 and me.puck != null:
+					me.pass_puck()
+			else:
+				if f == 85 and me.puck != null:
+					me.begin_charge()
+				if f == 85 + hold:
+					me.release_shot()
+			await process_frame
+			if f >= 85 and f <= 85 + hold + 35 and v._one_hand <= 0.0:
+				var bend := top_wrist_bend(v, top)
+				if kind == 0:
+					worst_wrist_shot = maxf(worst_wrist_shot, bend)
+				elif kind == 1 and f > 85 + hold:
+					worst_slap_fin = maxf(worst_slap_fin, bend)
+				elif kind == 2:
+					worst_bh_shot = maxf(worst_bh_shot, bend)
+				elif kind == 3:
+					worst_pass = maxf(worst_pass, bend)
+		me.stick_input = 0.0
+
+	check(protect_frames > 50 and worst_protect < 45.0,
+		"shielding the puck at speed keeps the top wrist straight (worst %.0f degrees over %d frames)" % [worst_protect, protect_frames])
+	check(worst_wide_turn < 66.0 and worst_back_turn < 66.0,
+		"turning into wide forehand or backhand carries keeps the top wrist controlled (wide %.0f, backhand %.0f degrees)" % [worst_wide_turn, worst_back_turn])
+	check(worst_deke_mean < 40.0 and deke_high < 0.66,
+		"dekes at speed keep the top hand down and the wrist controlled (worst mean %.0f degrees, peak %.2f m over hips)" % [worst_deke_mean, deke_high])
+	check(worst_wrist_shot < 50.0 and worst_slap_fin < 70.0 and worst_bh_shot < 90.0 and worst_pass < 45.0,
+		"shots and passes at speed keep the top wrist controlled (wrist %.0f, slap follow %.0f, backhand %.0f, pass %.0f degrees)" % [worst_wrist_shot, worst_slap_fin, worst_bh_shot, worst_pass])
+
+
 func check_stride() -> void:
 	game._start(game.Mode.FREE_SKATE)
 	await frames(8)
@@ -298,6 +426,7 @@ func run() -> void:
 	await check_one_hand_turns()
 	await check_hand_comes_off()
 	await check_puck_rush()
+	await check_stick_actions()
 
 	game._start(game.Mode.FREE_SKATE)
 	await frames(8)

@@ -304,6 +304,8 @@ var _stick_idle := 0.0   ## seconds since the stick last had a job to do
 var _rush := 0.0         ## 0 .. 1 rushing the puck: striding hard with it, both hands on the stick
 var _rush_fore := 0.0    ## the same, with the puck on the forehand
 var _rush_tight := 0.0   ## 0 .. 1 the puck is in closer than the top hand has room to draw back for
+var _stick_ring := 0.0   ## 0 .. 1 stick grounded on ice: top hand rides on the stick-length ring
+var _elbow_pull := 0.0   ## 0 .. 1 active two-handed pose wanting strong cuff alignment
 var _grip := Vector3.ZERO   ## top hand, relative to the hips
 var _fore := 1.0
 var _blade_pos := Vector3(-0.4, 0.0, 0.9)
@@ -392,6 +394,8 @@ func _process(dt: float) -> void:
 		_rush = 0
 		_rush_fore = 0
 		_rush_tight = 0
+		_stick_ring = 0
+		_elbow_pull = 0
 		_cheer = 0
 		_cheer_time = 0
 		_grip = Vector3(-stick_x * 0.30, 0.085, 0.28)
@@ -611,17 +615,17 @@ func _process(dt: float) -> void:
 	pitch -= RUSH_TURN_UPRIGHT * rush_turn
 	pitch += 0.05 * _pass_load + 0.06 * _catch + 0.12 * _protect + 0.24 * _poke + 0.25 * _bump
 	pitch += -0.10 * _lift - 0.08 * _stick_lock + 0.07 * _pass_follow * (1.0 if skill.pass_kind != Skater.Pass.SAUCER else -0.4)
-	pitch += 0.18 * toe_drag + 0.30 * thru_legs + 0.12 * spin_arc + 0.18 * tuck_arc + 0.12 * loose_arc + 0.10 * fake_shot_abort
+	pitch += -0.06 * toe_drag + 0.06 * thru_legs + 0.12 * spin_arc + 0.18 * tuck_arc + 0.12 * loose_arc + 0.10 * fake_shot_abort
 	# Directional body-bump recoil: hit from front snaps chest back, hit from behind pitches forward.
 	pitch += local_hit.z * 0.44 * _bumped
 
 	# Chest twist counters the hips and rotates cleanly with shots, passes, dekes and contact.
-	var twist: float = stick_x * (-0.17 * (1.0 - _finish) + 0.62 * _load * (1.0 if not charging_bh else -0.65) - float(shot_prof["twist"]) * _finish) * (1.0 - 0.6 * _one_hand)
+	var twist: float = stick_x * (-0.17 * (1.0 - _finish) + 0.42 * _load * (1.0 if not charging_bh else -0.65) - float(shot_prof["twist"]) * _finish) * (1.0 - 0.6 * _one_hand)
 	twist += -0.42 * _handling * (1.0 - _finish) + pump * (0.276 + 0.14 * _one_hand - (STRIDE_TWIST_CUT * _stick_out + RUSH_TWIST_CUT * _rush) * (1.0 - _one_hand))
 	twist += stick_x * (0.24 * _pass_load - 0.30 * _pass_follow - 0.32 * _poke + 0.24 * _stick_lock)
 	twist -= stick_x * (RUSH_OPEN * _rush_fore + RUSH_TURN_OPEN * rush_turn)
 	twist += skill.side * (0.40 * fake - 0.38 * toe_drag + 0.48 * thru_legs + 0.42 * spin_arc - 0.44 * tuck_arc - 0.22 * kick_arc)
-	twist += -stick_x * 0.42 * _protect
+	twist += -stick_x * 0.42 * _protect * (1.0 - 0.65 * clampf(-skater.deke * skater.stick_side, 0.0, 1.0))
 	var hit_side := -signf(local_hit.x) if absf(local_hit.x) > 0.2 else stick_x
 	twist += hit_side * 0.32 * _bump + local_hit.x * 0.26 * _bumped
 
@@ -860,11 +864,11 @@ func _update_ring(skill: SkateSkills) -> void:
 func _shot_profile(kind: String, shot_side: float) -> Dictionary:
 	match kind:
 		"SLAP", "ONE-TIMER", "CANNON":
-			return {"y": 0.56, "x": 0.56, "z": 0.24, "twist": 0.66 * shot_side, "lunge": 0.10, "back_lift": 0.08, "side": shot_side}
+			return {"y": 0.56, "x": 0.48, "z": 0.42, "twist": 0.66 * shot_side, "lunge": 0.10, "back_lift": 0.08, "side": shot_side}
 		"SNAP":
-			return {"y": 0.34, "x": 0.38, "z": 0.22, "twist": 0.46 * shot_side, "lunge": 0.05, "back_lift": 0.0, "side": shot_side}
+			return {"y": 0.34, "x": 0.38, "z": 0.24, "twist": 0.46 * shot_side, "lunge": 0.05, "back_lift": 0.0, "side": shot_side}
 		"BACKHAND":
-			return {"y": 0.48, "x": 0.50, "z": 0.20, "twist": 0.42 * shot_side, "lunge": 0.06, "back_lift": 0.0, "side": shot_side}
+			return {"y": 0.40, "x": 0.52, "z": 0.58, "twist": 0.42 * shot_side, "lunge": 0.06, "back_lift": 0.0, "side": shot_side}
 		"FLIP":
 			return {"y": 0.52, "x": 0.26, "z": 0.24, "twist": 0.32 * shot_side, "lunge": 0.04, "back_lift": 0.0, "side": shot_side}
 		_:
@@ -1090,22 +1094,24 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	if carrying:
 		target = to_local(skater.puck.render_position())
 	if skill.move == SkateSkills.Move.KICK:
-		target = target.lerp(Vector3(skill.side * 0.63, 0, 0.65), sin(PI * skill.progress))
+		target = target.lerp(Vector3(skill.side * 0.52, 0, 1.08), sin(PI * skill.progress))
 
 	# Distinct shot wind-up, follow-through, pass sweep, saucer scoop, catch give, poke & stick lift.
 	var charging_bh := skater.is_charging() and skater.deke * skater.stick_side < -0.35
-	var slap := 0.0 if charging_bh else smoothstep(0.60, 1.0, _load)
+	var slap := 0.0 if charging_bh else smoothstep(0.55, 1.0, _load)
+	var is_slap := skill.shot in ["SLAP", "ONE-TIMER", "CANNON"]
 	var is_saucer := skill.pass_kind == Skater.Pass.SAUCER
 	var pass_y := (0.28 if is_saucer else 0.08) * _pass_follow
-	var shot_y := _finish * float(shot_prof["y"]) + slap * 0.50
+	var shot_y := _finish * float(shot_prof["y"]) + slap * 0.46
 	var lift_y := maxf(_lift * 0.85, _stick_lock * 1.15)
 	target.y = maxf(lift_y, maxf(shot_y, pass_y))
-	target.x += stick_x * (0.16 * slap - _finish * float(shot_prof["x"]) * float(shot_prof["side"]))
+	target.x += stick_x * (0.22 * slap - _finish * float(shot_prof["x"]) * float(shot_prof["side"]))
 	target.x += stick_x * (0.09 * _pass_load - 0.22 * _pass_follow - 0.26 * _stick_lock)
-	target.z += -0.30 * slap + float(shot_prof["z"]) * _finish - 0.16 * _pass_load + 0.30 * _pass_follow
+	target.z += -0.14 * slap + float(shot_prof["z"]) * _finish - 0.16 * _pass_load + 0.30 * _pass_follow
 	target.z += -0.14 * _catch + 0.22 * _poke + 0.14 * _lift
 	# Stay tight to a carried puck, without ever snapping onto it.
-	_blade_pos = _blade_pos.lerp(target, 1.0 - exp(-(48.0 if carrying else 21.0) * dt))
+	var blade_rate := 48.0 if carrying else (40.0 if _finish > 0.15 else 21.0)
+	_blade_pos = _blade_pos.lerp(target, 1.0 - exp(-blade_rate * dt))
 
 	var hips := _lean.position
 	var body := _lean.transform * _upper.transform
@@ -1120,12 +1126,13 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	var close := 1.0 - smoothstep(0.5, 0.95, Vector2(_blade_pos.x, _blade_pos.z).length())
 	var thru_legs := sin(PI * skill.progress) if skill.move == SkateSkills.Move.LEGS else 0.0
 	var shooting := smoothstep(0.0, 0.35, maxf(_load, _finish))
+	var slap_fin := _finish if is_slap else 0.0
 	var grip := Vector3(
-		-stick_x * (0.30 - 0.07 * shooting + 0.12 * backhand * (1.0 - _finish) + 0.12 * _load + 0.08 * _poke - RUSH_INSIDE * _rush) + 0.025 * weight,
-		0.085 + 0.07 * backhand + 0.14 * _load + 0.16 * _finish - 0.08 * _block_pose + 0.12 * close
+		-stick_x * (0.30 - 0.07 * shooting + 0.12 * backhand * (1.0 - _finish) * (1.0 - _rush) - 0.08 * slap - 0.04 * slap_fin + 0.08 * _poke - RUSH_INSIDE * _rush) + 0.025 * weight,
+		0.085 + 0.07 * backhand + 0.10 * _load + 0.24 * slap + 0.12 * _finish + 0.18 * slap_fin - 0.08 * _block_pose + 0.12 * close
 			- 0.10 * thru_legs + 0.14 * _lift + 0.10 * _stick_lock + 0.05 * _pass_follow,
 		0.28 - TOP_HIP * (1.0 - shooting) * (1.0 - backhand) * (1.0 - _poke)
-			+ 0.12 * shooting + 0.08 * backhand + 0.08 * _drive + 0.085 * _finish - 0.05 * _catch + 0.16 * _poke - 0.08 * thru_legs
+			+ 0.12 * shooting + 0.08 * backhand + 0.08 * _drive + 0.08 * slap + 0.085 * _finish - 0.06 * slap_fin - 0.05 * _catch + 0.16 * _poke - 0.08 * thru_legs
 			+ STRIDE_KNOB_AHEAD * _stick_out)
 	_grip = _grip.lerp(grip, 1.0 - exp(-16.0 * dt))
 	var top := hips + _grip.rotated(Vector3.UP, chest_yaw)
@@ -1133,25 +1140,42 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	# the hands go with them.
 	var across := Vector3.RIGHT.rotated(Vector3.UP, chest_yaw)
 	top += across * ((top_shoulder + low_shoulder) * 0.5 - hips).dot(across) * STRIDE_LEAN * _stick_out
-	# Rushing the puck, the top hand hangs a set way below its shoulder, at the
-	# spot nearest its place beside the hip that the stick's length allows. It
-	# draws back as the puck comes in close and reaches across in front of the
-	# belt as the puck goes wide.
+	# Any grounded two-handed puck-handling pose (rushing, backhand, puck
+	# protect, or grounded dekes) keeps the top hand on the ring the stick's
+	# length allows around the blade, instead of letting the shaft go vertical
+	# and drive the knob up above the head.
 	_rush_fore = _rush * (1.0 - backhand)
 	_rush_tight = 0.0
-	if _rush > 0.001:
+	var in_deke := float(skill.move != SkateSkills.Move.NONE and skill.move != SkateSkills.Move.FAKE_SHOT)
+	var want_ring := maxf(_rush, maxf(backhand, maxf(_protect, in_deke)))
+	want_ring *= float(carrying and not skater.frozen and _cheer < 0.01 and _fall_sprawl < 0.01 and _poke < 0.05)
+	want_ring *= 1.0 - smoothstep(0.06, 0.24, _blade_pos.y)
+	want_ring *= 1.0 - maxf(_finish, maxf(slap, _pass_follow))
+	var ring_rate := 18.0 if want_ring > _stick_ring else 10.0
+	_stick_ring = lerpf(_stick_ring, want_ring, 1.0 - exp(-ring_rate * dt))
+	_elbow_pull = maxf(_stick_ring, maxf(maxf(_load, _finish), _pass_follow))
+	if _stick_ring > 0.001:
 		var ahead := FORWARD.rotated(Vector3.UP, chest_yaw)
 		var aim := (_blade_pos - top).slide(Vector3.UP).normalized()
 		var seat := _blade_pos - aim * 0.13 - hips
 		var seat_x := seat.dot(across)
 		var seat_z := seat.dot(ahead)
-		var hang := top_shoulder.y - RUSH_HANG - HEEL_HEIGHT
+		# Standing upright the shoulder sits higher; cap hang so the stick still
+		# lies at a natural angle instead of standing vertically on a backhand.
+		var hang := minf(top_shoulder.y - RUSH_HANG - HEEL_HEIGHT, lerpf(0.95, 1.05, _drive))
 		var flat := sqrt(maxf(0.04, TOP_GRIP * TOP_GRIP - hang * hang))
+		var chest_mid := (top_shoulder + low_shoulder) * 0.5 - hips
+		var body_x := chest_mid.dot(across)
+		var shoulder_x := (top_shoulder - hips).dot(across)
 		var shoulder_z := (top_shoulder - hips).dot(ahead)
-		var back := shoulder_z - RUSH_BEHIND
+		var back := shoulder_z - RUSH_BEHIND - 0.10 * _protect * backhand
 		var home_x := (top - hips).dot(across)
+		# Follow the leaning shoulder inward when turning into a wide forehand
+		# carry, shifting the jersey clearance check with the leaning chest.
+		var wide_in := clampf(stick_x * _edge, 0.0, 1.0) * smoothstep(0.25, 0.75, skater.deke * skater.stick_side)
+		home_x = lerpf(home_x, shoulder_x - stick_x * 0.04, wide_in * 0.90)
 		var home_z := shoulder_z - RUSH_HOME
-		_rush_tight = clampf((flat - Vector2(home_x - seat_x, home_z - seat_z).length() - 0.10) / 0.10, 0.0, 1.0) * _rush
+		_rush_tight = clampf((flat - Vector2(home_x - seat_x, home_z - seat_z).length() - 0.10) / 0.10, 0.0, 1.0) * _stick_ring
 		# The spots the stick's length allows lie on a ring round the blade.
 		# Try them a step at a time either side of the one straight toward
 		# the hand's place, then close in on the best by halves.
@@ -1160,7 +1184,7 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 		var low := INF
 		for step in 21:
 			var at := middle + (step - 10) * 0.1
-			var cost := _rush_spot_cost(seat_x + cos(at) * flat, seat_z + sin(at) * flat, home_x, home_z)
+			var cost := _rush_spot_cost(seat_x + cos(at) * flat - body_x * wide_in, seat_z + sin(at) * flat, home_x - body_x * wide_in, home_z)
 			if cost < low:
 				low = cost
 				best = at
@@ -1170,18 +1194,18 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 			middle = best
 			for way in 2:
 				var at := middle + swing * (2.0 * way - 1.0)
-				var cost := _rush_spot_cost(seat_x + cos(at) * flat, seat_z + sin(at) * flat, home_x, home_z)
+				var cost := _rush_spot_cost(seat_x + cos(at) * flat - body_x * wide_in, seat_z + sin(at) * flat, home_x - body_x * wide_in, home_z)
 				if cost < low:
 					low = cost
 					best = at
 		# Stopped short of going behind the shoulder, the hand is nearer the
 		# blade than the stick is long, and the knob rises to make up for it.
 		var spot := hips + across * (seat_x + cos(best) * flat) + ahead * maxf(seat_z + sin(best) * flat, back)
-		top = top.lerp(Vector3(spot.x, top.y, spot.z), _rush)
-	# Keep the knob out in front as the shoulders turn through a backhand.
-	# Otherwise the wrist can fold all the way into the shoulder.
+		top = top.lerp(Vector3(spot.x, top.y, spot.z), _stick_ring)
+	# Keep the knob down beside the hip on a backhand follow-through so the
+	# stick spans forward to the lifted blade instead of standing vertically.
 	if skill.shot == "BACKHAND":
-		top += Vector3(stick_x * 0.14, 0, 0.14) * _finish
+		top += Vector3(0.0, -0.06, -0.06) * _finish
 
 	var reach_out := (_blade_pos - top).slide(Vector3.UP)
 	var natural := reach_out.normalized() if reach_out.length() > 0.05 else FORWARD
@@ -1280,11 +1304,11 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	var spacing := 0.375 + 0.13 * _load - 0.11 * backhand - 0.04 * _finish + 0.04 * _pass_load - STRIDE_HANDS_IN * _stick_out
 	# A stick that rides with the hands lies as flat as they hold it.
 	var flattest := lerpf(SHAFT_LOW, minf(SHAFT_LOW, asin(clampf(ride_drop / TOP_GRIP, 0.0, 1.0))), riding)
-	flattest = lerpf(flattest, deg_to_rad(RUSH_SHAFT_LOW), _rush)
+	flattest = lerpf(flattest, deg_to_rad(RUSH_SHAFT_LOW), maxf(_stick_ring, maxf(_finish, _pass_follow)))
 	var horizontal := ((top - heel) / TOP_GRIP).slide(Vector3.UP).limit_length(cos(flattest))
 	# Let the knob travel out to the top-hand side when the puck moves in.
 	# A vertical shaft lifts the heel and drives the upper glove into the chin.
-	var carry := _drive * (1.0 - backhand) * (1.0 - maxf(_load, _finish))
+	var carry := _drive * (1.0 - backhand) * (1.0 - smoothstep(0.0, 0.25, maxf(_load, _finish)))
 	carry *= 1.0 - maxf(_one_hand, maxf(_cheer, _fall_sprawl))
 	var spread := sqrt(maxf(0.0, pow(cos(STICK_LIE), 2) - horizontal.z * horizontal.z))
 	spread = maxf(spread, -stick_x * horizontal.x)
@@ -1293,8 +1317,8 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	var lift := maxf(maxf(_one_hand, maxf(_fall_sprawl, _cheer)), smoothstep(0.0, 0.30, heel.y - HEEL_HEIGHT))
 	var along := planted.slerp((top - heel).normalized(), lift)
 	var both := along
-	var top_reach := UPPER_ARM + FOREARM - 0.01 - 0.06 * backhand - 0.08 * _fall_sprawl
-	var low_reach := ARM_REACH - 0.06 * backhand - 0.07 * thru_legs
+	var top_reach := UPPER_ARM + FOREARM - 0.01 - 0.02 * backhand - 0.08 * _fall_sprawl
+	var low_reach := ARM_REACH - 0.02 * backhand - 0.07 * thru_legs
 	for step in 4:
 		both = _clear_axis(heel, both, top_shoulder, TOP_GRIP, 0.26, Vector3(stick_x, -0.4, 0.5))
 		both = _reach_axis(heel, both, low_shoulder, TOP_GRIP - spacing + 0.10, low_reach)
@@ -1337,7 +1361,7 @@ func _pose_top_hand(dt: float, i: int, side: float, shoulder: Vector3) -> void:
 	# which leaves the elbow room behind the ribs.
 	var folded := 1.0 - smoothstep(0.30, 0.46, shoulder.distance_to(hand))
 	shoulder += (_lean.basis * _upper.basis) * (Vector3(0.0, 0.3, -1.0).normalized() * TOP_SHOULDER_BACK * folded)
-	var target := _overhand_angle(side)
+	var target := _overhand_angle(side, shoulder, hand)
 	var angle := move_toward(_grip_roll[i], target, 18.0 * dt)
 	_grip_roll[i] = angle
 	var grip := _overhand_basis(angle)
@@ -1394,17 +1418,21 @@ func _top_elbow(side: float, shoulder: Vector3, wrist: Vector3, cuff: Vector3) -
 	var centre := shoulder + dir * foot
 	var aim := (wrist + cuff * FOREARM - centre).slide(dir).normalized()
 	var across := (_lean.basis * _upper.basis).x * side
-	var pull := TOP_CUFF_PULL + RUSH_CUFF_PULL * _rush
+	var pull := TOP_CUFF_PULL + RUSH_CUFF_PULL * _elbow_pull
 	var lean_c := 1.0 + pull * aim.dot(rest)
 	var lean_s := pull * aim.dot(turned)
 	var out_0 := (centre - shoulder).dot(across) - TOP_ELBOW_OUT * minf(radius / 0.22, 1.0)
 	var out_c := radius * rest.dot(across)
 	var out_s := radius * turned.dot(across)
-	var ceiling := minf(shoulder.y - TOP_ELBOW_DROP, wrist.y + TOP_ELBOW_OVER)
+	# When a shot, pass or high carry lifts the hand toward shoulder height,
+	# let the elbow rise with it instead of pinning it underneath the wrist.
+	var hand_up := smoothstep(shoulder.y - TOP_ELBOW_DROP - 0.05, shoulder.y - 0.02, wrist.y)
+	var drop_cap := lerpf(shoulder.y - TOP_ELBOW_DROP, shoulder.y + 0.08, hand_up)
+	var ceiling := minf(drop_cap, wrist.y + TOP_ELBOW_OVER)
 	# Rushing the puck with the hand drawn back beside the hip, the elbow
 	# points back behind the ribs, where it may ride higher.
 	var heading := (_lean.basis * _upper.basis).z.slide(Vector3.UP).normalized()
-	ceiling += RUSH_ELBOW_OVER * clampf((RUSH_ELBOW_FROM - span.dot(heading)) / 0.10, 0.0, 1.0) * _rush
+	ceiling += RUSH_ELBOW_OVER * clampf((RUSH_ELBOW_FROM - span.dot(heading)) / 0.10, 0.0, 1.0) * _stick_ring
 	var floor_y := minf(wrist.y - TOP_ELBOW_UNDER, ceiling)
 	var up_c := radius * rest.y
 	var up_s := radius * turned.y
@@ -1465,11 +1493,34 @@ func _pose_lower_hand(dt: float, i: int, side: float, shoulder: Vector3, hand: V
 ## side * angle rolls the back of the glove outward toward the top-hand side
 ## (opening the blade on a backhand); rolling toward 0 closes the blade on a
 ## forehand shot follow-through.
-func _overhand_angle(side: float) -> float:
+func _overhand_angle(side: float, shoulder := Vector3.ZERO, hand := Vector3.ZERO) -> float:
 	var shaft := _shaft.basis
 	var back := 1.0 - smoothstep(-0.20, 0.28, shaft.y.x * side)
-	var angle := lerpf(0.60, 0.32, back) - 0.28 * _finish * (1.0 - back)
-	return side * angle
+	var base := lerpf(0.60, 0.32, back) - 0.28 * _finish * (1.0 - back)
+	if _elbow_pull > 0.001 and shoulder != hand:
+		# Sample legal overhand roll angles around the shaft and pick the one
+		# whose cuff lines up best with the constrained forearm.
+		var wrist_local := Vector3(side * TOP_WRIST.x, TOP_WRIST.y, TOP_WRIST.z)
+		var cuff_local := Vector3(side * TOP_CUFF.x, TOP_CUFF.y, TOP_CUFF.z).normalized()
+		var best_a := base
+		var best_dot := -INF
+		for step in 5:
+			var a := -0.25 + step * 0.27
+			var ang := side * a
+			var b_dir := shaft.z * cos(ang) + shaft.x * sin(ang)
+			if b_dir.y < 0.24 or b_dir.dot(shaft.z) < 0.56:
+				continue
+			var grip := _overhand_basis(ang)
+			var w := Transform3D(grip, hand) * wrist_local
+			var c_world := grip * cuff_local
+			var pole := _top_elbow(side, shoulder, w, c_world).normalized()
+			var elb := _solve_joint(shoulder, w, UPPER_ARM, FOREARM, pole)
+			var d := (elb - w).normalized().dot(c_world)
+			if d > best_dot:
+				best_dot = d
+				best_a = a
+		base = lerpf(base, best_a, _elbow_pull)
+	return side * base
 
 
 func _overhand_basis(angle: float) -> Basis:

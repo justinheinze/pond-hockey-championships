@@ -464,7 +464,7 @@ func blade_local() -> Vector3:
 	var reach := 1.10 - 0.62 * _windup + 0.32 * _follow
 	var across := lerpf(-stick_side * side, -signf(deke) * 1.02, absf(deke))
 	if skills.protect and puck != null:
-		reach *= 0.55
+		reach *= 0.72
 		across = -deke * 0.88
 	if puck == null and skills.defend.length() > 0.3:
 		var direction := Vector3(skills.defend.x, 0, skills.defend.y)

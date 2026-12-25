@@ -162,20 +162,20 @@ func blade(base: Vector3) -> Vector3:
 	var arc := sin(progress * PI)
 	match move:
 		Move.FAKE: return base.lerp(Vector3(-side * 0.96, 0, 0.83), arc)
-		Move.TOE: return base.lerp(Vector3(side * 0.48, 0, 0.28), arc)
+		Move.TOE: return base.lerp(Vector3(side * 0.48, 0, 0.80), arc)
 		Move.LEGS:
 			# Pull back down the forehand side, thread between skates,
 			# and exit on the opposite blade edge.
 			var across := side * lerpf(-0.45, 1.02, smoothstep(0.14, 0.92, progress))
-			return Vector3(across, 0, lerpf(base.z, 0.69, progress) - arc * 1.06)
-		Move.SPIN: return base.lerp(Vector3(-side * 0.84, 0, 0.18), arc)
+			return Vector3(across, 0, lerpf(base.z, 0.74, progress) - arc * 0.56)
+		Move.SPIN: return base.lerp(Vector3(-side * 0.84, 0, 0.52), arc)
 		Move.TUCK: return base.lerp(Vector3(-side * 1.18, 0, 0.95), arc)
 		Move.KICK:
 			var boot := Vector3(-side * 0.18, 0, 0.16)
 			if progress < 0.44:
 				return base.lerp(boot, smoothstep(0, 0.44, progress))
 			return boot.lerp(Vector3(side * 1.02, 0, 0.69), smoothstep(0.44, 0.89, progress))
-		Move.FAKE_SHOT: return base.lerp(Vector3(-side * 0.77, 0, 0.12), arc)
+		Move.FAKE_SHOT: return base.lerp(Vector3(-side * 0.77, 0, 0.56), arc)
 	return base
 
 
