@@ -86,6 +86,9 @@ var _locker_row := 0
 var _locker_tab := 0
 var _builder_tab := 0
 var _settings_tab := 0
+## The Controls tab lists the keyboard's keys, or the gamepad's buttons.
+var _controls_pad := false
+var _controls_note := ""
 ## True when the engine started with the drawing on a thread of its own.
 var _threaded := false
 ## Set where the game would have closed and reopened, in a test that must not.
@@ -206,6 +209,7 @@ func _ready() -> void:
 	menu.tab_changed.connect(_on_tab_changed)
 	menu.drag_spin.connect(_on_drag_spin)
 	menu.mute_requested.connect(_toggle_mute)
+	menu.captured.connect(_on_captured)
 	menu.fullscreen_requested.connect(_toggle_fullscreen)
 	puck.passed.connect(_pass_attempt)
 	rink.goal_scored.connect(_on_goal)
@@ -300,6 +304,8 @@ func _ready() -> void:
 	# A pond named on the command line is for this run only and leaves the
 	# saved one alone.
 	var loaded := locker.load_file()
+	Controls.live = locker.controls
+	locker.controls.apply()
 	camera.view = locker.camera_view
 	if "--end-view" in args:
 		camera.view = BroadcastCamera.View.END_ICE
@@ -1349,7 +1355,9 @@ func _people_on(team: Team) -> int:
 func _local_help() -> String:
 	var text := roster.help_text()
 	if arcade != null:
-		text = "SPECIAL    X  on WASD     6  on arrows     LT + RT  on a pad\n" + text
+		var keys := locker.controls
+		text = "SPECIAL    %s  on WASD     6  on arrows     %s + %s  on a pad\n" % [
+			Controls.name_of(keys.seat_key("special")), keys.button_name("lt"), keys.button_name("rt")] + text
 	return text
 
 
@@ -1599,6 +1607,59 @@ func _on_first_look(preset: int, balanced_ms: float) -> void:
 	locker.save()
 
 
+# --------------------------------------------------------------------- controls --
+
+## The Controls tab's line for a key or button row.
+func _control_tip(row: int) -> String:
+	var keys := locker.controls
+	if menu.listening == row:
+		return "PRESS IT NOW|Press the %s for this. Esc leaves it as it was" % ("button" if _controls_pad else "key")
+	if _controls_note != "":
+		return "%s|%s" % [str(menu.rows[row]).split("|")[0], _controls_note]
+	if _controls_pad:
+		var id: String = Controls.BUTTONS[clampi(row - 1, 0, Controls.BUTTONS.size() - 1)]
+		var layout := "Skill Stick" if roster.pro else "Classic"
+		return "%s LAYOUT|Enter or A, then the button to use. The game came with this on %s" % [layout.to_upper(), Controls.BUTTON_NAMES[id]]
+	var action: String = Controls.KEYS[clampi(row - 1, 0, Controls.KEYS.size() - 1)][0]
+	if keys.crowds_second_keyboard():
+		return "CHANGE KEY|One of these keys is the arrow-keys player's, so Local Play's WASD player keeps the standard keys"
+	return "CHANGE KEY|Enter, then the key to use. The game came with this on %s" % Controls.name_of(Controls.default_key(action))
+
+
+## A key or button was pressed for the row that was waiting for one.
+func _on_captured(row: int, event: InputEvent) -> void:
+	if menu.page != Clubhouse.Page.SETTINGS or SETTINGS_TABS[_settings_tab] != "CONTROLS":
+		return
+	var keys := locker.controls
+	var note := ""
+	if _controls_pad:
+		var id := Controls.id_of(event)
+		if event is InputEventKey:
+			note = "That was a key. Set Showing to Keyboard to move keys"
+		elif id == "" or row < 1 or row > Controls.BUTTONS.size():
+			note = "Only A, B, X, Y, the bumpers, the triggers and the stick clicks can trade places"
+		else:
+			note = keys.set_button(Controls.BUTTONS[row - 1], id)
+	elif not event is InputEventKey:
+		note = "That was a gamepad button. Set Showing to Gamepad to move buttons"
+	elif row >= 1 and row <= Controls.KEYS.size():
+		note = keys.set_key(Controls.KEYS[row - 1][0], (event as InputEventKey).physical_keycode)
+	_controls_changed(row, note)
+
+
+## Put the controls as they now stand into use, and keep them.
+func _controls_changed(row: int, note := "") -> void:
+	locker.controls.apply()
+	for player in roster.players:
+		player.bind_input()
+	locker.save()
+	_controls_note = note
+	_settings_menu(row)
+	# The corner hints name keys and buttons: bring them up to date under the menu.
+	if mode in [Mode.GAME, Mode.FREE_SKATE, Mode.TRAINING]:
+		hud.set_help(_local_help() if roster.local else _play_hint())
+
+
 # -------------------------------------------------------------------- benchmark --
 
 func _run_benchmark() -> void:
@@ -1702,6 +1763,16 @@ func _settings_menu(row := 0) -> void:
 				if _restart_pending():
 					options.append("RESTART NOW")
 				options.append("RUN BENCHMARK")
+		"CONTROLS":
+			var keys := locker.controls
+			options.append("SHOWING|" + ("GAMEPAD" if _controls_pad else "KEYBOARD"))
+			if _controls_pad:
+				for id: String in Controls.BUTTONS:
+					options.append("%s|%s|key" % [Controls.role(id, roster.pro), keys.button_name(id)])
+			else:
+				for entry: Array in Controls.KEYS:
+					options.append("%s|%s|key" % [entry[1], keys.key_name(entry[0]).to_upper()])
+			options.append("RESET TO DEFAULTS")
 		"SOUND":
 			options.append("ON-ICE SFX|%d%%" % roundi(locker.sfx_volume * 100.0))
 			options.append("LAKE AMBIENCE|%d%%" % roundi(locker.ambience_volume * 100.0))
@@ -1861,6 +1932,9 @@ func _adjust(row: int, step: int) -> void:
 				for p in roster.players:
 					p.pro = roster.pro
 					p.bind_input()
+			"SHOWING":
+				_controls_pad = not _controls_pad
+				_controls_note = ""
 			_:
 				return
 		_settings_menu(row)
@@ -2358,6 +2432,7 @@ func _on_tab_changed(tab: int) -> void:
 		Clubhouse.Page.SETTINGS:
 			sound.preview_music = false
 			announcer.stop()
+			_controls_note = ""
 			_settings_tab = posmod(tab, SETTINGS_TABS.size())
 			_settings_menu(0)
 
@@ -2452,7 +2527,17 @@ func _choose(row: int) -> void:
 				"BACK": _back()
 				"RESTART NOW": _restart()
 				"RUN BENCHMARK": _run_benchmark()
-				_: _adjust(row, 1)
+				"RESET TO DEFAULTS":
+					locker.controls.reset()
+					_controls_changed(row, "Every key and button is back where the game put it")
+				_:
+					if str(menu.rows[row]).ends_with("|key"):
+						# The next key or button pressed is this control's.
+						_controls_note = ""
+						menu.listen(row)
+						_refresh_tip()
+					else:
+						_adjust(row, 1)
 		Clubhouse.Page.BENCH:
 			_benchmark_choose(row, label)
 		Clubhouse.Page.LOCKER:
@@ -2694,6 +2779,25 @@ func _show_score() -> void:
 
 
 ## Set the HUD up for the mode that just started.
+## The solo player's controls, as shown in the corner while on the ice.
+func _play_hint() -> String:
+	var keys := locker.controls
+	var on := func(id: String) -> String: return keys.button_name(id)
+	var hint := "SHOOT  %s / %s    PASS  %s / %s    HUSTLE  %s / %s    VISION  %s / %s" % [
+		on.call("x"), keys.key_name("shoot"), on.call("rt" if roster.pro else "a"), keys.key_name("pass"),
+		on.call("l3" if roster.pro else "rt"), keys.key_name("hustle"), on.call("lt" if roster.pro else "l3"), keys.key_name("vision")]
+	if arcade != null:
+		hint += "    SPECIAL  %s + %s / %s" % [on.call("lt"), on.call("rt"), keys.key_name("special")]
+	hint += "\nSKILLS  %s / %s + RS / %s %s %s %s     PAUSE & GUIDE  Start / Esc     HIDE  %s" % [
+		on.call("lb"), keys.key_name("modifier"), keys.key_name("stick_left"), keys.key_name("stick_up"),
+		keys.key_name("stick_down"), keys.key_name("stick_right"), keys.key_name("toggle_help")]
+	if training != null:
+		hint = SkillsRink.TASKS[station] + "     •     RESET  Back / %s\n" % keys.key_name("reset_puck") + hint
+	elif mode == Mode.FREE_SKATE:
+		hint = "NEW PUCK  Back / %s\n" % keys.key_name("reset_puck") + hint
+	return hint
+
+
 func _refresh_hud() -> void:
 	hud.clear_messages()
 	hud.show_play(mode not in [Mode.ATTRACT, Mode.LOCKER])
@@ -2722,17 +2826,7 @@ func _refresh_hud() -> void:
 				hud.set_help(_local_help())
 				hud.show_readout(false)
 				return
-			var hint := "SHOOT  X / Space    PASS  A / E    HUSTLE  RT / Shift    VISION  L3 / Q"
-			if roster.pro:
-				hint = "SHOOT  X / Space    PASS  RT / E    HUSTLE  L3 / Shift    VISION  LT / Q"
-			if arcade != null:
-				hint += "    SPECIAL  LT + RT / X"
-			hint += "\nSKILLS  LB / Z + RS / J I K L     PAUSE & GUIDE  Start / Esc     HIDE  H"
-			if training != null:
-				hint = SkillsRink.TASKS[station] + "     •     RESET  Back / R\n" + hint
-			elif mode == Mode.FREE_SKATE:
-				hint = "NEW PUCK  Back / R\n" + hint
-			hud.set_help(hint)
+			hud.set_help(_play_hint())
 			hud.show_readout(human != null)
 
 
@@ -2854,8 +2948,13 @@ func _refresh_tip() -> void:
 				menu.scout = "RESTART NOW|Closes the game and opens it again with the picture settings chosen"
 			"RUN BENCHMARK":
 				menu.scout = "RUN BENCHMARK|Times each preset on this pond for a few seconds and says which fits this computer"
+			"SHOWING":
+				menu.scout = "GAMEPAD BUTTONS|Two buttons trade places. Sticks, D-pad and menus stay as they are" if _controls_pad \
+					else "KEYBOARD KEYS|For solo play and Local Play's WASD player. The arrow-keys player keeps a set of their own"
+			"RESET TO DEFAULTS":
+				menu.scout = "RESET TO DEFAULTS|" + (_controls_note if _controls_note != "" else "Puts every key and button back where the game had it")
 			_:
-				menu.scout = ""
+				menu.scout = _control_tip(menu.index) if str(menu.rows[menu.index]).ends_with("|key") else ""
 		menu.queue_redraw()
 		return
 	if menu.page == Clubhouse.Page.BENCH:
@@ -2955,7 +3054,7 @@ func _refresh_tip() -> void:
 
 
 func _guide(page: int) -> void:
-	var content := FieldGuide.pages(roster.pro)
+	var content := FieldGuide.pages(roster.pro, locker.controls)
 	_guide_page = posmod(page, content.size())
 	var data: Array = content[_guide_page]
 	var layout := "SKILL STICK" if roster.pro else "CLASSIC"

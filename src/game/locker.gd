@@ -55,6 +55,8 @@ var clubs: Array = []
 var career: Career
 ## What the player has done, by name (see Trophies): mostly plain counts.
 var records := {}
+## Keys and pad buttons the player has moved.
+var controls := Controls.new()
 
 
 func _init() -> void:
@@ -151,6 +153,11 @@ func load_file() -> bool:
 	ambience_volume = clampf(float(file.get_value("audio", "ambience", 1.0)), 0.0, 1.0)
 	music_volume = clampf(float(file.get_value("audio", "music", 1.0)), 0.0, 1.0)
 	announcer_volume = clampf(float(file.get_value("audio", "announcer", 1.0)), 0.0, 1.0)
+	var moved := {}
+	if file.has_section("controls"):
+		for key: String in file.get_section_keys("controls"):
+			moved[key] = file.get_value("controls", key)
+	controls.from_dict(moved)
 	for slot in SLOTS:
 		var section := "player%d" % (slot + 1)
 		if not file.has_section(section):
@@ -209,6 +216,9 @@ func save() -> bool:
 	file.set_value("audio", "ambience", snappedf(ambience_volume, 0.05))
 	file.set_value("audio", "music", snappedf(music_volume, 0.05))
 	file.set_value("audio", "announcer", snappedf(announcer_volume, 0.05))
+	var moved := controls.to_dict()
+	for key: String in moved:
+		file.set_value("controls", key, moved[key])
 	for slot in SLOTS:
 		var data := looks[slot].to_dict()
 		for key: String in data:

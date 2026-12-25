@@ -15,8 +15,9 @@ const SECOND_KEYS := [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_N, KEY_M, KEY_C
 	KEY_PERIOD, KEY_SLASH, KEY_7, KEY_9, KEY_8, KEY_0, KEY_U, KEY_O, KEY_B, KEY_Y, KEY_6]
 # Only replace the affected gamepad bindings. Keyboard and stick axes
 # remain usable alongside a Skill Stick pad in solo games.
-const PRO_PAD := {"hustle": JOY_BUTTON_LEFT_STICK, "brake": JOY_BUTTON_B,
-	"pass": -1, "flip": -1, "guard": -1, "vision": -1}
+## The button each takes on a Skill Stick pad, by the name Controls gives
+## it. Empty means the control has no button of its own in that layout.
+const PRO_PAD := {"hustle": "l3", "brake": "b", "pass": "", "flip": "", "guard": "", "vision": "lt"}
 var pro := false
 var role := SkateSkills.Role.TWO_WAY
 
@@ -67,6 +68,7 @@ func bind_input() -> void:
 	unbind_input()
 	if device == SOLO:
 		prefix = "solo_skill_"
+	var controls := Controls.live if Controls.live != null else Controls.new()
 	# Clone the project's gamepad bindings with an explicit device filter.
 	# Each button edge is then owned by exactly one seat, even during a pass.
 	for i in ACTIONS.size():
@@ -80,28 +82,23 @@ func bind_input() -> void:
 			key.physical_keycode = SECOND_KEYS[i]
 			InputMap.action_add_event(local, key)
 		else:
+			if device == WASD:
+				# The keys chosen in Settings, kept clear of the arrow-keys player.
+				for code in controls.seat_keys(action):
+					var key := InputEventKey.new()
+					key.physical_keycode = code as Key
+					InputMap.action_add_event(local, key)
 			for event in InputMap.action_get_events(action):
-				if device in [WASD, SOLO] and event is InputEventKey:
-					if device == SOLO or event.physical_keycode not in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
-						InputMap.action_add_event(local, event)
+				if device == SOLO and event is InputEventKey:
+					InputMap.action_add_event(local, event)
 				elif (device >= 0 or device == SOLO) and (event is InputEventJoypadButton or event is InputEventJoypadMotion):
 					if pro and PRO_PAD.has(action):
 						continue
 					var binding := event.duplicate() as InputEvent
 					binding.device = maxi(0, device)
 					InputMap.action_add_event(local, binding)
-			if pro and device != WASD and PRO_PAD.has(action):
-				if action == "vision":
-					var lt := InputEventJoypadMotion.new()
-					lt.axis = JOY_AXIS_TRIGGER_LEFT
-					lt.axis_value = 1
-					lt.device = maxi(0, device)
-					InputMap.action_add_event(local, lt)
-				elif PRO_PAD[action] >= 0:
-					var button := InputEventJoypadButton.new()
-					button.button_index = PRO_PAD[action]
-					button.device = maxi(0, device)
-					InputMap.action_add_event(local, button)
+			if pro and device != WASD and PRO_PAD.get(action, "") != "":
+				InputMap.action_add_event(local, controls.pad_event(PRO_PAD[action], maxi(0, device)))
 
 
 func unbind_input() -> void:

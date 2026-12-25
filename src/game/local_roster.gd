@@ -219,17 +219,24 @@ func rejoin(device: int) -> bool:
 
 func help_text() -> String:
 	var lines := PackedStringArray()
+	var controls := Controls.live if Controls.live != null else Controls.new()
 	if find_device(LocalPlayer.WASD) != null:
-		lines.append("WASD    SHOOT  Space     PASS  E     FLIP  F     HUSTLE  Shift     STOP  C")
+		lines.append("WASD    SHOOT  %s     PASS  %s     FLIP  %s     HUSTLE  %s     STOP  %s" % [
+			Controls.name_of(controls.seat_key("shoot")), Controls.name_of(controls.seat_key("pass")),
+			Controls.name_of(controls.seat_key("flip")), Controls.name_of(controls.seat_key("hustle")),
+			Controls.name_of(controls.seat_key("brake"))])
 	if find_device(LocalPlayer.ARROWS) != null:
 		lines.append("ARROWS    SHOOT  N     PASS  M     FLIP  ,     HUSTLE  .     STOP  /")
 	for player in players:
 		if player.device >= 0:
+			var on := func(id: String) -> String: return controls.button_name(id)
 			if pro:
-				lines.append("PAD    SHOOT  X     PASS  RT     VISION  LT     HUSTLE  L3     STOP  B")
+				lines.append("PAD    SHOOT  %s     PASS  %s     VISION  %s     HUSTLE  %s     STOP  %s" % [
+					on.call("x"), on.call("rt"), on.call("lt"), on.call("l3"), on.call("b")])
 			else:
-				lines.append("PAD    SHOOT  X     PASS  A     VISION  L3     HUSTLE  RT     STOP  LT")
+				lines.append("PAD    SHOOT  %s     PASS  %s     VISION  %s     HUSTLE  %s     STOP  %s" % [
+					on.call("x"), on.call("a"), on.call("l3"), on.call("rt"), on.call("lt")])
 			break
 	var mute := "V" if find_device(LocalPlayer.ARROWS) != null else "M"
-	lines.append("PAUSE  Esc / Start     MUTE  %s     HIDE  H" % mute)
+	lines.append("PAUSE  Esc / Start     MUTE  %s     HIDE  %s" % [mute, controls.key_name("toggle_help")])
 	return "\n".join(lines)

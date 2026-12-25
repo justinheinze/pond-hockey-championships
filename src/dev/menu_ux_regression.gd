@@ -373,6 +373,138 @@ func run() -> void:
 	await mouse_click(menu._hit_left[0].get_center())
 	check(locker.graphics == Scenery.Tier.BALANCED, "Balanced again for the rest of the suite")
 
+	# ------------------------------------------------- the Controls tab --
+	var keys: Controls = locker.controls
+	check(Controls.live == keys and not keys.changed() and Controls.default_key("shoot") == KEY_SPACE
+		and Controls.default_key("brake") == KEY_C and keys.key_name("hustle") == "Shift", "the controls start where the game puts them")
+	await mouse_click(menu._hit_tabs[3].get_center())
+	await frames(2)
+	check(menu.tab_index == 3 and menu.rows.size() == Controls.KEYS.size() + 3 and menu.rows[0] == "SHOWING|KEYBOARD"
+		and menu.rows[7] == "SHOOT  •  POKE|SPACE|key" and menu.rows[10] == "FLIP  •  TUCK|F|key"
+		and menu.rows[menu.rows.size() - 2] == "RESET TO DEFAULTS", "the Controls tab lists every key that can be moved")
+	check(menu._hit_rows[7].size.x > 0.0 and menu._hit_rows[20].size.x == 0.0, "a list longer than the panel shows a window of it")
+	for i in 20:
+		await tap(KEY_DOWN)
+	check(menu.index == 20 and menu._hit_rows[20].size.x > 0.0 and menu._hit_rows[2].size.x == 0.0, "and scrolls to keep the highlighted row in view")
+	for i in 13:
+		await tap(KEY_UP)
+	check(menu.index == 7 and menu.scout.begins_with("CHANGE KEY|") and "Space" in menu.scout, "a key's row says what the game came with")
+	await tap(KEY_ENTER)
+	check(menu.listening == 7 and menu.scout.begins_with("PRESS IT NOW|"), "choosing a row waits for a key")
+	await tap(KEY_ESCAPE)
+	check(menu.listening < 0 and menu.page == Clubhouse.Page.SETTINGS and keys.key("shoot") == KEY_SPACE,
+		"Escape calls that off without leaving the page")
+	await tap(KEY_ENTER)
+	await tap(KEY_M)
+	check(keys.key("shoot") == KEY_SPACE and "mutes" in menu.scout and not game.sound.muted, "a key the game keeps for itself is refused, and says why")
+	await tap(KEY_ENTER)
+	await tap(KEY_F)
+	check(keys.key("shoot") == KEY_F and keys.key("flip") == KEY_SPACE and menu.rows[7] == "SHOOT  •  POKE|F|key"
+		and menu.rows[10] == "FLIP  •  TUCK|SPACE|key" and "make room" in menu.scout, "a key already in use trades places with the one given up")
+	var shoot_keys := []
+	for event in InputMap.action_get_events("shoot"):
+		if event is InputEventKey:
+			shoot_keys.append(event.physical_keycode)
+	check(shoot_keys == [KEY_F] and InputMap.action_get_events("flip").any(func(e: InputEvent) -> bool: return e is InputEventKey and e.physical_keycode == KEY_SPACE),
+		"and the game listens for the new keys at once")
+	var moved := Locker.new()
+	moved.path = SAVE
+	check(moved.load_file() and moved.controls.key("shoot") == KEY_F and moved.controls.key("flip") == KEY_SPACE
+		and moved.controls.key("pass") == KEY_E, "moved keys are saved")
+	check("SHOOT|X   /   F   /   N" in "\n".join(FieldGuide.pages(false, keys)[3]) and "ONE-HAND TUCK|Y   /   Space   /   Comma" in "\n".join(FieldGuide.pages(false, keys)[1]),
+		"the Field Guide shows the keys as they now are")
+	# A spare key goes when another control is given it: Up no longer skates.
+	await tap(KEY_ENTER)
+	await tap(KEY_UP)
+	check(keys.key("shoot") == KEY_UP and not InputMap.action_get_events("move_up").any(func(e: InputEvent) -> bool: return e is InputEventKey and e.physical_keycode == KEY_UP)
+		and InputMap.action_get_events("move_up").any(func(e: InputEvent) -> bool: return e is InputEventKey and e.physical_keycode == KEY_W),
+		"a spare key, like an arrow for skating, is given up to the control that asks for it")
+	check(keys.crowds_second_keyboard() and keys.seat_key("shoot") == KEY_SPACE and keys.seat_key("flip") == KEY_F
+		and keys.seat_keys("move_up") == [KEY_W] and "arrow-keys player" in game._control_tip(7),
+		"a key that belongs to the arrow-keys player leaves Local Play's WASD player on the standard set")
+
+	# The gamepad: two buttons trade places.
+	for i in 7:
+		await tap(KEY_UP)
+	await tap(KEY_RIGHT)
+	check(menu.rows[0] == "SHOWING|GAMEPAD" and menu.rows.size() == Controls.BUTTONS.size() + 3 and menu.rows[3] == "SHOOT  •  POKE|X|key"
+		and menu.rows[6] == "HUSTLE  •  SAUCER|RB|key", "the gamepad list names what each button does in the layout in use")
+	for i in 3:
+		await tap(KEY_DOWN)
+	await tap(KEY_ENTER)
+	await tap(KEY_G)
+	check(keys.button("x") == "x" and "Keyboard" in menu.scout, "a key pressed for a button is turned away")
+	await tap(KEY_ENTER)
+	await hit(0, JOY_BUTTON_DPAD_UP)
+	check(keys.button("x") == "x" and "trade places" in menu.scout, "and so is a button that cannot be moved")
+	await tap(KEY_ENTER)
+	await hit(0, JOY_BUTTON_RIGHT_SHOULDER)
+	check(keys.button("x") == "rb" and keys.button("rb") == "x" and menu.rows[3] == "SHOOT  •  POKE|RB|key" and menu.rows[6] == "HUSTLE  •  SAUCER|X|key",
+		"pressing another button trades the two")
+	var on_pad := func(action: String, index: int) -> bool:
+		return InputMap.action_get_events(action).any(func(e: InputEvent) -> bool: return e is InputEventJoypadButton and e.button_index == index)
+	check(on_pad.call("shoot", JOY_BUTTON_RIGHT_SHOULDER) and not on_pad.call("shoot", JOY_BUTTON_X) and on_pad.call("pad_rb", JOY_BUTTON_X)
+		and on_pad.call("pad_x", JOY_BUTTON_RIGHT_SHOULDER) and on_pad.call("hustle", JOY_BUTTON_X) and on_pad.call("pass", JOY_BUTTON_A),
+		"everything the game asked of X is asked of RB, and the other way about")
+	await tap(KEY_DOWN)
+	await tap(KEY_DOWN)
+	await tap(KEY_DOWN)
+	await tap(KEY_DOWN)
+	await tap(KEY_ENTER)
+	axis(0, JOY_AXIS_TRIGGER_LEFT, 1.0)
+	await frames(3)
+	axis(0, JOY_AXIS_TRIGGER_LEFT, 0.0)
+	await frames(3)
+	check(menu.index == 7 and keys.button("lt") == "lt" and menu.listening < 0, "a trigger pulled for its own job changes nothing")
+	await tap(KEY_UP)
+	await tap(KEY_UP)
+	await tap(KEY_ENTER)
+	axis(0, JOY_AXIS_TRIGGER_LEFT, 1.0)
+	await frames(3)
+	axis(0, JOY_AXIS_TRIGGER_LEFT, 0.0)
+	await frames(3)
+	check(menu.index == 5 and keys.button("lb") == "lt" and keys.button("lt") == "lb"
+		and InputMap.action_get_events("modifier").any(func(e: InputEvent) -> bool: return e is InputEventJoypadMotion and e.axis == JOY_AXIS_TRIGGER_LEFT)
+		and on_pad.call("brake", JOY_BUTTON_LEFT_SHOULDER), "a trigger and a bumper can trade places too")
+	var pad_saved := Locker.new()
+	pad_saved.path = SAVE
+	check(pad_saved.load_file() and pad_saved.controls.button("x") == "rb" and pad_saved.controls.button("lb") == "lt"
+		and pad_saved.controls.button("a") == "a", "moved buttons are saved")
+	# A Skill Stick pad's own bindings follow the same trades.
+	var seat := LocalPlayer.new(0, 0)
+	seat.pro = true
+	keys.set_button("l3", "r3")
+	keys.apply()
+	seat.bind_input()
+	check(on_pad.call("seat0_hustle", JOY_BUTTON_RIGHT_STICK) and not on_pad.call("seat0_hustle", JOY_BUTTON_LEFT_STICK)
+		and InputMap.action_get_events("seat0_vision").any(func(e: InputEvent) -> bool: return e is InputEventJoypadButton and e.button_index == JOY_BUTTON_LEFT_SHOULDER and e.device == 0),
+		"a Skill Stick pad's hustle and vision follow the trades")
+	seat.unbind_input()
+	var wasd := LocalPlayer.new(1, LocalPlayer.WASD)
+	wasd.bind_input()
+	var wasd_shoot := []
+	for event in InputMap.action_get_events("seat1_shoot"):
+		wasd_shoot.append(event.physical_keycode)
+	check(wasd_shoot == [KEY_SPACE] and InputMap.action_get_events("seat1_move_up").size() == 1, "the WASD player is bound to the standard keys while the chosen ones crowd the arrows")
+	wasd.unbind_input()
+	check("PASS|A   /   E" in "\n".join(FieldGuide.pages(false, keys)[2]) and "SHOOT|RB   /   Up" in "\n".join(FieldGuide.pages(false, keys)[3])
+		and "MODIFIER|Hold LT" in "\n".join(FieldGuide.pages(false, keys)[1]), "the Field Guide follows the buttons as well")
+	# A save that has two controls on one key, or two jobs on one button, starts over.
+	var tangled := Controls.new()
+	tangled.from_dict({"key_shoot": KEY_E, "pad_x": "rb"})
+	check(not tangled.changed(), "a save with a key or a button doing two jobs is put back to the standard set")
+	for i in 20:
+		await tap(KEY_DOWN)
+	check(menu.rows[menu.index] == "BACK", "down wraps to the end of the list")
+	await tap(KEY_UP)
+	await tap(KEY_ENTER)
+	check(not keys.changed() and menu.rows[3] == "SHOOT  •  POKE|X|key" and on_pad.call("shoot", JOY_BUTTON_X)
+		and InputMap.action_get_events("move_up").size() == 4 and "back where the game" in menu.scout,
+		"Reset to Defaults puts every key and button back")
+	var back_home := Locker.new()
+	back_home.path = SAVE
+	check(back_home.load_file() and not back_home.controls.changed(), "and that is saved too")
+
 	# Click › arrow on POND row (row 0 of the Game tab).
 	await mouse_click(menu._hit_tabs[0].get_center())
 	await frames(2)
