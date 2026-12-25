@@ -37,6 +37,10 @@ void vertex() {
 	if (pin > 0.004) {
 		vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		vec3 world_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		// The cloth is pushed along the direction the rig keeps in TANGENT: the
+		// same one for every vertex at a place. Along a crease the normals of
+		// those vertices differ, and pushing each along its own tore the cloth.
+		vec3 push_nrm = normalize((MODEL_MATRIX * vec4(TANGENT, 0.0)).xyz);
 
 		// Aerodynamic traveling waves moving downstream along relative airflow.
 		float speed_k = clamp(airflow / 10.0, 0.14, 1.0);
@@ -54,7 +58,7 @@ void vertex() {
 
 		// Lateral flutter perpendicular to airflow + outward surface breath.
 		vec3 across = normalize(cross(flow_dir, vec3(0.0, 1.0, 0.0)) + vec3(0.001, 0.0, 0.0));
-		vec3 wave_disp = (world_nrm * (0.68 * ripple) + across * (0.45 * w1)) * (0.015 * speed_k);
+		vec3 wave_disp = (push_nrm * (0.68 * ripple) + across * (0.45 * w1)) * (0.015 * speed_k);
 
 		// Combine inertial lag (drag + turn flare + stop surge + stride bounce),
 		// rotational follow-through, and aerodynamic wave flutter.
@@ -63,11 +67,11 @@ void vertex() {
 
 		// Prevent loose hems & sleeves from clipping inward into pads/breezers.
 		float move_mag = length(cloth_lag) + abs(twist_lag) * 0.045 + 0.010 * speed_k;
-		float inward = dot(world_disp, world_nrm);
+		float inward = dot(world_disp, push_nrm);
 		if (inward < 0.0) {
-			world_disp -= world_nrm * (inward * 0.74);
+			world_disp -= push_nrm * (inward * 0.74);
 		}
-		world_disp += world_nrm * (min(move_mag, 0.095) * 0.26 * pin);
+		world_disp += push_nrm * (min(move_mag, 0.095) * 0.26 * pin);
 
 		mat3 inv_m = inverse(mat3(MODEL_MATRIX));
 		VERTEX += inv_m * world_disp;

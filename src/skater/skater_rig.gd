@@ -4,6 +4,8 @@ extends Skeleton3D
 ## parent-relative poses so the same rig handles live play and replay.
 enum { PELVIS, SPINE, CHEST, NECK, HEAD, THIGH, SHIN, BOOT, CLAVICLE, ARM, ELBOW, HAND, BEND }
 const SIDE := 8
+## Vertices closer together than a twentieth of a millimetre count as one place.
+const PUSH_GRID := 20000.0
 static var _meshes: Dictionary[String, ArrayMesh] = {}
 var _fits: Array[Dictionary] = []
 var _frames: Array[Transform3D] = []
@@ -91,10 +93,34 @@ func socket(index: int) -> BoneAttachment3D:
 func bind(part: MeshInstance3D, origin: int, joints: Array, kind: String) -> void:
 	var key := String(part.name)
 	if not _meshes.has(key):
-		var mesh := ArrayMesh.new()
-		for surface in part.mesh.get_surface_count():
-			var arrays := part.mesh.surface_get_arrays(surface)
-			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		_meshes[key] = _rebuilt(part.mesh, kind, joints.size())
+	part.mesh = _meshes[key]
+	var skin := Skin.new()
+	for joint: int in joints:
+		skin.add_bind(joint, get_bone_global_rest(joint).affine_inverse() * get_bone_global_rest(origin))
+	part.skin = skin
+	part.skeleton = NodePath("..")
+	_fits.append({"skin": skin, "origin": origin, "torso": kind == "torso"})
+
+
+## For cloth that rides on one joint and so is never bound, a toque or a cap:
+## gives it the same shared push directions the bound cloth gets.
+static func seamless(part: MeshInstance3D) -> void:
+	var key := "seamless:" + String(part.name)
+	if not _meshes.has(key):
+		_meshes[key] = _rebuilt(part.mesh, "", 0)
+	part.mesh = _meshes[key]
+
+
+## A copy of a part's mesh with what the game adds to it: for a bound part the
+## bones and weights of each vertex, and for cloth the way each vertex is pushed.
+static func _rebuilt(source: Mesh, kind: String, joint_count: int) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	var push := _cloth_push(source)
+	for surface in source.get_surface_count():
+		var arrays := source.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		if joint_count > 0:
 			var bones := PackedInt32Array()
 			var weights := PackedFloat32Array()
 			bones.resize(vertices.size() * 4)
@@ -122,21 +148,58 @@ func bind(part: MeshInstance3D, origin: int, joints: Array, kind: String) -> voi
 						w.x = smoothstep(-0.085, 0.085, p.y)
 						w.z = 0.35 * smoothstep(0.36, 0.45, -p.y)
 						w.y = 1.0 - w.x - w.z
-				for j in joints.size():
+				for j in joint_count:
 					bones[i * 4 + j] = j
 					weights[i * 4 + j] = w[j]
 			arrays[Mesh.ARRAY_BONES] = bones
 			arrays[Mesh.ARRAY_WEIGHTS] = weights
-			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], _lods(part.mesh, surface))
-			mesh.surface_set_material(surface, part.mesh.surface_get_material(surface))
-		_meshes[key] = mesh
-	part.mesh = _meshes[key]
-	var skin := Skin.new()
-	for joint: int in joints:
-		skin.add_bind(joint, get_bone_global_rest(joint).affine_inverse() * get_bone_global_rest(origin))
-	part.skin = skin
-	part.skeleton = NodePath("..")
-	_fits.append({"skin": skin, "origin": origin, "torso": kind == "torso"})
+		if not push[surface].is_empty():
+			arrays[Mesh.ARRAY_TANGENT] = push[surface]
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], _lods(source, surface))
+		mesh.surface_set_material(surface, source.surface_get_material(surface))
+	return mesh
+
+
+## The way loose cloth is pushed, for each surface of a mesh that is cloth (and
+## nothing for the others): per vertex, the average normal of every vertex at
+## that place, kept where a tangent would be so the rig turns it with the cloth.
+## A crease splits one place into vertices with different normals. The cloth
+## shader used to move each along its own, so they came apart and the cloth
+## tore open along every crease; moved along this they stay together.
+static func _cloth_push(source: Mesh) -> Array[PackedFloat32Array]:
+	var push: Array[PackedFloat32Array] = []
+	var cloth: Array[bool] = []
+	for surface in source.get_surface_count():
+		var material := source.surface_get_material(surface)
+		var key := String(material.resource_name) if material != null else ""
+		push.append(PackedFloat32Array())
+		cloth.append(key in SkaterVisual.CLOTH_PARTS or key in SkaterVisual.HEAD_CLOTH)
+	if true not in cloth:
+		return push
+	# Vertices of every surface count: a stripe is a surface of its own, and
+	# its edge is as much a place the cloth can part as a crease is.
+	var sums: Dictionary[Vector3i, Vector3] = {}
+	var places: Array[PackedVector3Array] = []
+	var normals: Array[PackedVector3Array] = []
+	for surface in source.get_surface_count():
+		var arrays := source.surface_get_arrays(surface)
+		places.append(arrays[Mesh.ARRAY_VERTEX])
+		normals.append(arrays[Mesh.ARRAY_NORMAL])
+		for i in places[surface].size():
+			var cell := Vector3i((places[surface][i] * PUSH_GRID).round())
+			sums[cell] = sums.get(cell, Vector3.ZERO) + normals[surface][i]
+	for surface in source.get_surface_count():
+		if not cloth[surface]:
+			continue
+		push[surface].resize(places[surface].size() * 4)
+		for i in places[surface].size():
+			var shared: Vector3 = sums[Vector3i((places[surface][i] * PUSH_GRID).round())]
+			var way := shared.normalized() if shared.length_squared() > 0.0001 else normals[surface][i]
+			push[surface][i * 4] = way.x
+			push[surface][i * 4 + 1] = way.y
+			push[surface][i * 4 + 2] = way.z
+			push[surface][i * 4 + 3] = 1.0
+	return push
 
 
 ## The simpler index lists Godot made for this surface on import, keyed by the

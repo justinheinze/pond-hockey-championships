@@ -60,6 +60,34 @@ func enclosed(node: MeshInstance3D) -> float:
 	return total
 
 
+## Names what would let loose cloth tear: a cloth surface with no push
+## directions, or one place whose vertices are pushed different ways.
+func cloth_tears(v: SkaterVisual) -> Array:
+	var torn := []
+	for part: MeshInstance3D in v.find_children("*", "MeshInstance3D", true, false):
+		var pushes: Dictionary[Vector3i, Vector3] = {}
+		for surface in part.mesh.get_surface_count():
+			var material := part.get_active_material(surface) as ShaderMaterial
+			if material == null or material.shader != SkaterVisual.CLOTH_SHADER:
+				continue
+			var arrays := part.mesh.surface_get_arrays(surface)
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			if arrays[Mesh.ARRAY_TANGENT] == null:
+				torn.append("%s surface %d has no push directions" % [part.name, surface])
+				continue
+			var push: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
+			var apart := 0
+			for i in vertices.size():
+				var cell := Vector3i((vertices[i] * SkaterRig.PUSH_GRID).round())
+				var way := Vector3(push[i * 4], push[i * 4 + 1], push[i * 4 + 2])
+				if pushes.has(cell) and pushes[cell].distance_to(way) > 0.01:
+					apart += 1
+				pushes[cell] = way
+			if apart > 0:
+				torn.append("%s surface %d splits at %d vertices" % [part.name, surface, apart])
+	return torn
+
+
 func grip_fits(skater: Skater, resting := false) -> bool:
 	var v := visual(skater)
 	var side := skater.stick_side
@@ -212,6 +240,8 @@ func run() -> void:
 	check(game.mode == game.Mode.LOCKER and game.menu.page == Clubhouse.Page.LOCKER and doll != null, "clubhouse opens the locker room")
 	check(doll.frozen and game.camera.showcase == doll and Skater.all.size() == 1 and game._brains.is_empty(), "one skater stands for the camera")
 	check(grip_fits(doll, true), "right shot seats the knob under the left palm")
+	var torn := cloth_tears(visual(doll))
+	check(torn.is_empty(), "loose cloth is pushed one way at each place, so it cannot tear " + str(torn))
 	var parts := visual(doll).pose_nodes()
 	check(visual(doll)._shaft in parts and visual(doll)._gloves[0] in parts and visual(doll)._gloves[1] in parts,
 		"replays record the rigid stick and both gloves")

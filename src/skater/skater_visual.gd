@@ -1753,16 +1753,22 @@ func _adopt(parts: Dictionary, part_name: String, parent: Node3D) -> Node3D:
 	part.owner = null
 	parent.add_child(part)
 	part.transform = Transform3D.IDENTITY
+	var cloth := false
 	for surface in part.mesh.get_surface_count():
 		var material := part.mesh.surface_get_material(surface)
 		if material == null:
 			continue
 		var key := String(material.resource_name)
+		cloth = cloth or key in CLOTH_PARTS or key in HEAD_CLOTH
 		if not PAINTED.has(key) and key not in ["pants", "eye", "palm", "steel", "quarter"]:
 			continue
 		if not _paint.has(key):
 			_paint[key] = _make_material(key, material)
 		part.set_surface_override_material(surface, _paint[key])
+	# Bound cloth already knows which way each vertex is pushed; a hat does not.
+	# (A mesh with shape keys is left alone: rebuilding it would drop them.)
+	if cloth and part.skin == null and part.mesh.get_blend_shape_count() == 0:
+		SkaterRig.seamless(part)
 	return part
 
 
