@@ -37,8 +37,15 @@ func run() -> void:
 	var locker: Locker = game.locker
 
 	# ------------------------------------------------------------- the ponds --
-	var chips := named(rink, "ShovelChips") as MultiMeshInstance3D
-	check(chips != null and chips.multimesh.instance_count > 0, "snow chips use one instanced mesh around the banks")
+	var chips := named(rink, "ShovelChips")
+	var chip_patches := chips.find_children("*", "MultiMeshInstance3D", true, false) if chips != null else []
+	var chip_count := 0
+	var chip_meshes := {}
+	for patch: MultiMeshInstance3D in chip_patches:
+		chip_count += patch.multimesh.instance_count
+		chip_meshes[patch.multimesh.mesh] = true
+	check(chip_patches.size() > 4 and chip_count > 500 and chip_meshes.size() == 1,
+		"snow chips are one instanced mesh, drawn in patches around the banks")
 	var names := {}
 	var complete := true
 	for which in Pond.COUNT:

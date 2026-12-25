@@ -40,6 +40,8 @@ const SKY_LIGHT_EVERY := 4.0
 ## Snow starts this high, over a patch this far in front of the camera.
 const SNOW_CEILING := 13.0
 const SNOW_AHEAD := 19.0
+## How wide a patch of scattered trees is, in metres. See `_scatter`.
+const TREE_PATCH := 24.0
 const NAVY := Color("122741")
 const RED := Color("b32232")
 const CREAM := Color("fff2db")
@@ -1156,6 +1158,10 @@ func _pine_mesh() -> ArrayMesh:
 ## anywhere `blocked` says no. Trees are grouped into patches so the ones
 ## outside the camera's view are culled together; distant patches skip shadow
 ## passes where their shadows cannot reach the rink or visible bank.
+##
+## A patch is drawn whole or not at all. The broadcast camera sees a strip of
+## bank some 30 m deep, so a patch much bigger than that drags in trees a long
+## way behind the ones in frame.
 func _scatter(node_name: String, mesh: Mesh, count: int, area: Rect2, blocked: Callable, sizes := Vector2(0.8, 1.7), shadows := true) -> void:
 	var near_patches: Dictionary[Vector2i, Array] = {}
 	var far_patches: Dictionary[Vector2i, Array] = {}
@@ -1168,7 +1174,7 @@ func _scatter(node_name: String, mesh: Mesh, count: int, area: Rect2, blocked: C
 			continue
 		var s := _rng.randf_range(sizes.x, sizes.y)
 		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.9, 1.25), s))
-		var cell := Vector2i((Vector2(p.x, p.z) / 56.0).floor())
+		var cell := Vector2i((Vector2(p.x, p.z) / TREE_PATCH).floor())
 		var casts := shadows and absf(p.x) < 56.0 and p.z > -48.0
 		var target := near_patches if casts else far_patches
 		if not target.has(cell):

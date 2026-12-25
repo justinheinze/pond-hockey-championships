@@ -110,6 +110,23 @@ static func copies(parent: Node3D, node_name: String, mesh: Mesh, spots: Array, 
 	return node
 
 
+## Many copies of one mesh, drawn a patch at a time. A batch of copies is
+## drawn whole or not at all, so one batch spread around the pond is always
+## drawn in full. Patches `cell` metres square let the camera, and each shadow
+## pass, skip the ones it cannot see.
+static func patches(parent: Node3D, node_name: String, mesh: Mesh, spots: Array, cell: float, shadows := true) -> Node3D:
+	var by_cell: Dictionary[Vector2i, Array] = {}
+	for spot: Transform3D in spots:
+		var key := Vector2i((Vector2(spot.origin.x, spot.origin.z) / cell).floor())
+		if not by_cell.has(key):
+			by_cell[key] = []
+		by_cell[key].append(spot)
+	var holder := group(parent, node_name)
+	for part: Array in by_cell.values():
+		copies(holder, "Patch", mesh, part, shadows)
+	return holder
+
+
 static func snow_shadows(parent: Node3D, spots: Array) -> void:
 	var ground := PlaneMesh.new()
 	ground.size = Vector2.ONE

@@ -15,6 +15,10 @@ signal goal_scored(goal: Goal)
 ## Pucks lifted higher than this clear the snowbank and are lost.
 @export var bank_height := 0.45
 
+## The clods a shovel leaves on the banks are drawn in patches this wide, in
+## metres, so only the stretch of bank in frame is drawn.
+const CHIP_PATCH := 11.0
+
 var goals: Array[Goal] = []
 var marks: IceMarks
 var _ice: ShaderMaterial
@@ -211,7 +215,7 @@ func _build_banks() -> void:
 	add_child(banks)
 	var clod := Kit.ball(1.0, 1.5, 6)
 	clod.material = make_snow_material()
-	Kit.copies(banks, "ShovelChips", clod, chips, false)
+	Kit.patches(banks, "ShovelChips", clod, chips, CHIP_PATCH, false)
 
 
 ## Colliders: low banks stop a sliding puck, tall invisible walls stop skaters.
