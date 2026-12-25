@@ -58,8 +58,12 @@ func run() -> void:
 	for i in 3:
 		await tap(KEY_DOWN)
 	await tap(KEY_ENTER)
-	check(game.menu.page == Clubhouse.Page.SETTINGS and game.menu.rows.size() == 9 and game.menu.rows[0] == "ON-ICE SFX|100%"
-		and not sound.preview_music, "settings page opens on on-ice sfx at 100%")
+	check(game.menu.page == Clubhouse.Page.SETTINGS and game.menu.tabs == ["GAME", "PICTURE", "SOUND", "CONTROLS"]
+		and game.menu.tab_index == 0, "settings opens on its first tab")
+	await tap(KEY_E)
+	await tap(KEY_E)
+	check(game.menu.tab_index == 2 and game.menu.rows.size() == 5 and game.menu.rows[0] == "ON-ICE SFX|100%"
+		and not sound.preview_music, "the sound tab opens on on-ice sfx at 100%")
 
 	await tap(KEY_LEFT)
 	await tap(KEY_LEFT)

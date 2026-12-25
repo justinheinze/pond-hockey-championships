@@ -32,6 +32,9 @@ const LOCKER_GROUPS := [
 ]
 const BUILDER_TABS := ["CLUB", "LINEUP"]
 const GUIDE_TABS := ["SKATING", "HANDS", "PASSING", "SHOOTING", "ARCADE"]
+const SETTINGS_TABS := ["GAME", "PICTURE", "SOUND", "CONTROLS"]
+## What Frame Rate steps through. Those a screen cannot show are left out.
+const FRAME_RATES := [RenderScale.AUTO, 30, 60, 90, 120, RenderScale.SCREEN, RenderScale.UNLIMITED]
 const TROPHIES_A_PAGE := 7
 ## Numbers the computer's skaters wear, in order, skipping any a person has taken.
 const NUMBERS := [7, 12, 23, 9, 14, 19, 4, 27, 16, 88]
@@ -82,6 +85,15 @@ var _locker_slot := 0
 var _locker_row := 0
 var _locker_tab := 0
 var _builder_tab := 0
+var _settings_tab := 0
+## True when the engine started with the drawing on a thread of its own.
+var _threaded := false
+## Set where the game would have closed and reopened, in a test that must not.
+var _restart_asked := false
+var _benchmark: Benchmark
+## --benchmark: run the Settings benchmark as the game opens, print it, quit.
+var _bench_and_quit := false
+var _bench_result := {}
 var _play_index := 0
 var _practice_index := 0
 var _clubhouse_index := 0
@@ -265,6 +277,9 @@ func _ready() -> void:
 			# Every capture draws the same full-size picture unless told otherwise.
 			if not scenery.resolution.pinned:
 				scenery.resolution.hold(1.0)
+			scenery.resolution.lasting = true
+		elif arg == "--benchmark":
+			_bench_and_quit = true
 		elif arg.begins_with("--bench="):
 			var bench := Bench.new()
 			bench.setup(args, self)
@@ -296,7 +311,13 @@ func _ready() -> void:
 		for arg in args:
 			if arg.begins_with("--graphics="):
 				locker.graphics = maxi(0, Scenery.QUALITY.find(arg.trim_prefix("--graphics=").to_upper()))
+	_threaded = not RenderingServer.is_on_render_thread()
 	_apply_picture()
+	if locker.path == Locker.DEFAULT_PATH and not locker.sized_up and not scenery.resolution.pinned:
+		var look := FirstLook.new()
+		look.sizing = scenery.resolution
+		look.decided.connect(_on_first_look)
+		add_child(look)
 	sound.apply_volumes(locker.sfx_volume, locker.ambience_volume, locker.music_volume)
 	announcer.apply_volume(locker.announcer_volume)
 	Team.customs = locker.clubs
@@ -333,6 +354,8 @@ func _ready() -> void:
 					break
 	else:
 		_start(Mode.ATTRACT)
+		if _bench_and_quit:
+			get_tree().create_timer(2.0).timeout.connect(_run_benchmark)
 		var pending_lobby := steam.take_pending_lobby()
 		# Straight to a lobby, for trying online play on one desk or launching from a Steam invite.
 		if go_online == "--host":
@@ -1394,6 +1417,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.toggle_help()
 			return
 
+	if is_instance_valid(_benchmark):
+		if event.is_action_pressed("quit") or Clubhouse.button(event, JOY_BUTTON_B) or Clubhouse.button(event, JOY_BUTTON_START):
+			_stop_benchmark()
+		return
 	if menu.visible or _is_demo or _sim_left > 0:
 		return
 	if roster.local and event is InputEventJoypadButton and roster.find_device(event.device) == null:
@@ -1497,23 +1524,189 @@ func _apply_picture() -> void:
 	scenery.set_quality(locker.graphics)
 	camera.use_lens = scenery.drawn_quality() >= Scenery.Tier.BALANCED
 	scenery.resolution.choose(locker.resolution)
+	scenery.resolution.pace(locker.frame_rate, locker.vsync)
 	scenery.sync_picture()
 	camera.sync_lens()
+	hud.counter.sizing = scenery.resolution
+	hud.counter.preset = Scenery.QUALITY[scenery.drawn_quality()]
+	if hud.counter.visible != locker.frame_counter:
+		hud.counter.show_counter(locker.frame_counter)
 
 
+## The Frame Rate choices that mean something on this screen, with V-Sync as
+## it is set: a screen cannot show more frames than it refreshes, and without
+## V-Sync there is nothing for "unlimited" to be held back by.
+func _frame_rates() -> Array:
+	var out := []
+	for rate: int in FRAME_RATES:
+		if locker.vsync and (rate == RenderScale.UNLIMITED or rate > scenery.resolution.refresh() + 0.5):
+			continue
+		out.append(rate)
+	return out
+
+
+static func _frame_rate_name(rate: int) -> String:
+	match rate:
+		RenderScale.AUTO: return "AUTO"
+		RenderScale.SCREEN: return "SCREEN"
+		RenderScale.UNLIMITED: return "UNLIMITED"
+	return str(rate)
+
+
+## A whole number of frames a second where there is one, a tenth otherwise.
+static func _rate_text(rate: float) -> String:
+	return "%d" % roundi(rate) if absf(rate - roundf(rate)) < 0.05 else "%.1f" % rate
+
+
+## True when something chosen in Settings waits for the game to be reopened:
+## Lite, which another renderer draws, and the thread the drawing runs on.
+func _restart_pending() -> bool:
+	return scenery.drawn_quality() != locker.graphics or locker.render_thread != _threaded
+
+
+## Close the game and open it again as it was started.
+func _restart() -> void:
+	locker.save()
+	if _in_script:
+		_restart_asked = true
+		return
+	# The engine keeps what came after "--" apart: the game's own switches.
+	var args := OS.get_cmdline_args()
+	if not OS.get_cmdline_user_args().is_empty():
+		args.append("--")
+		args.append_array(OS.get_cmdline_user_args())
+	OS.set_restart_on_exit(true, args)
+	_quit_game()
+
+
+## The first few seconds on a new computer have been timed (see FirstLook).
+func _on_first_look(preset: int, balanced_ms: float) -> void:
+	# The player got to Settings first: their choice stands.
+	if locker.sized_up:
+		return
+	locker.sized_up = true
+	print("first look: Balanced takes %.1f ms a frame here; starting on %s" % [balanced_ms, Scenery.QUALITY[preset]])
+	if preset != locker.graphics:
+		locker.graphics = preset
+		_apply_picture()
+		var name_of: String = Scenery.QUALITY[preset].capitalize()
+		if preset == Scenery.Tier.LITE:
+			hud.show_banner("PICTURE SET TO LITE", "The best fit for this computer. It starts the next time the game is opened", 6.0)
+		else:
+			hud.show_banner("PICTURE SET TO " + name_of.to_upper(), "The best fit for this computer. Change it in Settings", 5.0)
+		if menu.visible and menu.page == Clubhouse.Page.SETTINGS:
+			_settings_menu(menu.index)
+	locker.save()
+
+
+# -------------------------------------------------------------------- benchmark --
+
+func _run_benchmark() -> void:
+	if is_instance_valid(_benchmark):
+		return
+	_benchmark = Benchmark.new()
+	_benchmark.scenery = scenery
+	_benchmark.share = locker.resolution if locker.resolution > 0.0 else scenery.resolution.sharp_share()
+	_benchmark.apply = func(preset: int) -> void:
+		scenery.set_quality(preset)
+		camera.use_lens = scenery.drawn_quality() >= Scenery.Tier.BALANCED
+		scenery.sync_picture()
+		camera.sync_lens()
+	_benchmark.progressed.connect(func(preset: int, step: int, steps: int) -> void:
+		hud.show_banner("BENCHMARK", "%s    •    %d of %d    •    Esc to stop" % [Scenery.QUALITY[preset], step, steps],
+			Benchmark.WARM_UP + Benchmark.WATCH + 1.0))
+	_benchmark.finished.connect(_on_benchmark)
+	menu.close()
+	add_child(_benchmark)
+	_benchmark.start()
+
+
+func _stop_benchmark() -> void:
+	if not is_instance_valid(_benchmark):
+		return
+	_benchmark.cancel()
+	_benchmark = null
+	hud.hide_banner()
+	_apply_picture()
+	_settings_menu(0)
+
+
+func _on_benchmark(result: Dictionary) -> void:
+	_benchmark = null
+	_bench_result = result
+	hud.hide_banner()
+	_apply_picture()
+	if _bench_and_quit:
+		print(Benchmark.as_text(result, "%s, %s" % [RenderingServer.get_video_adapter_name(), OS.get_name()]))
+		_quit_game()
+		return
+	_benchmark_page()
+
+
+func _benchmark_page(row := -1) -> void:
+	var options := []
+	var best: int = _bench_result.best
+	for line: Dictionary in _bench_result.rows:
+		options.append("%s|%s%d FPS%s" % [Scenery.QUALITY[line.preset], "" if line.measured else "ABOUT ", roundi(line.fps),
+			"  •  BEST FIT" if line.preset == best else ""])
+	if best != locker.graphics:
+		options.append("USE " + Scenery.QUALITY[best])
+	options.append("COPY RESULTS")
+	options.append("BACK")
+	var drawn: Vector2i = _bench_result.drawn
+	# Open on the offer to switch if there is one, and on the way out if not.
+	var opens_on := options.size() - 3 if best != locker.graphics else options.size() - 1
+	menu.show_page(Clubhouse.Page.BENCH, "BENCHMARK", options, opens_on if row < 0 else row,
+		"Timed at %d × %d with V-Sync off and no frame cap" % [drawn.x, drawn.y], "SETTINGS    /    BENCHMARK")
+	_refresh_tip()
+
+
+func _benchmark_choose(row: int, label: String) -> void:
+	if label.begins_with("USE "):
+		locker.graphics = _bench_result.best
+		locker.sized_up = true
+		_apply_picture()
+		locker.save()
+		_benchmark_page(menu.rows.size() - 3)
+	elif label == "COPY RESULTS":
+		DisplayServer.clipboard_set(Benchmark.as_text(_bench_result, "%s, %s" % [
+			RenderingServer.get_video_adapter_name(), OS.get_name()]))
+		hud.show_toast("RESULTS COPIED")
+	elif label == "BACK":
+		_settings_menu(0)
+	else:
+		menu.index = row
+		_refresh_tip()
+
+
+## Settings, a tab at a time. Opened from the pause menu it leaves out what
+## cannot change with a game under way.
 func _settings_menu(row := 0) -> void:
 	var paused_in_game := get_tree().paused
 	var options := []
-	if not paused_in_game:
-		options.append("POND|" + scenery.pond.name)
-	options.append("ON-ICE SFX|%d%%" % roundi(locker.sfx_volume * 100.0))
-	options.append("LAKE AMBIENCE|%d%%" % roundi(locker.ambience_volume * 100.0))
-	options.append("CLUBHOUSE MUSIC|%d%%" % roundi(locker.music_volume * 100.0))
-	options.append("ANNOUNCERS|%d%%" % roundi(locker.announcer_volume * 100.0))
-	options.append("GAMEPAD|" + ("SKILL STICK" if roster.pro else "CLASSIC"))
-	options.append("CAMERA|" + BroadcastCamera.VIEWS[camera.view])
-	options.append("GRAPHICS|" + Scenery.QUALITY[locker.graphics])
-	options.append("RESOLUTION|" + ("AUTO" if locker.resolution <= 0.0 else "%d%%" % roundi(locker.resolution * 100.0)))
+	match SETTINGS_TABS[_settings_tab]:
+		"GAME":
+			if not paused_in_game:
+				options.append("POND|" + scenery.pond.name)
+			options.append("CAMERA|" + BroadcastCamera.VIEWS[camera.view])
+			options.append("GAMEPAD|" + ("SKILL STICK" if roster.pro else "CLASSIC"))
+		"PICTURE":
+			options.append("GRAPHICS|" + Scenery.QUALITY[locker.graphics])
+			options.append("RESOLUTION|" + ("AUTO" if locker.resolution <= 0.0 else "%d%%" % roundi(locker.resolution * 100.0)))
+			options.append("V-SYNC|" + ("ON" if locker.vsync else "OFF"))
+			options.append("FRAME RATE|" + _frame_rate_name(locker.frame_rate))
+			options.append("FRAME COUNTER|" + ("ON" if locker.frame_counter else "OFF"))
+			options.append("THREADED DRAWING|" + ("ON" if locker.render_thread else "OFF"))
+			# Neither is for the middle of a game: one closes it, one takes the ice over.
+			if not paused_in_game and not net.active():
+				if _restart_pending():
+					options.append("RESTART NOW")
+				options.append("RUN BENCHMARK")
+		"SOUND":
+			options.append("ON-ICE SFX|%d%%" % roundi(locker.sfx_volume * 100.0))
+			options.append("LAKE AMBIENCE|%d%%" % roundi(locker.ambience_volume * 100.0))
+			options.append("CLUBHOUSE MUSIC|%d%%" % roundi(locker.music_volume * 100.0))
+			options.append("ANNOUNCERS|%d%%" % roundi(locker.announcer_volume * 100.0))
 	options.append("BACK")
 	row = clampi(row, 0, options.size() - 1)
 	var label: String = str(options[row]).split("|")[0]
@@ -1521,8 +1714,14 @@ func _settings_menu(row := 0) -> void:
 	var key_label := "V" if _mute_key() == KEY_V else "M"
 	var sub := "Mute anytime with %s%s" % [key_label, "    •    MUTED" if sound.muted else ""]
 	var crumb := ("PAUSED" if paused_in_game else "MAIN") + "    /    SETTINGS"
-	menu.show_page(Clubhouse.Page.SETTINGS, "SETTINGS", options, row, sub, crumb)
+	menu.show_page(Clubhouse.Page.SETTINGS, "SETTINGS", options, row, sub, crumb, SETTINGS_TABS.duplicate(), _settings_tab)
 	_refresh_tip()
+
+
+## Settings opened afresh, on its first tab.
+func _open_settings() -> void:
+	_settings_tab = 0
+	_settings_menu(0)
 
 
 func _lobby() -> void:
@@ -1626,7 +1825,27 @@ func _adjust(row: int, step: int) -> void:
 				locker.save()
 			"GRAPHICS":
 				locker.graphics = posmod(locker.graphics + step, Scenery.QUALITY.size())
+				locker.sized_up = true
 				_apply_picture()
+				locker.save()
+			"V-SYNC":
+				locker.vsync = not locker.vsync
+				# With V-Sync on, the screen's own rate is as unlimited as it gets.
+				if locker.frame_rate not in _frame_rates():
+					locker.frame_rate = RenderScale.SCREEN
+				_apply_picture()
+				locker.save()
+			"FRAME RATE":
+				var rates := _frame_rates()
+				locker.frame_rate = rates[posmod(maxi(0, rates.find(locker.frame_rate)) + step, rates.size())]
+				_apply_picture()
+				locker.save()
+			"FRAME COUNTER":
+				locker.frame_counter = not locker.frame_counter
+				_apply_picture()
+				locker.save()
+			"THREADED DRAWING":
+				locker.render_thread = not locker.render_thread
 				locker.save()
 			"RESOLUTION":
 				# Tenths of the window, from half to all of it. One notch below
@@ -2136,6 +2355,11 @@ func _on_tab_changed(tab: int) -> void:
 			_guide(tab)
 		Clubhouse.Page.TROPHIES:
 			_trophies(tab)
+		Clubhouse.Page.SETTINGS:
+			sound.preview_music = false
+			announcer.stop()
+			_settings_tab = posmod(tab, SETTINGS_TABS.size())
+			_settings_menu(0)
 
 
 func _on_drag_spin(delta_x: float) -> void:
@@ -2155,7 +2379,7 @@ func _choose(row: int) -> void:
 				"PLAY": _play_menu(_play_index)
 				"PRACTICE": _practice_menu(_practice_index)
 				"CLUBHOUSE": _clubhouse_menu(_clubhouse_index)
-				"SETTINGS": _settings_menu(0)
+				"SETTINGS": _open_settings()
 				_: _quit_game()
 		Clubhouse.Page.PLAY:
 			_play_index = row
@@ -2224,10 +2448,13 @@ func _choose(row: int) -> void:
 				_:
 					_title()
 		Clubhouse.Page.SETTINGS:
-			if label == "BACK":
-				_back()
-			else:
-				_adjust(row, 1)
+			match label:
+				"BACK": _back()
+				"RESTART NOW": _restart()
+				"RUN BENCHMARK": _run_benchmark()
+				_: _adjust(row, 1)
+		Clubhouse.Page.BENCH:
+			_benchmark_choose(row, label)
 		Clubhouse.Page.LOCKER:
 			if label == "DONE":
 				_clubhouse_menu(0)
@@ -2345,7 +2572,7 @@ func _choose(row: int) -> void:
 				_guide(0)
 				return
 			if label == "SETTINGS":
-				_settings_menu(0)
+				_open_settings()
 				return
 			_resume()
 			if label == "LEAVE GAME":
@@ -2397,6 +2624,8 @@ func _back() -> void:
 				_show_pause()
 			else:
 				_title()
+		Clubhouse.Page.BENCH:
+			_settings_menu(0)
 		Clubhouse.Page.GUIDE:
 			if get_tree().paused:
 				_show_pause()
@@ -2599,8 +2828,51 @@ func _refresh_tip() -> void:
 					menu.scout = "PICTURE SIZE|%d × %d. 100%% draws every pixel; go back to Auto if play turns choppy" % [drawn.x, drawn.y]
 			"GAMEPAD":
 				menu.scout = "GAMEPAD LAYOUT|Classic uses RT hustle & A pass; Skill Stick uses RT pass & LT vision"
+			"V-SYNC":
+				menu.scout = "V-SYNC|On: each frame waits for the screen, so the picture never tears" if locker.vsync \
+					else "V-SYNC|Off: frames show the moment they are drawn. Quicker to respond, but the picture can tear"
+			"FRAME RATE":
+				var top := _rate_text(scenery.resolution.top_rate())
+				match locker.frame_rate:
+					RenderScale.AUTO:
+						menu.scout = "FRAME RATE|Auto: %s frames a second, the fastest this screen shows evenly up to 75" % top
+					RenderScale.SCREEN:
+						menu.scout = "FRAME RATE|Every refresh of this screen: %s frames a second" % top
+					RenderScale.UNLIMITED:
+						menu.scout = "FRAME RATE|As many frames as the graphics card can draw. Uses the most power"
+					_:
+						menu.scout = "FRAME RATE|At most %d frames a second%s" % [locker.frame_rate,
+							"" if top == str(locker.frame_rate) else ": %s here, which this screen shows evenly" % top]
+			"FRAME COUNTER":
+				menu.scout = "FRAME COUNTER|Frames a second, the slowest frame and the picture's size, in the top corner"
+			"THREADED DRAWING":
+				if locker.render_thread != _threaded:
+					menu.scout = "EXPERIMENTAL|%s the next time the game is opened" % ("Starts" if locker.render_thread else "Stops")
+				else:
+					menu.scout = "EXPERIMENTAL|Draws on a second processor core. May help an older processor; turn it off if anything misbehaves"
+			"RESTART NOW":
+				menu.scout = "RESTART NOW|Closes the game and opens it again with the picture settings chosen"
+			"RUN BENCHMARK":
+				menu.scout = "RUN BENCHMARK|Times each preset on this pond for a few seconds and says which fits this computer"
 			_:
 				menu.scout = ""
+		menu.queue_redraw()
+		return
+	if menu.page == Clubhouse.Page.BENCH:
+		var best: int = _bench_result.get("best", locker.graphics)
+		if label.begins_with("USE "):
+			menu.scout = "BEST FIT|The highest preset that held sixty frames a second with room to spare"
+		elif label == "COPY RESULTS":
+			menu.scout = "COPY RESULTS|Puts the figures on the clipboard, with the graphics card's name"
+		elif label == "LITE" and not Scenery.lite_renderer():
+			menu.scout = "LITE|Worked out from Performance: another renderer draws it. Switch to Lite, restart and run again to time it"
+		elif label in Scenery.QUALITY and Scenery.lite_renderer() and label != "LITE":
+			menu.scout = "%s|Worked out from Lite: another renderer draws it. Switch, restart and run again to time it" % label
+		elif label in Scenery.QUALITY:
+			var line: Dictionary = _bench_result.rows[Scenery.QUALITY.find(label)]
+			menu.scout = "%s|%d frames a second on average; the slowest hundredth of them ran at %d" % [label, roundi(line.fps), roundi(line.low)]
+		else:
+			menu.scout = "BEST FIT: %s|Sixty frames a second with room to spare" % Scenery.QUALITY[best]
 		menu.queue_redraw()
 		return
 	if menu.page == Clubhouse.Page.TITLE:

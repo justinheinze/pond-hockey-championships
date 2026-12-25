@@ -22,9 +22,11 @@ func check(ok: bool, what: String) -> void:
 ## Play `seconds` on a chip. `busy` is a spell, in seconds from and to, when
 ## everything costs half as much again. `chosen` is the Resolution slider, 0
 ## for Auto. Returns where the governor ended up.
-func play(size: Vector2i, refresh: float, fixed: float, per_million: float, seconds := 60.0, busy := Vector2(-1, -1), chosen := 0.0) -> Dictionary:
+func play(size: Vector2i, refresh: float, fixed: float, per_million: float, seconds := 60.0, busy := Vector2(-1, -1), chosen := 0.0,
+		limit := RenderScale.AUTO, synced := true) -> Dictionary:
 	var governor := RenderScale.new()
 	governor.begin(size, refresh)
+	governor.pace(limit, synced)
 	governor.choose(chosen)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 612
@@ -37,7 +39,8 @@ func play(size: Vector2i, refresh: float, fixed: float, per_million: float, seco
 		var took := (fixed + per_million * millions * governor.scale * governor.scale) * heavy * rng.randf_range(0.96, 1.04)
 		# The scoreboard and the copy to the screen, which the chip's figure leaves out.
 		var whole := took + 0.16 * millions * rng.randf_range(0.8, 1.2)
-		var shown := maxf(governor.frame_time(), ceilf(whole / tick) * tick)
+		# With V-Sync a frame waits for a refresh; without, it is shown when it is done.
+		var shown := maxf(governor.frame_time(), ceilf(whole / tick) * tick if synced else whole)
 		if whole > governor.frame_time() and clock > seconds - 20.0:
 			out.late += 1
 		if clock < busy.x:
@@ -166,8 +169,52 @@ func _init() -> void:
 	var promo := RenderScale.new()
 	promo.begin(Vector2i(3456, 2234), 120)
 	promo.choose(1.0)
-	check(promo._steps[promo._step] == 2 and is_equal_approx(promo.frame_rate(), 60.0),
+	check(promo.held() == 2 and is_equal_approx(promo.frame_rate(), 60.0),
 		"a 120 Hz screen keeps its 60 FPS cadence step even at 100% resolution")
+
+	# Frame Rate and V-Sync, from Settings.
+	var quick := RenderScale.new()
+	quick.begin(HD, 144)
+	check(is_equal_approx(quick.frame_rate(), 72.0) and quick.held() == 2, "left to itself a 144 Hz screen shows each frame twice")
+	quick.pace(RenderScale.SCREEN, true)
+	check(is_equal_approx(quick.frame_rate(), 144.0) and quick.held() == 1 and is_equal_approx(quick.top_rate(), 144.0),
+		"asked for the screen's own rate it aims for every refresh")
+	quick.pace(60, true)
+	check(is_equal_approx(quick.frame_rate(), 48.0) and quick.held() == 3,
+		"a cap of 60 with V-Sync is the fastest rate at or under it that the screen shows evenly")
+	quick.pace(60, false)
+	check(is_equal_approx(quick.frame_rate(), 60.0), "and without V-Sync it is 60 exactly")
+	quick.pace(RenderScale.UNLIMITED, false)
+	check(is_equal_approx(quick.frame_rate(), 144.0), "Unlimited fits the picture to the screen's rate and caps nothing")
+	var plain := RenderScale.new()
+	plain.begin(HD, 60)
+	plain.pace(30, true)
+	check(is_equal_approx(plain.frame_rate(), 30.0) and plain.held() == 2, "30 on a 60 Hz screen shows each frame twice")
+	plain.pace(120, true)
+	check(is_equal_approx(plain.frame_rate(), 60.0), "a cap the screen cannot reach is the screen's rate")
+	plain.pace(120, false)
+	check(is_equal_approx(plain.frame_rate(), 120.0), "unless V-Sync is off, when the cap is the pace")
+	var pinned_pace := RenderScale.new()
+	pinned_pace.hold(1.0)
+	pinned_pace.pace(30, false)
+	check(pinned_pace.pinned and is_equal_approx(pinned_pace.scale, 1.0), "a capture or a test keeps its size whatever the pace asked for")
+
+	# A strong chip on a 144 Hz screen gets all 144 when asked, at every pixel.
+	var strong144 := play(HD, 144, 1.0, 1.2, 60.0, Vector2(-1, -1), 0.0, RenderScale.SCREEN)
+	check(is_equal_approx(strong144.scale, 1.0) and is_equal_approx(strong144.rate, 144.0) and strong144.late == 0,
+		"a strong chip holds 144 frames a second at full size on a 144 Hz screen")
+	# A weak one asked for the same falls back through the even rates rather than to a blur.
+	var weak144 := play(HD, 144, 6.0, 3.0, 60.0, Vector2(-1, -1), 0.0, RenderScale.SCREEN)
+	check(weak144.rate < 144.0 and weak144.rows >= 899.0 and weak144.late == 0,
+		"a weaker chip asked for the screen's rate settles on a slower even one at a sharp picture: %.0f fps at %.0f rows" % [weak144.rate, weak144.rows])
+	# A cap of 30 for the battery: full size, and no faster.
+	var saver := play(HD, 60, 3.0, 3.0, 60.0, Vector2(-1, -1), 0.0, 30)
+	check(is_equal_approx(saver.rate, 30.0) and is_equal_approx(saver.scale, 1.0) and saver.late == 0,
+		"capped at 30 a modest chip draws every pixel")
+	# V-Sync off: the ladder of rates is finer, and a chip that cannot hold 60 drops to 50.
+	var torn := play(HD, 60, 12.0, 3.0, 60.0, Vector2(-1, -1), 0.0, 60, false)
+	check(torn.rate < 60.0 and torn.rate >= 40.0 and torn.rows >= 899.0,
+		"with V-Sync off a chip short of 60 steps down a little, not to half: %.0f fps at %.0f rows" % [torn.rate, torn.rows])
 
 	print("RENDER SCALE REGRESSION failures=", failed)
 	quit(1 if failed > 0 else 0)

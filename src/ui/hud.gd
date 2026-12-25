@@ -40,6 +40,8 @@ var _banner_sub: Label
 var _banner_box: Control
 var _banner_stack: VBoxContainer
 var menu := Clubhouse.new()
+## The frame counter from Settings. It sits over everything, the menus too.
+var counter := FrameCounter.new()
 var _banner_tween: Tween
 var _toast_tween: Tween
 var _goal_card_tween: Tween
@@ -108,6 +110,7 @@ func _ready() -> void:
 	_build_banner()
 	add_child(menu)
 	_build_chyron()
+	add_child(counter)
 
 	_curtain = ColorRect.new()
 	_curtain.color = INK

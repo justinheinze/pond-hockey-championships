@@ -10,7 +10,8 @@ const SLOTS := 4
 const DEFAULT_PATH := "user://locker.cfg"
 ## The engine picks its renderer before any of the game runs, so the choice is
 ## left for it here: project.godot names this file as its settings override.
-## Only the Lite preset needs one; every other preset takes the file away.
+## The Lite preset needs one, and so does drawing on a thread of its own;
+## with neither chosen the file is taken away.
 const RENDERER_PATH := "user://renderer.cfg"
 ## The folder the save was kept in before the game was renamed. A save found
 ## there is carried over the first time the game runs under its new name.
@@ -32,6 +33,17 @@ var graphics := Scenery.Tier.BALANCED
 ## The share of the window's pixels the pond is drawn with, each way, as set
 ## on the Resolution slider. 0 lets the game fit it to the frame time.
 var resolution := 0.0
+## Each frame waits for the screen's next refresh.
+var vsync := true
+## The most frames a second: RenderScale.AUTO, SCREEN, UNLIMITED or a number.
+var frame_rate := RenderScale.AUTO
+## Show the frame counter in the corner of the screen.
+var frame_counter := false
+## Draw on a thread of its own. Like Lite, the engine has to start that way.
+var render_thread := false
+## False until a preset has been picked for this computer, by the player or
+## by the game timing its first few seconds (see FirstLook).
+var sized_up := false
 ## Audio mix levels (0.0 .. 1.0).
 var sfx_volume := 1.0
 var ambience_volume := 1.0
@@ -123,10 +135,17 @@ func load_file() -> bool:
 	# Saved by name. A save from before Lite numbered the other three from 0.
 	var preset := Scenery.QUALITY.find(str(file.get_value("video", "quality", "")))
 	graphics = preset if preset >= 0 else clampi(int(file.get_value("video", "graphics", 1)), 0, 2) + 1
-	if path == DEFAULT_PATH:
-		leave_renderer()
 	resolution = float(file.get_value("video", "resolution", 0.0))
 	resolution = clampf(snappedf(resolution, 0.1), 0.5, 1.0) if resolution >= 0.45 else 0.0
+	vsync = bool(file.get_value("video", "vsync", true))
+	frame_rate = clampi(int(file.get_value("video", "frame_rate", RenderScale.AUTO)), RenderScale.UNLIMITED, 1000)
+	frame_counter = bool(file.get_value("video", "frame_counter", false))
+	render_thread = bool(file.get_value("video", "render_thread", false))
+	# A save from before the game sized computers up already names a preset.
+	sized_up = bool(file.get_value("video", "sized_up",
+		file.has_section_key("video", "quality") or file.has_section_key("video", "graphics")))
+	if path == DEFAULT_PATH:
+		leave_renderer()
 	pro = bool(file.get_value("game", "pro", false))
 	sfx_volume = clampf(float(file.get_value("audio", "sfx", 1.0)), 0.0, 1.0)
 	ambience_volume = clampf(float(file.get_value("audio", "ambience", 1.0)), 0.0, 1.0)
@@ -181,6 +200,11 @@ func save() -> bool:
 	# The number an older copy of the game reads, which has no Lite.
 	file.set_value("video", "graphics", clampi(graphics - 1, 0, 2))
 	file.set_value("video", "resolution", resolution)
+	file.set_value("video", "vsync", vsync)
+	file.set_value("video", "frame_rate", frame_rate)
+	file.set_value("video", "frame_counter", frame_counter)
+	file.set_value("video", "render_thread", render_thread)
+	file.set_value("video", "sized_up", sized_up)
 	file.set_value("audio", "sfx", snappedf(sfx_volume, 0.05))
 	file.set_value("audio", "ambience", snappedf(ambience_volume, 0.05))
 	file.set_value("audio", "music", snappedf(music_volume, 0.05))
@@ -205,11 +229,15 @@ func save() -> bool:
 	return file.save(path) == OK
 
 
-## Leave word of the renderer the chosen preset needs where the engine reads
-## it as the game starts. Returns true if the file is as it should be.
+## Leave word of how the engine has to start for what was chosen, where it
+## reads it as the game opens: the lighter renderer for Lite, and a thread of
+## its own for the drawing. Returns true if the file is as it should be.
 func leave_renderer(at := RENDERER_PATH) -> bool:
-	if graphics != Scenery.Tier.LITE:
+	if graphics != Scenery.Tier.LITE and not render_thread:
 		return not FileAccess.file_exists(at) or DirAccess.remove_absolute(ProjectSettings.globalize_path(at)) == OK
 	var file := ConfigFile.new()
-	file.set_value("rendering", "renderer/rendering_method", Scenery.LITE_RENDERER)
+	if graphics == Scenery.Tier.LITE:
+		file.set_value("rendering", "renderer/rendering_method", Scenery.LITE_RENDERER)
+	if render_thread:
+		file.set_value("rendering", "driver/threads/thread_model", 2)
 	return file.save(at) == OK

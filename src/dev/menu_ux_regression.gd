@@ -126,42 +126,57 @@ func run() -> void:
 	check(menu.index == 3 and menu.rows[3] == "SETTINGS", "mouse hover highlights row under cursor")
 	await mouse_click(row_center(3))
 	await frames(3)
-	check(menu.page == Clubhouse.Page.SETTINGS and menu.rows.size() == 10 and menu.rows[0].begins_with("POND|")
-		and menu.rows[4].begins_with("ANNOUNCERS|"),
-		"clicking Settings opens off-ice Settings with Pond, Audio, Announcers, and Gamepad")
+	check(menu.page == Clubhouse.Page.SETTINGS and menu.tabs == ["GAME", "PICTURE", "SOUND", "CONTROLS"] and menu.tab_index == 0
+		and menu.rows.size() == 4 and menu.rows[0].begins_with("POND|") and menu.rows[2].begins_with("GAMEPAD|"),
+		"clicking Settings opens off-ice Settings on its Game tab with Pond, Camera and Gamepad")
+	check(menu._hit_tabs.size() == 4, "the Settings tabs can be clicked")
 	# Direct Save test for Settings (Pond, Volumes, Gamepad Pro persistence).
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	locker.path = SAVE
 
-	check(menu.rows[6] == "CAMERA|BROADCAST" and menu.rows[7] == "GRAPHICS|BALANCED", "default picture settings")
-	await mouse_click(menu._hit_right[6].get_center())
-	await mouse_click(menu._hit_right[7].get_center())
-	check(game.camera.view == BroadcastCamera.View.ALWAYS_UP and menu.rows[6] == "CAMERA|ALWAYS UP" and locker.graphics == Scenery.Tier.CINEMATIC
-		and menu.rows[7] == "GRAPHICS|CINEMATIC", "select Always Up and Cinematic")
+	check(menu.rows[1] == "CAMERA|BROADCAST", "the default camera")
+	await mouse_click(menu._hit_right[1].get_center())
+	await mouse_click(menu._hit_tabs[1].get_center())
+	await frames(2)
+	check(menu.tab_index == 1 and menu.rows[0] == "GRAPHICS|BALANCED" and menu.rows[1] == "RESOLUTION|AUTO"
+		and menu.rows[2] == "V-SYNC|ON" and menu.rows[3] == "FRAME RATE|AUTO" and menu.rows[4] == "FRAME COUNTER|OFF"
+		and menu.rows[5] == "THREADED DRAWING|OFF" and menu.rows[6] == "RUN BENCHMARK" and menu.rows[7] == "BACK",
+		"clicking the Picture tab shows the picture settings at their defaults")
+	await mouse_click(menu._hit_right[0].get_center())
+	check(game.camera.view == BroadcastCamera.View.ALWAYS_UP and locker.graphics == Scenery.Tier.CINEMATIC
+		and menu.rows[0] == "GRAPHICS|CINEMATIC", "select Always Up and Cinematic")
 	check(BroadcastCamera.ice_direction(Vector2.UP, 1) == Vector2.RIGHT and BroadcastCamera.ice_direction(Vector2.RIGHT, 1) == Vector2.DOWN, "end camera input axes")
 	check(BroadcastCamera.ice_direction(Vector2.UP, -1) == Vector2.LEFT and BroadcastCamera.ice_direction(Vector2.RIGHT, -1) == Vector2.UP, "away attacks up and reaches to screen right")
 	var picture := Locker.new()
 	picture.path = SAVE
 	check(picture.load_file() and picture.camera_view == BroadcastCamera.View.ALWAYS_UP and picture.graphics == Scenery.Tier.CINEMATIC, "camera and quality persist together")
-	await mouse_click(menu._hit_right[6].get_center())
-	check(menu.rows[6] == "CAMERA|END ICE" and game.camera.orientation() == 1, "fixed end camera remains available")
-	await mouse_click(menu._hit_right[6].get_center())
-	check(menu.rows[6] == "CAMERA|BROADCAST", "camera choices wrap back to Broadcast")
-	await mouse_click(menu._hit_left[7].get_center())
-	check(menu.rows[7] == "GRAPHICS|BALANCED", "left steps the preset back down")
+	await tap(KEY_Q)
+	check(menu.tab_index == 0 and menu.rows[1] == "CAMERA|ALWAYS UP", "Q steps back a tab")
+	await mouse_click(menu._hit_right[1].get_center())
+	check(menu.rows[1] == "CAMERA|END ICE" and game.camera.orientation() == 1, "fixed end camera remains available")
+	await mouse_click(menu._hit_right[1].get_center())
+	check(menu.rows[1] == "CAMERA|BROADCAST", "camera choices wrap back to Broadcast")
+	await tap(KEY_E)
+	check(menu.tab_index == 1 and menu.rows[0] == "GRAPHICS|CINEMATIC", "E steps on a tab")
+	await mouse_click(menu._hit_left[0].get_center())
+	check(menu.rows[0] == "GRAPHICS|BALANCED", "left steps the preset back down")
 
 	# Lite is two steps below Balanced. It needs the lighter renderer, which the
 	# game can only start with, so the note says when it takes effect.
 	var word_left := FileAccess.file_exists(Locker.RENDERER_PATH)
-	await mouse_click(menu._hit_left[7].get_center())
-	check(menu.rows[7] == "GRAPHICS|PERFORMANCE" and menu.scout == "PICTURE QUALITY|Adjust reflections, shadows and anti-aliasing",
+	await mouse_click(menu._hit_left[0].get_center())
+	check(menu.rows[0] == "GRAPHICS|PERFORMANCE" and menu.scout == "PICTURE QUALITY|Adjust reflections, shadows and anti-aliasing",
 		"Performance sits between Balanced and Lite")
-	await mouse_click(menu._hit_left[7].get_center())
-	check(menu.rows[7] == "GRAPHICS|LITE" and locker.graphics == Scenery.Tier.LITE
+	await mouse_click(menu._hit_left[0].get_center())
+	check(menu.rows[0] == "GRAPHICS|LITE" and locker.graphics == Scenery.Tier.LITE
 		and game.scenery.drawn_quality() == Scenery.Tier.PERFORMANCE,
 		"Lite is on the list, and draws Performance until the game is reopened")
 	check(menu.scout == "PICTURE QUALITY|Lite starts the next time the game is opened. Until then: Performance",
 		"the note says Lite waits for the next start")
+	check(menu.rows[6] == "RESTART NOW" and menu.rows[7] == "RUN BENCHMARK", "and a restart is on offer, there and then")
+	await mouse_click(row_center(6))
+	check(game._restart_asked and menu.page == Clubhouse.Page.SETTINGS, "choosing it asks for the game to be closed and reopened")
+	game._restart_asked = false
 	var lite_saved := Locker.new()
 	lite_saved.path = SAVE
 	var lite_file := ConfigFile.new()
@@ -169,11 +184,12 @@ func run() -> void:
 		and lite_file.get_value("video", "quality", "") == "LITE" and lite_file.get_value("video", "graphics", -1) == 0,
 		"Lite is saved by name, with Performance for an older copy of the game")
 	check(FileAccess.file_exists(Locker.RENDERER_PATH) == word_left, "a save that is not the real one leaves the renderer alone")
-	await mouse_click(menu._hit_left[7].get_center())
-	check(menu.rows[7] == "GRAPHICS|CINEMATIC", "the presets wrap around")
-	await mouse_click(menu._hit_left[7].get_center())
-	check(menu.rows[7] == "GRAPHICS|BALANCED" and locker.graphics == Scenery.Tier.BALANCED
-		and menu.scout == "PICTURE QUALITY|Adjust reflections, shadows and anti-aliasing", "and Balanced is back as it was")
+	await mouse_click(menu._hit_left[0].get_center())
+	check(menu.rows[0] == "GRAPHICS|CINEMATIC", "the presets wrap around")
+	await mouse_click(menu._hit_left[0].get_center())
+	check(menu.rows[0] == "GRAPHICS|BALANCED" and locker.graphics == Scenery.Tier.BALANCED
+		and menu.scout == "PICTURE QUALITY|Adjust reflections, shadows and anti-aliasing" and "RESTART NOW" not in menu.rows,
+		"and Balanced is back as it was, with nothing to restart for")
 
 	# Word for the engine: a small settings file it reads as the game starts.
 	var word := "user://menu_ux_renderer.cfg"
@@ -200,31 +216,166 @@ func run() -> void:
 
 	# The Resolution slider: always visible, Auto at the left end, then 50%..100%.
 	var sizing: RenderScale = game.scenery.resolution
-	check(menu.rows[8] == "RESOLUTION|AUTO" and is_zero_approx(locker.resolution) and is_zero_approx(sizing.chosen)
-		and menu._hit_slider[8].size.x > 50.0,
+	check(menu.rows[1] == "RESOLUTION|AUTO" and is_zero_approx(locker.resolution) and is_zero_approx(sizing.chosen)
+		and menu._hit_slider[1].size.x > 50.0,
 		"the picture sizes itself until told otherwise and still shows its slider bar")
-	await mouse_click(menu._hit_right[8].get_center())
-	check(menu.rows[8] == "RESOLUTION|50%" and is_equal_approx(locker.resolution, 0.5) and is_equal_approx(sizing.chosen, 0.5),
+	await mouse_click(menu._hit_right[1].get_center())
+	check(menu.rows[1] == "RESOLUTION|50%" and is_equal_approx(locker.resolution, 0.5) and is_equal_approx(sizing.chosen, 0.5),
 		"one step right of Auto draws half the window")
 	check(menu.scout.begins_with("PICTURE SIZE|") and " × " in menu.scout, "the note under the slider gives the size in pixels")
-	var bar: Rect2 = menu._hit_slider[8]
+	var bar: Rect2 = menu._hit_slider[1]
 	await mouse_drag(Vector2(bar.position.x + bar.size.x * 0.2, bar.get_center().y), bar.size.x * 0.78, 5)
-	check(menu.rows[8] == "RESOLUTION|100%" and is_equal_approx(sizing.chosen, 1.0), "dragging to the far end of the slider draws every pixel")
-	await mouse_click(menu._hit_right[8].get_center())
-	check(menu.rows[8] == "RESOLUTION|100%", "and it stops there")
+	check(menu.rows[1] == "RESOLUTION|100%" and is_equal_approx(sizing.chosen, 1.0), "dragging to the far end of the slider draws every pixel")
+	await mouse_click(menu._hit_right[1].get_center())
+	check(menu.rows[1] == "RESOLUTION|100%", "and it stops there")
 	var sized := Locker.new()
 	sized.path = SAVE
 	check(sized.load_file() and is_equal_approx(sized.resolution, 1.0) and sized.graphics == Scenery.Tier.BALANCED, "the chosen size is saved with the preset")
-	await mouse_click(menu._hit_left[8].get_center())
-	check(menu.rows[8] == "RESOLUTION|90%", "left steps down a tenth")
-	bar = menu._hit_slider[8]
+	await mouse_click(menu._hit_left[1].get_center())
+	check(menu.rows[1] == "RESOLUTION|90%", "left steps down a tenth")
+	bar = menu._hit_slider[1]
 	await mouse_click(Vector2(bar.position.x + 1.0, bar.get_center().y))
-	check(menu.rows[8] == "RESOLUTION|AUTO" and is_zero_approx(locker.resolution) and is_zero_approx(sizing.chosen)
+	check(menu.rows[1] == "RESOLUTION|AUTO" and is_zero_approx(locker.resolution) and is_zero_approx(sizing.chosen)
 		and "Auto" in menu.scout, "below half hands the size back to the game")
-	await mouse_click(menu._hit_left[8].get_center())
-	check(menu.rows[8] == "RESOLUTION|AUTO", "and Auto is the end of the line")
+	await mouse_click(menu._hit_left[1].get_center())
+	check(menu.rows[1] == "RESOLUTION|AUTO", "and Auto is the end of the line")
 
-	# Click › arrow on POND row (row 0).
+	# V-Sync, the frame-rate limit and the frame counter.
+	check(sizing.synced and sizing.limit == RenderScale.AUTO and not game.hud.counter.visible, "the pace starts on V-Sync and Auto, with no counter")
+	await mouse_click(menu._hit_right[3].get_center())
+	check(menu.rows[3] == "FRAME RATE|30" and locker.frame_rate == 30 and sizing.limit == 30
+		and menu.scout.begins_with("FRAME RATE|At most 30 frames a second"), "one step right of Auto caps the game at 30")
+	await mouse_click(menu._hit_left[3].get_center())
+	await mouse_click(menu._hit_left[3].get_center())
+	check(menu.rows[3] == "FRAME RATE|SCREEN" and locker.frame_rate == RenderScale.SCREEN,
+		"with V-Sync on the list ends at the screen's own rate: there is no Unlimited to pick")
+	await mouse_click(menu._hit_right[2].get_center())
+	check(menu.rows[2] == "V-SYNC|OFF" and not locker.vsync and not sizing.synced and "tear" in menu.scout, "V-Sync turns off")
+	await mouse_click(menu._hit_right[3].get_center())
+	check(menu.rows[3] == "FRAME RATE|UNLIMITED" and sizing.limit == RenderScale.UNLIMITED, "which puts Unlimited on the list")
+	var paced := Locker.new()
+	paced.path = SAVE
+	check(paced.load_file() and not paced.vsync and paced.frame_rate == RenderScale.UNLIMITED, "V-Sync and the frame rate are saved")
+	await mouse_click(menu._hit_right[2].get_center())
+	check(menu.rows[2] == "V-SYNC|ON" and menu.rows[3] == "FRAME RATE|SCREEN",
+		"turning V-Sync back on takes Unlimited down to the screen's rate")
+	await mouse_click(menu._hit_right[3].get_center())
+	check(menu.rows[3] == "FRAME RATE|AUTO" and sizing.limit == RenderScale.AUTO and sizing.synced, "and the list wraps back to Auto")
+	await mouse_click(menu._hit_right[4].get_center())
+	await frames(40)
+	check(menu.rows[4] == "FRAME COUNTER|ON" and game.hud.counter.visible and " FPS" in game.hud.counter.text(),
+		"the frame counter shows frames a second in the corner")
+	check(FrameCounter.line(59.6, 21.34, Vector2i(2217, 935), "BALANCED") == "60 FPS    21.3 MS    2217 × 935    BALANCED",
+		"with the slowest frame, the picture's size and the preset")
+	await mouse_click(menu._hit_right[4].get_center())
+	check(menu.rows[4] == "FRAME COUNTER|OFF" and not game.hud.counter.visible, "and goes away again")
+
+	# Drawing on its own thread is something the engine starts with, like Lite.
+	await mouse_click(menu._hit_right[5].get_center())
+	check(menu.rows[5] == "THREADED DRAWING|ON" and locker.render_thread and menu.rows[6] == "RESTART NOW"
+		and menu.scout == "EXPERIMENTAL|Starts the next time the game is opened", "threaded drawing waits for a restart")
+	var threaded := Locker.new()
+	threaded.render_thread = true
+	var thread_word := ConfigFile.new()
+	check(threaded.leave_renderer(word) and thread_word.load(word) == OK
+		and int(thread_word.get_value("rendering", "driver/threads/thread_model", 0)) == 2
+		and not thread_word.has_section_key("rendering", "renderer/rendering_method"),
+		"and leaves word for the engine without changing the renderer")
+	threaded.graphics = Scenery.Tier.LITE
+	check(threaded.leave_renderer(word) and thread_word.load(word) == OK
+		and thread_word.get_value("rendering", "renderer/rendering_method", "") == Scenery.LITE_RENDERER
+		and int(thread_word.get_value("rendering", "driver/threads/thread_model", 0)) == 2, "Lite and the thread can be asked for together")
+	threaded.graphics = Scenery.Tier.BALANCED
+	threaded.render_thread = false
+	check(threaded.leave_renderer(word) and not FileAccess.file_exists(word), "with neither, the word is taken away")
+	await mouse_click(menu._hit_right[5].get_center())
+	check(menu.rows[5] == "THREADED DRAWING|OFF" and menu.rows[6] == "RUN BENCHMARK", "turning it back off leaves nothing to restart for")
+
+	# The game sizes a new computer up once, and never steps above Balanced.
+	check(FirstLook.pick(8.0) == Scenery.Tier.BALANCED and FirstLook.pick(13.0) == Scenery.Tier.BALANCED,
+		"a chip that draws Balanced inside sixty frames a second starts on it")
+	check(FirstLook.pick(18.0) == Scenery.Tier.PERFORMANCE and FirstLook.pick(23.0) == Scenery.Tier.PERFORMANCE,
+		"one that only fits the Performance picture starts on that")
+	check(FirstLook.pick(26.0) == Scenery.Tier.LITE and FirstLook.pick(80.0) == Scenery.Tier.LITE, "and a slower one starts on Lite")
+	check(FirstLook.pick(0.5) == Scenery.Tier.BALANCED, "however fast the chip, the starting preset is never above Balanced")
+	check(is_equal_approx(FirstLook.at_sharp_size(10.0, 1.0, 1.0, sizing), 10.0)
+		and FirstLook.at_sharp_size(10.0, 1.0, 0.5, sizing) < 10.0 and FirstLook.at_sharp_size(10.0, 0.5, 1.0, sizing) > 10.0,
+		"a reading is worked out for the size the picture is kept above")
+	var odd: Array[float] = [9.0, 300.0, 8.0, 10.0, 9.5]
+	check(is_equal_approx(FirstLook.median(odd), 9.5), "one hitch does not move the typical frame")
+	locker.sized_up = false
+	locker.graphics = Scenery.Tier.BALANCED
+	game._on_first_look(Scenery.Tier.PERFORMANCE, 18.0)
+	var fitted := Locker.new()
+	fitted.path = SAVE
+	check(locker.graphics == Scenery.Tier.PERFORMANCE and locker.sized_up and menu.rows[0] == "GRAPHICS|PERFORMANCE"
+		and fitted.load_file() and fitted.sized_up and fitted.graphics == Scenery.Tier.PERFORMANCE,
+		"the first look sets the preset, shows it and saves that it was done")
+	game._on_first_look(Scenery.Tier.LITE, 40.0)
+	check(locker.graphics == Scenery.Tier.PERFORMANCE, "it only ever speaks once")
+	locker.sized_up = false
+	await mouse_click(menu._hit_right[0].get_center())
+	game._on_first_look(Scenery.Tier.LITE, 40.0)
+	check(locker.graphics == Scenery.Tier.BALANCED and locker.sized_up, "and a player who picks a preset first keeps it")
+	var before_sizing := ConfigFile.new()
+	before_sizing.set_value("video", "quality", "CINEMATIC")
+	before_sizing.save(SAVE)
+	check(fitted.load_file() and fitted.sized_up and fitted.graphics == Scenery.Tier.CINEMATIC,
+		"a save that already names a preset is left alone")
+	before_sizing = ConfigFile.new()
+	before_sizing.set_value("game", "pond", 0)
+	before_sizing.save(SAVE)
+	check(fitted.load_file() and not fitted.sized_up, "a save with no preset is still to be sized up")
+	game.hud.hide_banner()
+	locker.save()
+
+	# The benchmark's sums: a row for every preset, timed or worked out.
+	var even: Array[float] = []
+	for i in 200:
+		even.append(20.0 if i in [7, 60, 150] else 10.0)
+	var timed := Benchmark.timed(Scenery.Tier.BALANCED, even)
+	check(absf(timed.fps - 1000.0 * 200 / 2030.0) < 0.01 and is_equal_approx(timed.low, 50.0) and timed.measured,
+		"a preset's result is its average frame rate and that of its slowest frames")
+	var steady: Array[float] = []
+	for i in 100:
+		steady.append(5.0)
+	var result := Benchmark.report([Benchmark.timed(Scenery.Tier.PERFORMANCE, steady), timed,
+		Benchmark.timed(Scenery.Tier.CINEMATIC, even)], Vector2i(1920, 1080))
+	check(result.rows.size() == 4 and result.rows[0].preset == Scenery.Tier.LITE and not result.rows[0].measured
+		and result.rows[0].fps > result.rows[1].fps and result.rows[1].measured and result.best == Scenery.Tier.CINEMATIC,
+		"a run on the standard renderer works Lite out from Performance and picks the highest preset that fits")
+	var weak: Array[float] = []
+	for i in 100:
+		weak.append(25.0)
+	var slow := Benchmark.report([Benchmark.timed(Scenery.Tier.PERFORMANCE, weak), Benchmark.timed(Scenery.Tier.BALANCED, weak),
+		Benchmark.timed(Scenery.Tier.CINEMATIC, weak)], Vector2i(1920, 1080))
+	check(slow.best == Scenery.Tier.LITE, "a computer nothing fits on is pointed at Lite")
+	var lite_run := Benchmark.report([Benchmark.timed(Scenery.Tier.LITE, steady)], Vector2i(1280, 800))
+	check(lite_run.rows.size() == 4 and lite_run.rows[0].measured and not lite_run.rows[3].measured
+		and lite_run.rows[3].fps < lite_run.rows[1].fps and lite_run.best == Scenery.Tier.PERFORMANCE,
+		"a run on Lite times Lite and works out the rest")
+	check(Benchmark.drawable(false) == [Scenery.Tier.PERFORMANCE, Scenery.Tier.BALANCED, Scenery.Tier.CINEMATIC]
+		and Benchmark.drawable(true) == [Scenery.Tier.LITE], "each renderer times the presets it can draw")
+	check("Best fit: PERFORMANCE" in Benchmark.as_text(lite_run) and "estimated" in Benchmark.as_text(lite_run)
+		and "1280 x 800" in Benchmark.as_text(lite_run), "the results can be copied as text")
+	game._bench_result = result
+	game._benchmark_page()
+	await frames(2)
+	check(menu.page == Clubhouse.Page.BENCH and menu.rows.size() == 7 and menu.rows[0].begins_with("LITE|ABOUT ")
+		and menu.rows[3] == "CINEMATIC|99 FPS  •  BEST FIT" and menu.rows[4] == "USE CINEMATIC" and menu.index == 4,
+		"the results page lists every preset and offers the best fit")
+	await tap(KEY_ENTER)
+	check(locker.graphics == Scenery.Tier.CINEMATIC and "USE CINEMATIC" not in menu.rows and menu.rows.size() == 6,
+		"choosing it switches to that preset")
+	await tap(KEY_BACKSPACE)
+	check(menu.page == Clubhouse.Page.SETTINGS and menu.tab_index == 1 and menu.rows[0] == "GRAPHICS|CINEMATIC",
+		"and back returns to the Picture tab")
+	await mouse_click(menu._hit_left[0].get_center())
+	check(locker.graphics == Scenery.Tier.BALANCED, "Balanced again for the rest of the suite")
+
+	# Click › arrow on POND row (row 0 of the Game tab).
+	await mouse_click(menu._hit_tabs[0].get_center())
+	await frames(2)
 	var pond_before: int = game._pond
 	await mouse_click(menu._hit_right[0].get_center())
 	await frames(3)
@@ -234,20 +385,23 @@ func run() -> void:
 	await frames(3)
 	check(game._pond == pond_before, "clicking ‹ arrow on Pond steps back")
 
-	# Click directly at ~40% on the ON-ICE SFX slider bar (row 1).
-	var slider_rect: Rect2 = menu._hit_slider[1]
-	check(slider_rect.size.x > 50.0, "volume row exposes clickable slider hitbox")
-	await mouse_click(Vector2(slider_rect.position.x + slider_rect.size.x * 0.4, slider_rect.get_center().y))
-	await frames(2)
-	check(is_equal_approx(locker.sfx_volume, 0.4) and menu.rows[1] == "ON-ICE SFX|40%",
-		"clicking directly along volume bar jumps to clicked level")
-
-	# Toggle GAMEPAD layout (row 5) via arrow click and confirm persistence.
+	# Toggle GAMEPAD layout (row 2) via arrow click.
 	var pro_before: bool = game.roster.pro
-	await mouse_click(menu._hit_right[5].get_center())
+	await mouse_click(menu._hit_right[2].get_center())
 	await frames(2)
 	check(game.roster.pro != pro_before and locker.pro == game.roster.pro,
 		"clicking Gamepad arrow toggles Classic / Skill Stick")
+
+	# Click directly at ~40% on the ON-ICE SFX slider bar (row 0 of the Sound tab).
+	await mouse_click(menu._hit_tabs[2].get_center())
+	await frames(2)
+	check(menu.tab_index == 2 and menu.rows.size() == 5 and menu.rows[3].begins_with("ANNOUNCERS|"), "the Sound tab holds the four volumes")
+	var slider_rect: Rect2 = menu._hit_slider[0]
+	check(slider_rect.size.x > 50.0, "volume row exposes clickable slider hitbox")
+	await mouse_click(Vector2(slider_rect.position.x + slider_rect.size.x * 0.4, slider_rect.get_center().y))
+	await frames(2)
+	check(is_equal_approx(locker.sfx_volume, 0.4) and menu.rows[0] == "ON-ICE SFX|40%",
+		"clicking directly along volume bar jumps to clicked level")
 	var reloaded := Locker.new()
 	reloaded.path = SAVE
 	check(reloaded.load_file() and reloaded.pro == locker.pro and is_equal_approx(reloaded.sfx_volume, 0.4),
@@ -409,9 +563,11 @@ func run() -> void:
 	check(paused and menu.page == Clubhouse.Page.PAUSE, "Esc pauses Free Skate")
 	await mouse_click(row_center(3)) # SETTINGS
 	await frames(3)
-	check(menu.page == Clubhouse.Page.SETTINGS and menu.rows.size() == 9 and not menu.rows[0].begins_with("POND|")
-		and menu.rows[3].begins_with("ANNOUNCERS|") and menu.rows[4].begins_with("GAMEPAD|") and menu.rows[7] == "RESOLUTION|AUTO",
-		"Pause Settings omits Pond while exposing Audio, Announcers, and Gamepad layout")
+	check(menu.page == Clubhouse.Page.SETTINGS and menu.tab_index == 0 and menu.rows.size() == 3 and menu.rows[0].begins_with("CAMERA|")
+		and menu.rows[1].begins_with("GAMEPAD|"), "Pause Settings omits Pond while keeping Camera and Gamepad layout")
+	await tap(KEY_E)
+	check(menu.tab_index == 1 and menu.rows[1] == "RESOLUTION|AUTO" and "RUN BENCHMARK" not in menu.rows and "RESTART NOW" not in menu.rows
+		and menu.rows.size() == 7, "and its Picture tab leaves out the benchmark and the restart, which are not for mid-game")
 	await mouse_click(menu._hit_back.get_center())
 	await frames(2)
 	check(menu.page == Clubhouse.Page.PAUSE, "‹ BACK pill from Pause Settings returns to Pause")

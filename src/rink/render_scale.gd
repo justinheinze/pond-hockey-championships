@@ -22,10 +22,22 @@ extends RefCounted
 ## graphics card, or one who would rather have every pixel than every frame,
 ## picks a share of the window and it is held there. The frame rate still
 ## settles on the fastest steady one that size allows.
+##
+## Frame Rate and V-Sync in Settings change what "steady" means. A player with
+## a 144 Hz screen and the card for it asks for the screen's own rate; one on a
+## handheld asks for 30 to save the battery. With V-Sync off a frame no longer
+## waits for a refresh, so any rate is steady and the cap alone sets the pace.
 
-## There is no point trading pixels for more frames a second than this.
+## Left to itself, the game does not trade pixels for more frames a second
+## than this.
 const TOP_RATE := 75.0
 const LOWEST_RATE := 24.0
+## What Frame Rate can be set to, besides a number of frames a second.
+const AUTO := 0        ## the fastest steady rate up to TOP_RATE
+const SCREEN := -1     ## the screen's own refresh rate
+const UNLIMITED := -2  ## as fast as it will go: only means anything with V-Sync off
+## The rates to fall back through when no refresh is being waited for.
+const LADDER: Array[float] = [120.0, 90.0, 75.0, 60.0, 50.0, 40.0, 30.0, 24.0]
 ## Before the picture gets smaller than this, drop to the next frame rate.
 const SHARP_ROWS := 900.0
 const SHARP := 0.42
@@ -54,6 +66,8 @@ const HALF_TOO_SLOW := 0.97
 const SHRINK_AFTER := 0.35
 const GROW_AFTER := 1.5
 const LONGEST_WAIT := 60.0
+## With the drawing on its own thread, frames between two looks at the chip's time.
+const ASK_EVERY := 8
 
 ## The share of the window's width and height being drawn, 0..1.
 var scale := 1.0
@@ -63,6 +77,8 @@ var chosen := 0.0
 ## Set by `--render-scale=`, a capture or a test: hold one scale and leave the
 ## frame rate alone. This wins over the slider.
 var pinned := false
+## The hold is for the whole run: see release().
+var lasting := false
 ## Enlarge with the sharpening filter. Off for the Performance picture, where
 ## the two milliseconds it takes on a 5K window are better spent on frames.
 var sharpen := true:
@@ -73,13 +89,24 @@ var sharpen := true:
 
 var _viewport: Viewport
 var _upscaler := Viewport.SCALING_3D_MODE_BILINEAR
+## The most frames a second to aim for: AUTO, SCREEN, UNLIMITED or a number.
+## Set it, and V-Sync, with pace().
+var limit := AUTO
+## Each frame waits for the screen's next refresh (V-Sync).
+var synced := true
+
 var _refresh := 60.0
-var _steps: Array[int] = [1]   ## refreshes a frame may be shown for, fastest first
+var _rates: Array[float] = [60.0]   ## the frame rates to settle on, fastest first
 var _step := 0
 var _cap := 0                  ## the frame rate cap set here, 0 for none
 var _size := Vector2i(1920, 1080)
 var _screen := -1
 var _measuring := false
+## Drawing is on a thread of its own, where asking the chip for its time makes
+## the game wait for that thread. So it is asked now and then, not every frame.
+var _threaded := false
+var _asked := 0
+var _took := 0.0
 var _load := 0.0               ## smoothed milliseconds of graphics work a frame
 var _late := 0.0               ## share of recent frames that missed their refresh
 var _ticked := 0               ## the clock at the last frame, in microseconds
@@ -101,13 +128,23 @@ func setup(viewport: Viewport) -> void:
 	# A movie capture or a test wants every run to draw the same picture.
 	if device == null or OS.has_feature("movie") or "--script" in OS.get_cmdline_args():
 		hold(1.0)
+		lasting = true
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--render-scale="):
 			hold(float(arg.trim_prefix("--render-scale=")))
+			lasting = true
 	if pinned:
 		return
+	_adapt()
+
+
+## Start fitting the picture to the frame time.
+func _adapt() -> void:
+	_threaded = not RenderingServer.is_on_render_thread()
 	_screen = DisplayServer.window_get_current_screen()
 	begin(_window_size(), DisplayServer.screen_get_refresh_rate())
+	if chosen > 0.0:
+		scale = chosen
 	RenderingServer.viewport_set_measure_render_time(_viewport.get_viewport_rid(), true)
 	_measuring = true
 	if not _viewport.size_changed.is_connected(_on_resized):
@@ -128,6 +165,17 @@ func hold(fixed: float) -> void:
 		_apply()
 
 
+## Undo a hold() the game put on itself, as the benchmark does, and go back to
+## adapting. A hold asked for on the command line, or by a capture or a test,
+## is never one of those: `lasting` says so and it stays.
+func release() -> void:
+	if not pinned or lasting or _viewport == null or RenderingServer.get_rendering_device() == null:
+		return
+	pinned = false
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if synced else DisplayServer.VSYNC_DISABLED)
+	_adapt()
+
+
 ## Draw this share of the window each way because the player asked for it, or
 ## pass 0 to go back to fitting the picture to the frame time.
 func choose(share: float) -> void:
@@ -145,6 +193,29 @@ func choose(share: float) -> void:
 	else:
 		var refresh := DisplayServer.screen_get_refresh_rate() if _viewport != null else _refresh
 		begin(_window_size() if _viewport != null else _size, refresh)
+	if _viewport != null:
+		_apply()
+
+
+## Aim for at most `most` frames a second (AUTO, SCREEN, UNLIMITED or a
+## number), waiting for the screen's refresh or not.
+func pace(most: int, wait_for_refresh: bool) -> void:
+	if most == limit and wait_for_refresh == synced:
+		return
+	limit = most
+	synced = wait_for_refresh
+	if pinned:
+		return
+	_step = 0
+	_since_faster = INF
+	_patience = GROW_AFTER
+	if _viewport != null:
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if synced else DisplayServer.VSYNC_DISABLED)
+		_measure_screen(_window_size(), DisplayServer.screen_get_refresh_rate())
+	else:
+		_measure_screen(_size, _refresh)
+	scale = clampf(scale, _floor(), _ceiling())
+	_changed()
 	if _viewport != null:
 		_apply()
 
@@ -189,7 +260,10 @@ func tick() -> void:
 	var now := Time.get_ticks_usec()
 	var dt := (now - _ticked) / 1000000.0 if _ticked > 0 else 1.0
 	_ticked = now
-	if advance(dt, RenderingServer.viewport_get_measured_render_time_gpu(_viewport.get_viewport_rid())):
+	_asked += 1
+	if not _threaded or _asked % ASK_EVERY == 0:
+		_took = RenderingServer.viewport_get_measured_render_time_gpu(_viewport.get_viewport_rid())
+	if advance(dt, _took):
 		_apply()
 
 
@@ -219,7 +293,7 @@ func advance(dt: float, took: float) -> bool:
 			if _since_grow < 6.0:
 				_patience = minf(_patience * 2.0, LONGEST_WAIT)
 			return _resize(clampf(allowed * COMFORTABLE / _load, 0.5, 0.9))
-		if _step < _steps.size() - 1 and _over >= SHRINK_AFTER * 3.0:
+		if _step < _rates.size() - 1 and _over >= SHRINK_AFTER * 3.0:
 			# As small as it should go and still late: show each frame for longer.
 			if _since_faster < 20.0:
 				_patience = minf(_patience * 2.0, LONGEST_WAIT)
@@ -255,12 +329,49 @@ func advance(dt: float, took: float) -> bool:
 
 ## Milliseconds a frame has at the frame rate in use.
 func frame_time() -> float:
-	return 1000.0 * _steps[_step] / _refresh
+	return 1000.0 / _rates[_step]
 
 
 ## Frames a second being aimed for.
 func frame_rate() -> float:
-	return _refresh / _steps[_step]
+	return _rates[_step]
+
+
+## How many of the screen's refreshes each frame is shown for.
+func held() -> int:
+	return maxi(1, roundi(_refresh / _rates[_step]))
+
+
+## How many times a second the screen refreshes.
+func refresh() -> float:
+	return _refresh
+
+
+## The share of the window, each way, the picture is kept above at any frame
+## rate but the lowest: the smallest that still looks sharp.
+func sharp_share() -> float:
+	return _sharp_floor()
+
+
+## The chip's last report of a frame's graphics work, in milliseconds, as it
+## came. Zero when nothing has been measured since the picture last changed.
+func chip_ms() -> float:
+	return _took
+
+
+## How many times the work a frame is with `pixels` times as many pixels.
+func cost_of(pixels: float) -> float:
+	return _cost_of(pixels)
+
+
+## The fastest of the frame rates on offer under the Frame Rate setting.
+func top_rate() -> float:
+	return _rates[0]
+
+
+## Milliseconds of graphics work a frame, smoothed. Zero while nothing is measured.
+func load_ms() -> float:
+	return _load
 
 
 ## The size the pond is being drawn at, in pixels.
@@ -274,19 +385,31 @@ func drawn() -> Vector2i:
 func _measure_screen(size: Vector2i, refresh: float) -> void:
 	_size = size
 	_refresh = refresh if refresh > 1.0 else 60.0
-	_steps.clear()
-	var held := 1
-	while _refresh / held >= LOWEST_RATE or _steps.is_empty():
-		if _refresh / held <= TOP_RATE + 0.5:
-			_steps.append(held)
-		held += 1
-	_step = clampi(_step, 0, _steps.size() - 1)
+	var most := TOP_RATE
+	if limit > 0:
+		most = float(limit)
+	elif limit != AUTO:
+		most = _refresh
+	_rates.clear()
+	if synced or limit == AUTO:
+		# A frame can only be shown on a refresh, for one of them or several.
+		var refreshes := 1
+		while _refresh / refreshes >= LOWEST_RATE or _rates.is_empty():
+			if _refresh / refreshes <= most + 0.5:
+				_rates.append(_refresh / refreshes)
+			refreshes += 1
+	else:
+		_rates.append(most)
+		for rate in LADDER:
+			if rate < most - 0.5:
+				_rates.append(rate)
+	_step = clampi(_step, 0, _rates.size() - 1)
 
 
 ## Would the next frame rate up hold at a picture worth having, or at the
 ## size the player picked?
 func _fits_faster() -> bool:
-	var faster := 1000.0 * _steps[_step - 1] / _refresh
+	var faster := 1000.0 / _rates[_step - 1]
 	var share := _pixels_for(faster * COMFORTABLE / _load)
 	var least := chosen if chosen > 0.0 else minf(1.0, _sharp_floor() * 1.08)
 	return share > 0.0 and scale * sqrt(share) >= least
@@ -324,6 +447,9 @@ func _resize(ratio: float) -> bool:
 
 
 func _changed() -> bool:
+	# Whatever the chip last reported was for the picture as it was.
+	_took = 0.0
+	_asked = 0
 	_load = 0.0
 	_late = 0.0
 	_over = 0.0
@@ -343,11 +469,18 @@ func _apply() -> void:
 	# so a coarser level is still exact.
 	_viewport.mesh_lod_threshold = clampf(1.0 / scale, 1.0, 3.0)
 	# Hold the frame rate chosen, or frames arrive early on some refreshes
-	# and late on others. Any held > 1 cadence (including 60 FPS on a 120 Hz
-	# ProMotion screen) must stay capped even at 100% scale.
+	# and late on others. Any cadence below the screen's own (including 60 FPS
+	# on a 120 Hz ProMotion screen) must stay capped even at 100% scale.
 	# The cap sits a shade above the rate so the screen's refresh sets the pace.
-	var held := _steps[_step]
-	var cap := ceili(_refresh / held * 1.03) if held > 1 and not pinned else 0
+	# With no refresh to wait for, the cap is the pace, and sits right on it.
+	var rate := _rates[_step]
+	var cap := 0
+	if pinned:
+		cap = 0
+	elif synced:
+		cap = ceili(rate * 1.03) if rate < _refresh - 0.5 else 0
+	elif limit != UNLIMITED:
+		cap = roundi(rate)
 	if cap != _cap:
 		# Only ever undo a cap set here: a test may have set one of its own.
 		_cap = cap
@@ -399,6 +532,6 @@ func _ceiling() -> float:
 func _floor() -> float:
 	if chosen > 0.0:
 		return chosen
-	if _step < _steps.size() - 1:
+	if _step < _rates.size() - 1:
 		return _sharp_floor()
 	return clampf(FEWEST_ROWS / maxf(1.0, float(_size.y)), SMALLEST, 1.0)

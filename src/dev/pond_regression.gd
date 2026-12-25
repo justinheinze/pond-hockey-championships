@@ -175,7 +175,7 @@ func run() -> void:
 	check(game._pond == Pond.Id.NOKOMIS and game.menu.page == Clubhouse.Page.SETTINGS and row() == "POND",
 		"enter steps to the next pond and stays on the menu")
 	await tap(KEY_DOWN)
-	check(row() == "ON-ICE SFX" and scenery.pond.blurb not in game.menu.scout, "the pond's line changes when the row is left")
+	check(row() == "CAMERA" and scenery.pond.blurb not in game.menu.scout, "the pond's line changes when the row is left")
 	await tap(KEY_UP)
 
 	# The choice is kept with the looks.

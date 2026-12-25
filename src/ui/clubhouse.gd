@@ -13,6 +13,8 @@ signal drag_spin(delta_x: float)
 ## A letter typed on the Team Builder's name row. "\b" is backspace.
 signal typed(text: String)
 signal mute_requested
+## A key or pad button pressed for the row that was listening for one.
+signal captured(row: int, event: InputEvent)
 signal fullscreen_requested
 
 var roster: LocalRoster
@@ -22,7 +24,7 @@ var net: NetSession
 enum Page {
 	NONE, TITLE, PLAY, PRACTICE, CLUBHOUSE, SETTINGS,
 	SETUP, PAUSE, RESULTS, DRAW, LOBBY, SKILLS, GUIDE,
-	LOCKER, CAREER, TABLE, BUILDER, TROPHIES, ONLINE, NET_LOBBY
+	LOCKER, CAREER, TABLE, BUILDER, TROPHIES, ONLINE, NET_LOBBY, BENCH
 }
 
 const Style := preload("res://src/ui/pond_style.gd")
@@ -84,6 +86,11 @@ var _hover_tab := -1
 var _hover_back := false
 var _dragging := false
 var _dragging_slider := -1
+## A list longer than its panel shows a window of rows, starting at this one.
+var _scroll := 0
+## The row waiting for a key or button to be pressed for it, or -1. Set with
+## listen(); the press arrives on `captured` and Escape calls it off.
+var listening := -1
 
 # Debounced gamepad left-stick navigation.
 var _stick := Vector2.ZERO
@@ -112,7 +119,9 @@ func show_page(next: Page, title: String, items: Array, selected := 0, sub := ""
 	tabs = page_tabs
 	tab_index = clampi(active_tab, 0, maxi(0, tabs.size() - 1))
 	scout = ""
+	listening = -1
 	if not same_page:
+		_scroll = 0
 		_hover_arrow = Vector2i(-1, 0)
 		_hover_tab = -1
 		_hover_back = false
@@ -140,6 +149,8 @@ static func button(event: InputEvent, btn: JoyButton) -> bool:
 
 
 func _process(dt: float) -> void:
+	if visible and listening >= 0:
+		queue_redraw()
 	if not visible or page == Page.LOBBY or (page == Page.PAUSE and roster != null and roster.missing_player() != null):
 		_stick_dir = Vector2i.ZERO
 		_stick_held = false
@@ -193,6 +204,9 @@ func _input(event: InputEvent) -> void:
 	if pad != _pad_hints:
 		_pad_hints = pad
 		queue_redraw()
+	if listening >= 0:
+		_listen_input(event)
+		return
 	if event is InputEventJoypadMotion:
 		if roster != null and roster.local and roster.find_device(event.device) == null:
 			return
@@ -278,6 +292,44 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
+## Wait for the next key or pad button, for the row that is highlighted.
+func listen(row: int) -> void:
+	listening = row
+	_stick = Vector2.ZERO
+	queue_redraw()
+
+
+## While a row is listening, every press is its answer: nothing else on the
+## page reacts. Escape, or the mouse, calls it off.
+func _listen_input(event: InputEvent) -> void:
+	var row := listening
+	if event is InputEventKey:
+		if event.pressed and not event.echo:
+			listening = -1
+			if event.physical_keycode != KEY_ESCAPE:
+				captured.emit(row, event)
+			queue_redraw()
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton:
+		if event.pressed:
+			listening = -1
+			queue_redraw()
+		get_viewport().set_input_as_handled()
+	elif event is InputEventJoypadButton:
+		if event.pressed:
+			listening = -1
+			captured.emit(row, event)
+			queue_redraw()
+		get_viewport().set_input_as_handled()
+	elif event is InputEventJoypadMotion:
+		# A trigger pulled most of the way counts as a button.
+		if event.axis in [JOY_AXIS_TRIGGER_LEFT, JOY_AXIS_TRIGGER_RIGHT] and event.axis_value > 0.6:
+			listening = -1
+			captured.emit(row, event)
+			queue_redraw()
+		get_viewport().set_input_as_handled()
+
+
 func _key_pressed(event: InputEvent, code: Key, allow_echo := false) -> bool:
 	return event is InputEventKey and event.pressed and (allow_echo or not event.echo) and event.physical_keycode == code
 
@@ -348,6 +400,13 @@ func _handle_mouse_button(event: InputEventMouseButton) -> bool:
 	if event.button_index == MOUSE_BUTTON_RIGHT:
 		if page != Page.TITLE:
 			back.emit()
+			return true
+		return false
+	if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		if rows.size() > _rows_shown() and page not in [Page.GUIDE, Page.TROPHIES, Page.LOBBY]:
+			index = clampi(index + (1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1), 0, rows.size() - 1)
+			moved.emit()
+			queue_redraw()
 			return true
 		return false
 	if event.button_index != MOUSE_BUTTON_LEFT:
@@ -671,28 +730,48 @@ func _draw_standard_menu() -> void:
 		_draw_back_pill(x, y, w)
 		_line(display, heading, x + 48, y + 149, 72, ICE, w - 96)
 		_line(font, subtitle, x + 52, y + 196, 25, BLUE, w - 104)
+		if not tabs.is_empty():
+			_draw_tabs(x + 48, y + 214, w - 96)
+			content_top = y + 276.0
 
-	var tight := rows.size() >= 7
-	var compact := rows.size() >= 6
+	var shown := _rows_shown()
+	var scrolls := rows.size() > shown
+	var count := mini(rows.size(), shown)
+	var tight := count >= 7
+	var compact := count >= 6
 	var row_h := 76.0 if is_title else (54.0 if tight else (60.0 if compact else 70.0))
 	var row_gap := 8.0
-	if rows.size() > 8:
+	if count > 8 or (count > 7 and not tabs.is_empty()):
 		row_h = 47.0
 		row_gap = 6.0
-	if rows.size() > 9:
+	if count > 9 or (count > 8 and not tabs.is_empty()) or scrolls:
 		row_h = 43.0
 		row_gap = 5.0
+	# Keep the highlighted row inside the window of a long list.
+	_scroll = clampi(_scroll, maxi(0, index - shown + 1), mini(index, maxi(0, rows.size() - shown))) if scrolls else 0
 	var cursor_y := content_top
 	var prev_kind := ""
 	for i in rows.size():
+		if i < _scroll or i >= _scroll + shown:
+			_hit_rows.append(Rect2())
+			_hit_left.append(Rect2())
+			_hit_right.append(Rect2())
+			_hit_slider.append(Rect2())
+			continue
 		var pieces: PackedStringArray = str(rows[i]).split("|")
 		var label := pieces[0]
 		var kind := _row_kind(label, pieces.size() > 1)
-		if prev_kind != "" and ((prev_kind == "setting" and kind == "primary") or (prev_kind != "quiet" and kind == "quiet")):
+		if not scrolls and prev_kind != "" and ((prev_kind == "setting" and kind == "primary") or (prev_kind != "quiet" and kind == "quiet")):
 			cursor_y += 12 if compact else 18
 		_draw_row(i, str(rows[i]), x + 48, cursor_y, w - 96, row_h, i == index, kind)
 		cursor_y += row_h + row_gap
 		prev_kind = kind
+	if scrolls:
+		# How far down the list the window is, and that there is more either way.
+		var rail := Rect2(x + w - 30, content_top, 4, shown * (row_h + row_gap) - row_gap)
+		_box(rail.position.x, rail.position.y, rail.size.x, rail.size.y, Color(ICE, 0.10))
+		var thumb_h := rail.size.y * shown / rows.size()
+		_box(rail.position.x, rail.position.y + (rail.size.y - thumb_h) * _scroll / maxf(1.0, rows.size() - shown), rail.size.x, thumb_h, TEAL)
 
 	var footer_y := y + h - 43.0
 	if is_title:
@@ -708,6 +787,10 @@ func _draw_standard_menu() -> void:
 		hints[2] = ["Esc", "", "Quit"]
 	elif page in [Page.SETUP, Page.SKILLS, Page.SETTINGS]:
 		hints[0] = ["← →", "D-pad", "Change"]
+		if not tabs.is_empty():
+			hints[1] = ["Q E", "LB RB", "Tab"]
+			if listening >= 0:
+				hints = [["Esc", "", "Leave it as it was"]]
 	elif page == Page.ONLINE and naming():
 		var paste := "Cmd V" if OS.has_feature("macos") else "Ctrl V"
 		hints = [[paste, paste, "Paste code"], ["Enter", "A", "Connect"], ["Esc", "B", "Back"]]
@@ -722,12 +805,19 @@ func _draw_standard_menu() -> void:
 	_hints(x + 48, footer_y, hints)
 
 
+## How many rows the standard panel has room for. A longer list scrolls.
+func _rows_shown() -> int:
+	if page == Page.TITLE:
+		return 99
+	return 10 if tabs.is_empty() else 9
+
+
 func _row_kind(label: String, has_value: bool) -> String:
 	if _is_quiet_label(label):
 		return "quiet"
 	if _is_primary_label(label):
 		return "primary"
-	if not has_value or page in [Page.PLAY, Page.CLUBHOUSE] or (page == Page.ONLINE and label != "CODE"):
+	if not has_value or page in [Page.PLAY, Page.CLUBHOUSE, Page.BENCH] or (page == Page.ONLINE and label != "CODE"):
 		return "action"
 	return "setting"
 
@@ -745,12 +835,15 @@ func _draw_row(i: int, value: String, x: float, y: float, w: float, h: float, ac
 		or (page == Page.PLAY and label in ["CAREER", "ONLINE PLAY"])
 		or (page == Page.CLUBHOUSE and label in ["TEAM BUILDER", "TROPHY CASE"])
 		or (page == Page.ONLINE and label != "CODE")
+		or page == Page.BENCH
 		or is_armed
 		or is_locked
 	)
 	# The join code is typed, not picked.
 	var is_field := page == Page.ONLINE and label == "CODE"
-	var is_setting := pieces.size() > 1 and not is_badge and not is_field
+	# A control and the key or button it is on: picked by pressing it.
+	var is_key := pieces.size() > 2 and pieces[2] == "key"
+	var is_setting := pieces.size() > 1 and not is_badge and not is_field and not is_key
 
 	var label_color := INK if active else ICE
 	if is_locked:
@@ -775,7 +868,7 @@ func _draw_row(i: int, value: String, x: float, y: float, w: float, h: float, ac
 	if is_title:
 		_menu_mark(label, Vector2(x + 42, mid), label_color if active else BLUE)
 		start = x + 84
-	if active and not is_setting and not is_badge and not is_field:
+	if active and not is_setting and not is_badge and not is_field and not is_key:
 		_chevron(Vector2(x + w - 45, mid), 1, label_color, 10)
 	var label_space := w - (455 if pieces.size() > 1 else 120)
 	_line(Style.label, label, start, mid + label_px * 0.35, label_px, label_color, label_space)
@@ -790,6 +883,15 @@ func _draw_row(i: int, value: String, x: float, y: float, w: float, h: float, ac
 		_card(Rect2(x + w - 430, y + 7, 416, h - 14), Color(INK, 0.3 if active else 0.6), 6)
 		_text(shown if shown != "" else "XXXX-XXXX", x + w - 430, baseline, 30,
 			(INK if active else GOLD) if pieces[1] != "" or active else BORDER, 416)
+	elif is_key:
+		var waiting := i == listening
+		var cap_text := "PRESS A KEY OR BUTTON" if waiting else pieces[1]
+		var cap_w := clampf(Style.label.get_string_size(cap_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 34, 74, 380)
+		var cap := Rect2(x + w - cap_w - 18, y + 6, cap_w, h - 12)
+		var lit := waiting and Time.get_ticks_msec() % 900 < 560
+		_card(cap, Color(INK, 0.34 if active else 0.62), 6, GOLD if lit else Color(INK if active else BLUE, 0.55))
+		draw_string(Style.label, Vector2(cap.position.x, baseline), cap_text, HORIZONTAL_ALIGNMENT_CENTER, cap_w, 22,
+			GOLD if waiting else (INK if active else TEAL))
 	elif is_badge:
 		var badge_color := (Color("7b95a8") if active else Color("5c7588")) if is_locked else (INK if active else (Color("ff9999") if is_armed else TEAL))
 		_text(pieces[1], x + w - 370, baseline, 24, badge_color, 344)
@@ -821,7 +923,7 @@ func _draw_row(i: int, value: String, x: float, y: float, w: float, h: float, ac
 			draw_circle(tip, 8, track_color, true, -1, true)
 			draw_string(Style.figures, Vector2(bar_x + bar_w + 14, baseline), val_text, HORIZONTAL_ALIGNMENT_CENTER, 78, 23, INK if active else TEAL)
 		else:
-			if pieces.size() > 2:
+			if pieces.size() > 2 and pieces[2] != "key":
 				var sw := Rect2(area_x - 36, y + (h - 26) * 0.5, 26, 26)
 				_card(sw, INK, 5)
 				_card(Rect2(sw.position + Vector2(3, 3), Vector2(20, 20)), Color(pieces[2]), 3)
