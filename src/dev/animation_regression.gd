@@ -40,6 +40,13 @@ func check_stride() -> void:
 	var lift := Vector2.ZERO
 	var extension := Vector2.ZERO
 	var crossover := false
+	var top := 0 if me.stick_side > 0.0 else 1
+	var top_side := 1.0 if top == 0 else -1.0
+	var one_handed := 0
+	var wrist_bend := 0.0
+	var wrist_bend_turning := 0.0
+	var blade_low := INF
+	var blade_high := -INF
 	for f in 165:
 		if f >= 105:
 			me.intent_move = Vector2.RIGHT.rotated((f - 105) * 0.037)
@@ -61,6 +68,18 @@ func check_stride() -> void:
 			var cuff := -v.rig.get_bone_global_pose(SkaterRig.ELBOW + SkaterRig.SIDE * i).basis.y
 			sleeves_fit = sleeves_fit and cuff.normalized().dot(-v._forearms[i].basis.y.normalized()) > 0.999
 		grounded = grounded and lowest >= -0.00001 and lowest < 0.004
+		if v._one_hand > 0.999:
+			# How far the forearm leaves the top glove from the way its cuff opens.
+			var elbow := v._gloves[top].transform.affine_inverse() * v._forearms[top].position
+			elbow.x *= top_side
+			var bend := rad_to_deg((elbow - SkaterVisual.TOP_WRIST).angle_to(SkaterVisual.TOP_CUFF))
+			if f < 105:
+				wrist_bend = maxf(wrist_bend, bend)
+				one_handed += 1
+			else:
+				wrist_bend_turning = maxf(wrist_bend_turning, bend)
+			blade_low = minf(blade_low, v._shaft.position.y)
+			blade_high = maxf(blade_high, v._shaft.position.y)
 		if f >= 105 and v._skates[0].position.x < v._skates[1].position.x:
 			crossover = true
 	check(skating_time > 0.5 and sideways / skating_time < 0.32,
@@ -70,6 +89,10 @@ func check_stride() -> void:
 	check(extension.x > 0.86 and extension.y > 0.86, "both legs reach full extension during a sprint")
 	check(crossover, "turning under power crosses the outside foot over the inside skate")
 	check(sleeves_fit, "sleeves bend with both forearms through a sprint and turn")
+	check(one_handed > 40 and wrist_bend < 30.0 and wrist_bend_turning < 60.0,
+		"skating hard with one hand on the stick leaves the top wrist straight (worst %.0f degrees, %.0f in a tight turn)" % [wrist_bend, wrist_bend_turning])
+	check(blade_low > SkaterVisual.HEEL_HEIGHT - 0.001 and blade_high < 0.16,
+		"the blade skims the ice through a one-handed stride (%.2f to %.2f m)" % [blade_low, blade_high])
 	var lag := v.cloth_lag()
 	var back_drag := lag.dot(-me.velocity.normalized())
 	v.step_replay_cloth(0.016)

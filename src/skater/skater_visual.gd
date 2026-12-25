@@ -95,6 +95,17 @@ const TOP_ELBOW_OVER := 0.12
 const TOP_ELBOW_UNDER := 0.03
 ## How strongly the elbow leans toward the way the glove's cuff opens.
 const TOP_CUFF_PULL := 0.4
+## Skating hard with one hand on the stick, the knob rides in front of the
+## top-hand hip and inside the elbow, so the forearm meets the glove the way it
+## does with both hands on. From the hips: out to the top-hand side, up, ahead.
+const ONE_HAND_KNOB := Vector3(0.30, 0.08, 0.54)
+## How far a stride carries it as the arm swings forward: in toward the middle,
+## up and ahead. It goes as far the other way as the arm swings back.
+const ONE_HAND_SWING := Vector3(0.04, 0.09, 0.25)
+## The blade skims this far over the ice, pointed at a spot this far across to
+## the stick side and this far ahead.
+const ONE_HAND_BLADE_UP := 0.03
+const ONE_HAND_BLADE_AIM := Vector2(0.30, 1.8)
 ## How many places round the arm the top elbow is tried in, and how many times
 ## the search then halves the gap around the best of them.
 const ELBOW_STEPS := 16
@@ -1041,9 +1052,13 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	_one_ramp = move_toward(_one_ramp, float(pumping), dt * (2.6 if pumping else 4.5))
 	_one_hand = smoothstep(0.0, 1.0, _one_ramp)
 	var top_swing := stick_x * weight
-	var top_free := hips + Vector3(-stick_x * 0.48, 0.08 + 0.105 * top_swing, 0.45 + 0.29 * top_swing).rotated(Vector3.UP, chest_yaw)
-	var hover := Vector3(stick_x * 0.12, 0.20 - 0.10 * top_swing, 1.15)
-	var heel_free := top_free + (hover - top_free).normalized() * TOP_GRIP
+	var knob_free := ONE_HAND_KNOB + ONE_HAND_SWING * Vector3(-top_swing, top_swing, top_swing)
+	var top_free := hips + Vector3(-stick_x * knob_free.x, knob_free.y, knob_free.z).rotated(Vector3.UP, chest_yaw)
+	# The blade skims the ice out in front and slides ahead and back with the
+	# hand. Held to one spot it would lift and dip as the hand swung.
+	var aim := Vector3(stick_x * ONE_HAND_BLADE_AIM.x, 0.0, ONE_HAND_BLADE_AIM.y) - top_free
+	var drop := top_free.y - HEEL_HEIGHT - ONE_HAND_BLADE_UP
+	var heel_free := top_free + aim.slide(Vector3.UP).normalized() * sqrt(maxf(0.0, TOP_GRIP * TOP_GRIP - drop * drop)) + Vector3.DOWN * drop
 	var free_hand := hips + Vector3(stick_x * 0.35 + 0.08 * top_swing, 0.035 + 0.22 * top_swing * top_swing, 0.205 - 0.47 * top_swing).rotated(Vector3.UP, chest_yaw)
 	heel = heel.lerp(heel_free, _one_hand)
 	top = top.lerp(top_free, _one_hand)
