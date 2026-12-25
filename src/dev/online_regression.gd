@@ -61,6 +61,14 @@ func read_report(name: String) -> Dictionary:
 	return data if data is Dictionary else {}
 
 
+## A file one copy leaves for another to find: "go on with the next part".
+func signal_copy(name: String) -> void:
+	var file := FileAccess.open(file_for(name), FileAccess.WRITE)
+	if file != null:
+		file.store_string("{}")
+		file.close()
+
+
 func write_report() -> void:
 	var file := FileAccess.open(out, FileAccess.WRITE)
 	if file != null:
@@ -134,6 +142,66 @@ func pieces() -> void:
 		and st.move == int(s.skills.move), "a skater crosses the wire in 45 bytes to the millimetre")
 	check(NetState.num("7", 3) == 3 and NetState.num(7.9, 3) == 7 and NetState.num(INF, 2.0) == 2.0 and NetState.num([], 1) == 1, "numbers off the wire are checked")
 
+	# Who lines up where, when people come and go during a game.
+	var seats := LocalRoster.new()
+	seats.online = true
+	var one := LocalPlayer.new(0, LocalPlayer.REMOTE, false)
+	var two := LocalPlayer.new(1, LocalPlayer.REMOTE, false)
+	var three := LocalPlayer.new(2, LocalPlayer.REMOTE, true)
+	for player: LocalPlayer in [one, two, three]:
+		seats.players.append(player)
+	seats.line_up(game.home, game.away)
+	check(one.seat == 0 and two.seat == 1 and three.seat == 0 and two.skater == game.home.skaters[1]
+		and three.skater == game.away.skaters[0], "the first face-off hands the skaters out in order")
+	two.control(null)
+	seats.players.erase(two)
+	var newcomer := LocalPlayer.new(1, LocalPlayer.REMOTE, false)
+	newcomer.seat = seats.free_place(false, 4, [1])
+	seats.players.insert(1, newcomer)
+	seats.line_up(game.home, game.away)
+	check(newcomer.seat == 2 and newcomer.skater == game.home.skaters[2] and one.skater == game.home.skaters[0]
+		and not game.home.skaters[1].is_human, "somebody new takes a skater nobody has, and not the one kept for the player who left")
+	check(seats.free_place(false, 2, [1]) == 1 and seats.free_place(false, 1) == -1 and seats.place_taken(false, 2) and not seats.place_taken(true, 2),
+		"a kept skater is given out only when it is the last one")
+	two.seat = 1
+	seats.players.append(two)
+	seats.line_up(game.home, game.away)
+	check(two.skater == game.home.skaters[1] and newcomer.skater == game.home.skaters[2] and one.skater == game.home.skaters[0],
+		"and somebody who comes back lines up where they did, without moving anybody along")
+	seats.release_skaters()
+
+	# The host's side of letting people into a game that is under way.
+	var session := NetSession.new()
+	session.role = NetSession.Role.HOST
+	session.seats = [session._seat(0, 1, false, {}), session._seat(1, 7, true, {"role": 2})]
+	session._tickets = {1: 4242}
+	session.in_game = true
+	var let_in := []
+	session.player_joined.connect(func(slot: int, place: int) -> void: let_in.append([slot, place]))
+	session._on_peer_disconnected(7)
+	session.keep_place(1, 3)
+	check(session.seats.size() == 1 and session.places_kept(true) == [3] and session.places_kept(false).is_empty(),
+		"a host keeps the place of somebody who drops out of the game")
+	session._welcome(8, {"v": NetSession.VERSION, "who": 9})
+	session._welcome(9, {"v": NetSession.VERSION, "who": 4242})
+	check(let_in == [[1, -1], [2, 3]] and session.seat(1).away and session.seat(2).away and session.seat(2).role == 2
+		and session.places_kept(true).is_empty(), "lets a newcomer in, and gives the one who left their side, role and skater back")
+	session._on_peer_disconnected(9)
+	session.keep_place(2, 3)
+	session._welcome(10, {"v": NetSession.VERSION, "who": 4242})
+	check(let_in.back() == [2, 3] and session.seat(2).peer == 10, "and their own seat too when nobody has taken it")
+	session._welcome(11, {"v": NetSession.VERSION + 1, "who": 5})
+	check(session.seats.size() == 3, "a different version is still turned away")
+	session._welcome(12, {"v": NetSession.VERSION})
+	session._welcome(13, {"v": NetSession.VERSION})
+	check(session.seats.size() == NetSession.SEATS and let_in.size() == 4, "and so is anybody once the four seats are taken")
+	session.prepare()
+	session._on_peer_disconnected(12)
+	session.in_game = false
+	session._welcome(14, {"v": NetSession.VERSION})
+	check(let_in.size() == 4 and session.seats.size() == NetSession.SEATS, "in the lobby people simply take a seat")
+	session.free()
+
 
 # -------------------------------------------------------------------------- host --
 
@@ -182,7 +250,9 @@ func host() -> void:
 	var over: Dictionary = net.seat(1) if net.seat(1).role == SkateSkills.Role.SNIPER else net.seat(2)
 	check(over.away != put[over.slot] and net.seat(3 - over.slot).away == put[3 - over.slot], "and changes sides")
 	await snap("online_lobby")
-	start_copy("late")
+	for flag: String in ["comeback", "late_go"]:
+		if FileAccess.file_exists(file_for(flag)):
+			DirAccess.remove_absolute(file_for(flag))
 
 	# Arcade rules, so the effects are tested too.
 	while game._rules != 1:
@@ -206,11 +276,47 @@ func host() -> void:
 	check(far.pad.ack > 100 and far.pad.queue.size() <= 6, "controls arrive a tick at a time (%d played, %d waiting)" % [far.pad.ack, far.pad.queue.size()])
 
 	# The quitter goes home.
+	var quit := {"slot": gone.slot, "away": gone.away, "place": gone.seat, "role": int(gone.role)}
 	check(await until(func() -> bool: return net.seats.size() == 2, 12.0), "somebody leaves in the middle of the game")
 	check(roster.players.size() == 2 and gone not in roster.players and gone.skater == null
 		and game.human != null and roster.me().slot == 0, "the computer takes their skater and the game goes on")
-	check(await until(func() -> bool: return not read_report("late").is_empty(), 12.0)
-		and "under way" in str(read_report("late").get("note")), "nobody joins a game that is under way")
+	check(quit.place >= 0 and net.places_kept(quit.away) == [quit.place], "and the host keeps it for them in case they come back")
+
+	# Somebody new turns up with the game under way, and is let in.
+	start_copy("late")
+	check(await until(func() -> bool: return net.seats.size() == 3 and roster.players.size() == 3, 25.0), "somebody joins a game that is under way")
+	var fresh: LocalPlayer = roster.in_slot(quit.slot)
+	var fresh_team: Team = game.away if fresh != null and fresh.away else game.home
+	check(fresh != null and fresh.device == LocalPlayer.REMOTE and fresh.pad != null and fresh.skater != null
+		and fresh.skater.team == fresh_team and roster.me().slot == 0 and game.human != null,
+		"they take over one of the computer's skaters, in the first empty seat")
+	check(fresh != null and fresh.seat >= 0 and (fresh.away != quit.away or fresh.seat != quit.place)
+		and fresh_team.skaters[fresh.seat].number == 77 and fresh_team.skaters[fresh.seat].look.number == 77,
+		"which is not the one being kept, and wears what they brought from their own locker room")
+	check(await until(func() -> bool: return not read_report("late").is_empty(), 25.0), "the newcomer reports back")
+	var came := read_report("late")
+	print("late: ", came)
+	check(came.get("joined") == true and came.get("skaters") == 8.0 and came.get("players") == 3.0 and came.get("dressed") == true,
+		"newcomer: was sent the game as it stood, with everybody in it")
+	check(float(came.get("moved", 0.0)) > 2.0 and float(came.get("snaps", 0.0)) > 60.0 and came.get("away") == (fresh != null and fresh.away),
+		"newcomer: skated their own skater at once (%s m)" % came.get("moved"))
+
+	# The one who left comes back, and gets their side, role and skater again.
+	signal_copy("comeback")
+	check(await until(func() -> bool: return net.seats.size() == 4 and roster.players.size() == 4, 25.0), "the player who left comes back to the same game")
+	var returned: LocalPlayer = roster.in_slot(3)
+	check(returned != null and returned.away == quit.away and returned.seat == quit.place and int(returned.role) == quit.role
+		and returned.skater != null and returned.skater.team == (game.away if quit.away else game.home)
+		and net.places_kept(quit.away).is_empty(), "and is given their side, their role and their own skater back")
+	check(await until(func() -> bool: return not read_report("quitter").is_empty(), 25.0), "and reports back")
+	var again := read_report("quitter")
+	print("quitter: ", again)
+	check(again.get("back") == true and again.get("same_side") == true and again.get("same_role") == true
+		and again.get("team_right") == true and again.get("players") == 4.0, "returning player: is back in the game on their own team")
+	signal_copy("late_go")
+	check(await until(func() -> bool: return net.seats.size() == 2 and roster.players.size() == 2, 20.0), "both go home again and the game carries on")
+	# Put back the time that took, so the clock calls below come when they should.
+	game.clock = 86.0
 
 	# A goal, its replay, and a friend skipping it.
 	await until(func() -> bool: return game.phase == game.Phase.PLAY, 5.0)
@@ -270,6 +376,7 @@ func host() -> void:
 	check(seen.get("held_done") == true and float(seen.get("held_moved", 9.0)) < 0.02, "friend: and could not skate off while it was (%s m)" % seen.get("held_moved"))
 	check(seen.get("results") == "LOONS WIN" and seen.get("final") == 1.0 and seen.get("rows") == "LEAVE GAME", "friend: got the result")
 	check(seen.get("starts") == 2.0 and seen.get("lobby_again") == true, "friend: played the rematch and went back to the lobby")
+	check(seen.get("most") == 4.0 and seen.get("dressed") == true, "friend: saw the others come and go, and the newcomer in their own sweater")
 	check("host left" in str(seen.get("note")), "friend: was told the host left")
 
 	# A bad connection: 70 ms each way, 25 ms of wobble, one packet in twenty lost.
@@ -289,7 +396,7 @@ func host() -> void:
 	game._net_leave()
 	await seconds(0.3)
 	# Leave nothing of the test behind in the game's save folder.
-	for name: String in ["friend", "quitter", "late", "laggy"]:
+	for name: String in ["friend", "quitter", "late", "laggy", "comeback", "late_go"]:
 		if FileAccess.file_exists(file_for(name)):
 			DirAccess.remove_absolute(file_for(name))
 	print("ONLINE failures=", failed)
@@ -302,16 +409,33 @@ func host() -> void:
 func guest() -> void:
 	var net: NetSession = game.net
 	var began := Time.get_ticks_msec()
+	# A sweater number to be known by on the other machines.
+	if role == "late":
+		game.locker.look(0).number = 77
 	game._join_text = "127.0.0.1:%d" % port
 	game._net_connect()
 	if role == "late":
-		await until(func() -> bool: return game._online_view != "wait", 12.0)
-		report["note"] = game._online_note
+		await late()
 		return
 	report["lobby"] = await until(func() -> bool: return game.menu.page == Clubhouse.Page.NET_LOBBY, 12.0)
 	if role == "quitter":
 		await until(func() -> bool: return net.in_game and game.phase == game.Phase.PLAY, 40.0)
+		var was := net.seat(net.my_slot).duplicate()
 		await seconds(3.0)
+		game._net_leave()
+		# Called back by the host: in again, with the game still going.
+		await until(func() -> bool: return FileAccess.file_exists(file_for("comeback")), 90.0)
+		game._join_text = "127.0.0.1:%d" % port
+		game._net_connect()
+		report["back"] = await until(func() -> bool: return net.in_game and game.human != null, 15.0)
+		var now := net.seat(net.my_slot)
+		report["slot"] = net.my_slot
+		report["same_side"] = now.get("away") == was.get("away")
+		report["same_role"] = now.get("role") == was.get("role")
+		report["team_right"] = game.human != null and (game.human.team == game.away) == (was.get("away") == true)
+		report["players"] = game.roster.players.size()
+		write_report()
+		await seconds(1.5)
 		game._net_leave()
 		return
 	await until(func() -> bool: return net.seats.size() == (2 if role == "laggy" else 3), 15.0)
@@ -395,7 +519,8 @@ func guest() -> void:
 		return
 
 	# Watch the rest of the game go by.
-	var seen := {"banner": false, "replay": false, "paused": false, "bursts": false, "heat": false, "lobby_again": false}
+	var seen := {"banner": false, "replay": false, "paused": false, "bursts": false, "heat": false, "lobby_again": false,
+		"most": 0, "dressed": false}
 	var asked := false
 	var replay_at := 0
 	var held_from := Vector3.INF
@@ -403,11 +528,15 @@ func guest() -> void:
 		await process_frame
 		if net.watching():
 			worst = maxf(worst, biggest_step(last))
+			seen.most = maxi(seen.most, game.roster.players.size())
+			if not seen.dressed:
+				for s in Skater.all:
+					seen.dressed = seen.dressed or (is_instance_valid(s) and s.number == 77)
 			seen.banner = seen.banner or game.hud._banner.text == "GOAL!"
 			seen.paused = seen.paused or game.hud._banner.text == "PAUSED"
 			# Lean on the stick while the host has the game stopped.
 			var mine: Skater = game.human
-			if net.held and is_instance_valid(mine):
+			if net.held and is_instance_valid(mine) and not report.has("held_done"):
 				if held_from == Vector3.INF:
 					held_from = mine.global_position
 					Input.action_press("move_up")
@@ -447,6 +576,34 @@ func guest() -> void:
 			break
 	report.merge(seen)
 	report["note"] = game._online_note
+
+
+## A copy that turns up after the puck has dropped.
+func late() -> void:
+	var net: NetSession = game.net
+	report["joined"] = await until(func() -> bool: return net.in_game and game.human != null, 25.0)
+	var me: Skater = game.human
+	if me == null:
+		report["note"] = game._online_note
+		return
+	report["away"] = me.team == game.away
+	report["players"] = game.roster.players.size()
+	report["skaters"] = Skater.all.size()
+	report["dressed"] = false
+	for s in Skater.all:
+		report["dressed"] = report["dressed"] or s.number == 77
+	var from := me.global_position
+	var ahead := "move_left" if me.team == game.away else "move_right"
+	Input.action_press(ahead)
+	Input.action_press("hustle")
+	await seconds(2.2)
+	Input.action_release(ahead)
+	Input.action_release("hustle")
+	report["moved"] = me.global_position.distance_to(from) if is_instance_valid(me) else 0.0
+	report["snaps"] = net.stats.snaps
+	write_report()
+	await until(func() -> bool: return FileAccess.file_exists(file_for("late_go")) or not net.active(), 60.0)
+	game._net_leave()
 
 
 ## The furthest anything on the ice moved since this was last called, in

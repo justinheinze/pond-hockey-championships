@@ -868,6 +868,8 @@ func _draw_row(i: int, value: String, x: float, y: float, w: float, h: float, ac
 	# A control and the key or button it is on: picked by pressing it.
 	var is_key := pieces.size() > 2 and pieces[2] == "key"
 	var is_setting := pieces.size() > 1 and not is_badge and not is_field and not is_key
+	# A game somebody is hosting, in a list of them.
+	var is_listing := page == Page.ONLINE and pieces.size() > 1 and label.begins_with("JOIN ")
 
 	var label_color := INK if active else ICE
 	if is_locked:
@@ -894,7 +896,7 @@ func _draw_row(i: int, value: String, x: float, y: float, w: float, h: float, ac
 		start = x + 84
 	if active and not is_setting and not is_badge and not is_field and not is_key:
 		_chevron(Vector2(x + w - 45, mid), 1, label_color, 10)
-	var label_space := w - (455 if pieces.size() > 1 else 120)
+	var label_space := w - (470 if is_listing else (455 if pieces.size() > 1 else 120))
 	_line(Style.label, label, start, mid + label_px * 0.35, label_px, label_color, label_space)
 	var baseline := mid + 8.0
 
@@ -918,7 +920,12 @@ func _draw_row(i: int, value: String, x: float, y: float, w: float, h: float, ac
 			GOLD if waiting else (INK if active else TEAL))
 	elif is_badge:
 		var badge_color := (Color("7b95a8") if active else Color("5c7588")) if is_locked else (INK if active else (Color("ff9999") if is_armed else TEAL))
-		_text(pieces[1], x + w - 370, baseline, 24, badge_color, 344)
+		if is_listing:
+			# Down the right edge and all one size, so a list of games reads as columns.
+			draw_string(font, Vector2(x + w - 440, baseline - 1), pieces[1], HORIZONTAL_ALIGNMENT_RIGHT, 420,
+				Style.fit(font, pieces[1], 21, 420), badge_color)
+		else:
+			_text(pieces[1], x + w - 370, baseline, 24, badge_color, 344)
 	elif is_setting:
 		var val_text := pieces[1]
 		var notch := _slider_notch(label, val_text)
@@ -1341,7 +1348,8 @@ func _draw_net_lobby() -> void:
 		_text(net.code if net.code != "" else net.address, x, 410, 84 if net.code != "" else 52, GOLD, w, true)
 		var line := "Opening a Steam lobby…"
 		if net.reach == "steam":
-			line = "Invite friends via Steam or share this code — no port forwarding"
+			line = "Open to anyone: listed under Find a Game. The code and invites work too" if net.open \
+				else "Invite friends via Steam or share this code — no port forwarding"
 		elif net.reach == "lan":
 			line = "Friends on this Wi-Fi see your game automatically, or enter this code"
 		_text(line, x, 454, 21, ICE if net.reach == "steam" else BLUE, w)

@@ -141,6 +141,7 @@ func start_game() -> void:
 		# Somebody on another machine keeps the layout they play with there.
 		if player.device != LocalPlayer.REMOTE:
 			player.pro = pro
+		player.seat = -1
 		player.bind_input()
 
 
@@ -160,14 +161,55 @@ func clear() -> void:
 	notice = ""
 
 
+## Everybody back on their own skater for a face-off. The first one of a game
+## hands the skaters out in the order the players are in, which is the order
+## the looks were handed out in; after that each player keeps theirs, so one
+## who joins a game late, or comes back to it, does not move anybody along.
 func line_up(home: Team, away: Team) -> void:
 	release_skaters()
-	var assigned := [0, 0]
+	for visitors: bool in [false, true]:
+		var team := away if visitors else home
+		var taken := {}
+		for player in players:
+			if player.away != visitors:
+				continue
+			if player.seat >= 0 and player.seat < team.skaters.size() and not taken.has(player.seat):
+				taken[player.seat] = true
+			else:
+				player.seat = -1
+		var next := 0
+		for player in players:
+			if player.away != visitors:
+				continue
+			if player.seat < 0:
+				while taken.has(next):
+					next += 1
+				player.seat = next
+				taken[next] = true
+			if player.seat < team.skaters.size():
+				player.control(team.skaters[player.seat])
+
+
+## True if one of the players on this side lines up on this skater.
+func place_taken(away: bool, place: int) -> bool:
 	for player in players:
-		var team := away if player.away else home
-		var i := int(player.away)
-		player.control(team.skaters[assigned[i]])
-		assigned[i] += 1
+		if player.away == away and player.seat == place:
+			return true
+	return false
+
+
+## The first of a side's `count` skaters that no player lines up on. Those in
+## `kept` are passed over while there is another to be had.
+func free_place(away: bool, count: int, kept: Array = []) -> int:
+	var spare := -1
+	for place in count:
+		if place_taken(away, place):
+			continue
+		if place not in kept:
+			return place
+		if spare < 0:
+			spare = place
+	return spare
 
 
 func pickup(carrier: Skater) -> void:

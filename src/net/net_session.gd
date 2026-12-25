@@ -23,11 +23,14 @@ signal ended(result: Dictionary)
 ## Not the host: the host took everybody back to the lobby.
 signal back_to_lobby
 signal player_left(slot: int)
+## Host: somebody was let into a game that is under way. `place` is the skater
+## they were on when they dropped out of it, or -1 for somebody new.
+signal player_joined(slot: int, place: int)
 
 enum Role { OFF, HOST, CLIENT }
 enum Msg { HELLO, WELCOME, REFUSE, LOBBY, SEAT, START, END, TO_LOBBY, EVENTS, INPUT, SNAP, SKIP, PING, PONG }
 ## Things that happen once and can't be read off a snapshot.
-enum Fx { SOUND, BANNER, TOAST, HIDE_BANNER, BURST, RING, FLASH, SHAKE, NOTE, GOAL, SHOT, RUMBLE, PAUSE, REC }
+enum Fx { SOUND, BANNER, TOAST, HIDE_BANNER, BURST, RING, FLASH, SHAKE, NOTE, GOAL, SHOT, RUMBLE, PAUSE, REC, DRESS }
 
 const VERSION := 1
 const PORT := 24642
@@ -57,6 +60,9 @@ var port := PORT
 var code := ""
 var reach := ""
 var address := ""
+## Host, over Steam: the game is in the list anybody can find and join.
+## Otherwise it takes an invite or the code.
+var open := false
 ## Connection transport for display: "steam", "direct", or "".
 var via := ""
 ## Games heard on this network: {address, port, title, players, seen}.
@@ -86,6 +92,11 @@ var _ping_shared := 0.0
 var _waited := 0.0
 ## Host: machines that have connected and not yet said who they are.
 var _strangers := {}
+## Host: the ticket each seat's machine showed when it joined (see _welcome),
+## and where the players who have dropped out of the game under way were, by
+## ticket: {slot, away, role, place}. Neither is ever sent to anybody.
+var _tickets := {}
+var _left := {}
 ## Not the host: the host has the game paused.
 var held := false
 
@@ -300,7 +311,10 @@ func leave() -> void:
 	code = ""
 	reach = ""
 	via = ""
+	open = false
 	_pads.clear()
+	_tickets.clear()
+	_left.clear()
 	_strangers.clear()
 	_outbox.clear()
 	_inbox.clear()
@@ -460,7 +474,36 @@ func share_lobby() -> void:
 	if role != Role.HOST:
 		return
 	_send_var(Msg.LOBBY, {"seats": seats, "settings": settings, "playing": in_game}, 0)
+	if steam != null and reach == "steam":
+		var mine := seat(0)
+		var title := str(mine.get("name", ""))
+		steam.describe_lobby(open, title if title != "" else str(settings.get("home_name", "")), str(settings.get("pond_name", "")))
 	lobby_changed.emit()
+
+
+## Host: put the game in the list anybody can find, or take it out again.
+func set_open(on: bool) -> void:
+	if role != Role.HOST:
+		return
+	open = on
+	share_lobby()
+
+
+## Host: the skater a player who has just dropped out was lined up on, kept
+## for if they come back.
+func keep_place(slot: int, place: int) -> void:
+	for who: int in _left:
+		if _left[who].slot == slot:
+			_left[who].place = place
+
+
+## Host: the skaters on a side that are being kept for players who dropped out.
+func places_kept(away: bool) -> Array:
+	var kept := []
+	for who: int in _left:
+		if _left[who].away == away and _left[who].place >= 0:
+			kept.append(_left[who].place)
+	return kept
 
 
 func _on_connected() -> void:
@@ -508,8 +551,12 @@ func _on_peer_disconnected(id: int) -> void:
 	_strangers.erase(id)
 	for entry: Dictionary in seats:
 		if entry.peer == id:
+			var who: int = _tickets.get(entry.slot, 0)
+			if in_game and who != 0:
+				_left[who] = {"slot": entry.slot, "away": entry.away, "role": entry.role, "place": -1}
 			seats.erase(entry)
 			_pads.erase(entry.slot)
+			_tickets.erase(entry.slot)
 			player_left.emit(entry.slot)
 			share_lobby()
 			return
@@ -540,20 +587,48 @@ func _welcome(id: int, hello: Dictionary) -> void:
 	for entry: Dictionary in seats:
 		if entry.peer == id:
 			return
-	if in_game:
-		_refuse(id, "That game is under way. Try again after the final horn")
-		return
 	if seats.size() >= SEATS:
 		_refuse(id, "That game is full")
 		return
 	_strangers.erase(id)
+	# A game under way takes people too: there is a computer's skater for them
+	# to take over. Somebody who dropped out of it and has come back shows the
+	# ticket they showed before, and gets their seat, side and role again.
+	var who: int = NetState.num(hello.get("who"), 0)
+	var back: Dictionary = _left.get(who, {}) if in_game and who != 0 else {}
 	var slot := 0
-	while not seat(slot).is_empty():
-		slot += 1
-	seats.append(_seat(slot, id, count_side(true) < count_side(false), hello))
+	if not back.is_empty() and seat(back.slot).is_empty():
+		slot = back.slot
+	else:
+		while not seat(slot).is_empty():
+			slot += 1
+	var entry := _seat(slot, id, back.away if not back.is_empty() else count_side(true) < count_side(false), hello)
+	if not back.is_empty():
+		entry.role = back.role
+	seats.append(entry)
 	_pads[slot] = NetPad.new()
+	_tickets[slot] = who
+	_left.erase(who)
 	_send_var(Msg.WELCOME, {"slot": slot}, id)
 	share_lobby()
+	if in_game:
+		player_joined.emit(slot, int(back.get("place", -1)))
+
+
+## Host: send the game under way, as it stands, to somebody who has just been
+## let into it. `catch_up` is what they missed that a snapshot can't show:
+## [kind, args] pairs, run on their machine as events.
+func admit(slot: int, def: Dictionary, catch_up: Array = []) -> void:
+	var entry := seat(slot)
+	if role != Role.HOST or not in_game or entry.is_empty():
+		return
+	def["id"] = _game_id
+	_send_var(Msg.START, def, entry.peer)
+	var missed := []
+	for item: Array in catch_up:
+		missed.append([tick, item[0], item[1]])
+	if not missed.is_empty():
+		_send_var(Msg.EVENTS, missed, entry.peer)
 
 
 # ------------------------------------------------------------------- the wire --
@@ -808,6 +883,7 @@ func _physics_process(dt: float) -> void:
 ## says while starting is passed on.
 func prepare() -> void:
 	_forget_game()
+	_left.clear()
 	_game_id = (_game_id + 1) & 255
 	in_game = true
 	tick = 0

@@ -1,7 +1,8 @@
 class_name SteamBridge
 extends Node
 ## Optional Steamworks bridge built on GodotSteam (GDExtension).
-## Handles Steam initialization, Lobbies + room-code search, overlay invites,
+## Handles Steam initialization, Lobbies + room-code search, the list of open
+## games anybody can join, overlay invites,
 ## SteamNetworkingSockets / SDR peer creation, Rich Presence, and Achievements.
 ##
 ## Safe to leave in the tree when Steam is not running, during headless tests,
@@ -13,6 +14,10 @@ signal lobby_joined(lobby_id: int, host_steam_id: int, room_code: String)
 signal lobby_failed(reason: String)
 signal host_left_lobby
 signal invite_accepted(lobby_id: int)
+## The open games Steam knows of, as asked for with find_open_lobbies(): each
+## {id, title, pond, players, capacity, playing}. `note` says why there are
+## none when the search itself failed.
+signal lobbies_found(list: Array, note: String)
 
 ## Replace with your Steamworks App ID once registered (480 is Valve's Spacewar test ID).
 const DEFAULT_APP_ID := 480
@@ -22,6 +27,12 @@ const LOBBY_VALUE_GAME := "warming_house_hockey"
 const LOBBY_KEY_VERSION := "whh_v"
 const LOBBY_KEY_CODE := "whh_code"
 const LOBBY_KEY_STATE := "whh_state"
+## "1" on a lobby its host has opened to anybody: it is in the list of games.
+const LOBBY_KEY_OPEN := "whh_open"
+const LOBBY_KEY_TITLE := "whh_title"
+const LOBBY_KEY_POND := "whh_pond"
+## How many open games are asked for and shown.
+const LISTED := 8
 
 const RESULT_OK := 1
 const INIT_OK := 0
@@ -45,8 +56,14 @@ var init_note := ""
 
 var _steam: Object
 var _active := false
-var _pending_op := ""       # "", "create", "search", "join"
+## True while a pretend Steam answers for the real one, in the test suites.
+var _pretend := false
+var _pending_op := ""       # "", "create", "search", "join", "browse"
+## What the lobby's listing last said, so it is only sent again when it changes.
+var _listing := ""
 var _pending_code := ""
+## The lobby a join is waiting on Steam's answer about.
+var _pending_lobby := 0
 var _pending_timer := 0.0
 var _unlocked := {}         # achievement_id -> true
 var _last_presence := ""
@@ -59,6 +76,24 @@ func _init() -> void:
 
 func has_plugin() -> bool:
 	return Engine.has_singleton(&"Steam")
+
+
+## For the test suites: `double` answers the calls Steam would, so lobbies and
+## the list of games can be tried with no Steam running. Nothing is ever sent
+## over Steam's network this way: no connection is made for a pretend lobby.
+func stand_in(double: Object) -> void:
+	leave_lobby()
+	if _pretend and _steam != null:
+		for wired: Array in [[&"lobby_created", _on_lobby_created], [&"lobby_match_list", _on_lobby_match_list],
+				[&"lobby_joined", _on_lobby_joined], [&"lobby_chat_update", _on_lobby_chat_update], [&"join_requested", _on_join_requested]]:
+			if _steam.is_connected(wired[0], wired[1]):
+				_steam.disconnect(wired[0], wired[1])
+	_steam = double
+	_active = double != null
+	_pretend = double != null
+	_last_presence = ""
+	if double != null:
+		_connect_signals()
 
 
 func active() -> bool:
@@ -204,6 +239,8 @@ func _process(dt: float) -> void:
 			_clear_pending()
 			if op == "create":
 				lobby_failed.emit("Couldn't reach Steam lobbies")
+			elif op == "browse":
+				lobbies_found.emit([], "Steam did not answer. Try again in a moment")
 			elif op == "search":
 				lobby_failed.emit("Steam lobby search timed out")
 			else:
@@ -217,7 +254,7 @@ func poll() -> void:
 
 ## Instantiate a fresh SteamMultiplayerPeer configured for low-latency star topology.
 func make_multiplayer_peer() -> MultiplayerPeer:
-	if not active() or not ClassDB.class_exists(&"SteamMultiplayerPeer"):
+	if not active() or _pretend or not ClassDB.class_exists(&"SteamMultiplayerPeer"):
 		return null
 	var peer: Variant = ClassDB.instantiate(&"SteamMultiplayerPeer")
 	if not (peer is MultiplayerPeer):
@@ -255,12 +292,45 @@ func find_lobby_by_code(room_code: String) -> Error:
 	return OK
 
 
+## Ask Steam for the games their hosts have opened to anybody. The answer
+## comes as lobbies_found. Leaves a lobby this player is in alone.
+func find_open_lobbies() -> Error:
+	if not active():
+		return ERR_UNAVAILABLE
+	if _pending_op != "":
+		return ERR_BUSY
+	_pending_op = "browse"
+	_pending_timer = LOBBY_TIMEOUT
+	_steam.call("addRequestLobbyListDistanceFilter", LOBBY_DISTANCE_WORLDWIDE)
+	_steam.call("addRequestLobbyListStringFilter", LOBBY_KEY_GAME, LOBBY_VALUE_GAME, LOBBY_COMPARISON_EQUAL)
+	_steam.call("addRequestLobbyListStringFilter", LOBBY_KEY_VERSION, str(NetSession.VERSION), LOBBY_COMPARISON_EQUAL)
+	_steam.call("addRequestLobbyListStringFilter", LOBBY_KEY_OPEN, "1", LOBBY_COMPARISON_EQUAL)
+	_steam.call("addRequestLobbyListResultCountFilter", LISTED * 2)
+	_steam.call("requestLobbyList")
+	return OK
+
+
+## Host: say what the list of open games shows for this one, and whether it
+## is in that list at all. Only sent to Steam when something has changed.
+func describe_lobby(open: bool, title: String, pond: String) -> void:
+	if not active() or lobby_id <= 0 or not is_lobby_host:
+		return
+	var listing := "%d|%s|%s" % [int(open), title, pond]
+	if listing == _listing:
+		return
+	_listing = listing
+	_steam.call("setLobbyData", lobby_id, LOBBY_KEY_OPEN, "1" if open else "0")
+	_steam.call("setLobbyData", lobby_id, LOBBY_KEY_TITLE, title)
+	_steam.call("setLobbyData", lobby_id, LOBBY_KEY_POND, pond)
+
+
 func join_lobby(target_lobby_id: int) -> Error:
 	if not active() or target_lobby_id <= 0:
 		return ERR_UNAVAILABLE
 	leave_lobby()
 	_pending_op = "join"
 	_pending_code = ""
+	_pending_lobby = target_lobby_id
 	_pending_timer = LOBBY_TIMEOUT
 	_steam.call("joinLobby", target_lobby_id)
 	return OK
@@ -269,8 +339,10 @@ func join_lobby(target_lobby_id: int) -> Error:
 func set_lobby_playing(playing: bool) -> void:
 	if not active() or lobby_id <= 0 or not is_lobby_host:
 		return
+	# Still joinable while the game is played: an empty seat can be taken, or
+	# taken back, at any time. Steam itself turns people away from a full one.
 	_steam.call("setLobbyData", lobby_id, LOBBY_KEY_STATE, "playing" if playing else "lobby")
-	_steam.call("setLobbyJoinable", lobby_id, not playing)
+	_steam.call("setLobbyJoinable", lobby_id, true)
 
 
 func leave_lobby() -> void:
@@ -281,6 +353,7 @@ func leave_lobby() -> void:
 	lobby_code = ""
 	lobby_host_id = 0
 	is_lobby_host = false
+	_listing = ""
 
 
 func open_invite_overlay() -> bool:
@@ -293,6 +366,7 @@ func open_invite_overlay() -> bool:
 func _clear_pending() -> void:
 	_pending_op = ""
 	_pending_code = ""
+	_pending_lobby = 0
 	_pending_timer = 0.0
 
 
@@ -317,6 +391,10 @@ func _on_lobby_created(result: int, new_lobby_id: int) -> void:
 
 
 func _on_lobby_match_list(lobbies: Array) -> void:
+	if _pending_op == "browse":
+		_clear_pending()
+		lobbies_found.emit(_read_listings(lobbies), "")
+		return
 	if _pending_op != "search":
 		return
 	var searched_code := _pending_code
@@ -330,6 +408,7 @@ func _on_lobby_match_list(lobbies: Array) -> void:
 		lobby_failed.emit("No Steam game found with code " + searched_code)
 		return
 	_pending_op = "join"
+	_pending_lobby = target_id
 	_pending_timer = LOBBY_TIMEOUT
 	_steam.call("joinLobby", target_id)
 
@@ -338,7 +417,12 @@ func _on_lobby_joined(joined_id: int, _permissions: int, _locked: bool, response
 	# Steam also fires lobby_joined right after createLobby; ignore when we're already the host.
 	if is_lobby_host and joined_id == lobby_id:
 		return
-	if _pending_op != "join":
+	if _pending_op != "join" or joined_id != _pending_lobby:
+		# Steam's answer about a lobby this player has since backed out of
+		# joining. Do not sit in it unseen, taking up one of its four places.
+		if response == ENTER_SUCCESS and joined_id > 0 and joined_id != lobby_id and _pending_op != "create" \
+				and int(_steam.call("getLobbyOwner", joined_id)) != steam_id():
+			_steam.call("leaveLobby", joined_id)
 		return
 	var want_code := _pending_code
 	_clear_pending()
@@ -349,7 +433,7 @@ func _on_lobby_joined(joined_id: int, _permissions: int, _locked: bool, response
 		elif response == ENTER_FULL:
 			why = "That game is full"
 		elif response == ENTER_NOT_ALLOWED:
-			why = "That game is under way or private"
+			why = "That game is not taking players"
 		lobby_failed.emit(why)
 		return
 	var owner_id := int(_steam.call("getLobbyOwner", joined_id))
@@ -362,17 +446,32 @@ func _on_lobby_joined(joined_id: int, _permissions: int, _locked: bool, response
 		_steam.call("leaveLobby", joined_id)
 		lobby_failed.emit("That game is on a different version of Warming House Hockey")
 		return
-	var state := str(_steam.call("getLobbyData", joined_id, LOBBY_KEY_STATE))
-	if state == "playing":
-		_steam.call("leaveLobby", joined_id)
-		lobby_failed.emit("That game is under way. Try again after the final horn")
-		return
 	var code_data := str(_steam.call("getLobbyData", joined_id, LOBBY_KEY_CODE))
 	lobby_id = joined_id
 	lobby_code = code_data if code_data != "" else want_code
 	lobby_host_id = owner_id
 	is_lobby_host = false
 	lobby_joined.emit(lobby_id, owner_id, lobby_code)
+
+
+## What each lobby in a search says about itself. Everything here was written
+## by somebody else's computer, so it is cut to size and cleaned before it is
+## shown, and a lobby that is full or is this player's own is left out.
+func _read_listings(lobbies: Array) -> Array:
+	var list := []
+	for item: Variant in lobbies:
+		var id := int(item) if item is int or item is float else 0
+		if id <= 0 or id == lobby_id or list.size() >= LISTED:
+			continue
+		var players := int(_steam.call("getNumLobbyMembers", id))
+		var capacity := clampi(int(_steam.call("getLobbyMemberLimit", id)), 2, 8)
+		if players <= 0 or players >= capacity:
+			continue
+		var title := clean_name(str(_steam.call("getLobbyData", id, LOBBY_KEY_TITLE)).replace("|", " ")).to_upper()
+		var pond := clean_name(str(_steam.call("getLobbyData", id, LOBBY_KEY_POND)).replace("|", " ")).to_upper()
+		list.append({"id": id, "title": title if title != "" else "A GAME", "pond": pond, "players": players, "capacity": capacity,
+			"playing": str(_steam.call("getLobbyData", id, LOBBY_KEY_STATE)) == "playing"})
+	return list
 
 
 func _on_lobby_chat_update(changed_lobby: int, changed_user: int, _making_change: int, chat_state: int) -> void:

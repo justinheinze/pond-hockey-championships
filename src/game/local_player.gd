@@ -26,6 +26,9 @@ var device: int
 var away: bool
 var missing := false
 var skater: Skater
+## Which of their team's skaters they line up on at a face-off, and so the one
+## that wears their look. -1 until the first face-off of a game gives it.
+var seat := -1
 var prefix := ""
 ## Online play. Every seat in an online game is `online`. On the host, a seat
 ## played from another machine reads its controls from `pad`. `look` is what

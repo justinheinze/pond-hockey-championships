@@ -60,6 +60,10 @@ var career: Career
 var records := {}
 ## Keys and pad buttons the player has moved.
 var controls := Controls.new()
+## A number made up once for this save and shown to the host of an online
+## game on the way in. It says nothing about the player: it is how a host
+## knows somebody who dropped out of a game and has come back for their seat.
+var ticket := 0
 
 
 func _init() -> void:
@@ -85,6 +89,16 @@ static func default_look(slot: int) -> SkaterLook:
 
 func look(slot: int) -> SkaterLook:
 	return looks[clampi(slot, 0, SLOTS - 1)]
+
+
+## The ticket for online play, made up the first time it is asked for.
+func online_ticket() -> int:
+	if ticket <= 0:
+		var dice := RandomNumberGenerator.new()
+		dice.randomize()
+		ticket = (dice.randi() << 30 | dice.randi()) & 0x3FFFFFFFFFFFFFFF
+		ticket = maxi(1, ticket)
+	return ticket
 
 
 ## Every club name in use, stock and made, except the one at `skip` in clubs.
@@ -153,6 +167,8 @@ func load_file() -> bool:
 	if path == DEFAULT_PATH:
 		leave_renderer()
 	pro = bool(file.get_value("game", "pro", false))
+	var kept_ticket: Variant = file.get_value("game", "ticket", 0)
+	ticket = maxi(0, kept_ticket) if kept_ticket is int else 0
 	sfx_volume = clampf(float(file.get_value("audio", "sfx", 1.0)), 0.0, 1.0)
 	ambience_volume = clampf(float(file.get_value("audio", "ambience", 1.0)), 0.0, 1.0)
 	music_volume = clampf(float(file.get_value("audio", "music", 1.0)), 0.0, 1.0)
@@ -206,6 +222,8 @@ func save() -> bool:
 	file.set_value("game", "pond", pond)
 	file.set_value("game", "rules", rules)
 	file.set_value("game", "pro", pro)
+	if ticket > 0:
+		file.set_value("game", "ticket", ticket)
 	file.set_value("video", "camera", camera_view)
 	file.set_value("video", "quality", Scenery.QUALITY[graphics])
 	# The number an older copy of the game reads, which has no Lite.

@@ -4,6 +4,7 @@ extends "res://src/dev/local_regression.gd"
 ## godot --headless --fixed-fps 60 --path . --script src/dev/menu_ux_regression.gd --quit-after 9000
 
 const SAVE := "user://menu_ux_test.cfg"
+const SteamSuite := preload("res://src/dev/steam_regression.gd")
 
 
 func screen_pos(virtual_pt: Vector2) -> Vector2:
@@ -717,6 +718,74 @@ func run() -> void:
 	game._controls_pad = false
 	locker.frame_rate = rate_before
 	check(not game._handheld, "the stand-in for a Deck is put away again")
+
+	# ------------------------------ 7c. Find a Game, on a pretend Steam --
+	var pretend: RefCounted = SteamSuite.Stand.new()
+	game.steam.stand_in(pretend)
+	var listed := {"whh_game": SteamBridge.LOBBY_VALUE_GAME, "whh_v": str(NetSession.VERSION), "whh_open": "1", "whh_state": "lobby"}
+	pretend.add(2, 1, 4, listed.merged({"whh_title": "Gordie", "whh_pond": "Mud Lake"}, true))
+	var under_way: int = pretend.add(3, 3, 4, listed.merged({"whh_title": "Wayne", "whh_state": "playing"}, true))
+	pretend.add(4, 4, 4, listed.merged({"whh_title": "Full house"}, true))
+	game._online_lan = false
+	game._online_note = ""
+	game._online_menu(0)
+	await frames(2)
+	check(menu.page == Clubhouse.Page.ONLINE and menu.rows == ["HOST A GAME", "FIND A GAME", "JOIN WITH A CODE", "BACK"],
+		"with Steam running, Online Play offers to find a game")
+	await tap(KEY_DOWN)
+	check(menu.scout.begins_with("FIND A GAME|"), "and says what that is")
+	pretend.silent = true
+	await tap(KEY_ENTER)
+	check(menu.heading == "FIND A GAME" and menu.rows == ["REFRESH", "BACK"] and "Looking" in menu.subtitle,
+		"Find a Game asks Steam, and says it is looking")
+	pretend.silent = false
+	await frames(3)
+	check(menu.rows == ["JOIN GORDIE|1 / 4  •  IN THE LOBBY  •  MUD LAKE", "JOIN WAYNE|3 / 4  •  PLAYING", "REFRESH", "BACK"]
+		and menu.subtitle.begins_with("2 open games") and menu.index == 0,
+		"each open game is a row: whose it is, how many are in, whether it is being played, and where (%s)" % [menu.rows])
+	pretend.silent = true
+	await tap(KEY_DOWN)
+	await tap(KEY_ENTER)
+	check(menu.heading == "CONNECTING" and menu.rows == ["CANCEL"] and menu.subtitle == "Joining the game…"
+		and game.net.role == NetSession.Role.CLIENT and game.steam._pending_lobby == under_way, "choosing a game being played joins it")
+	await tap(KEY_ESCAPE)
+	check(menu.heading == "FIND A GAME" and not game.net.active(), "backing out of the wait returns to the list")
+	pretend.silent = false
+	await frames(3)
+	check(menu.rows.size() == 4 and pretend.lobbies[under_way].members == 3, "and takes no place in the game that was backed out of")
+	await tap(KEY_DOWN)
+	await tap(KEY_ENTER)
+	await frames(3)
+	check(menu.heading == "FIND A GAME" and "Steam networking" in menu.subtitle and not game.net.active(),
+		"a game that cannot be reached is said so, back on the list (%s)" % menu.subtitle)
+	await tap(KEY_ESCAPE)
+	check(menu.heading == "ONLINE PLAY" and menu.index == 1, "Esc leaves the list for Online Play")
+
+	# A host on Steam chooses who the lobby is open to.
+	game._net_host(true)
+	check(menu.page == Clubhouse.Page.NET_LOBBY and not menu.rows.any(func(r: String) -> bool: return r.begins_with("OPEN TO|")),
+		"a LAN lobby is not offered to strangers")
+	var hosted: int = pretend.add(pretend.me, 1, 4, {})
+	game.steam.lobby_id = hosted
+	game.steam.is_lobby_host = true
+	game.net.reach = "steam"
+	game._net_lobby(0)
+	var open_row := menu.rows.find("OPEN TO|INVITES & CODE")
+	check(open_row >= 0 and menu.rows[open_row + 1] == "DROP THE PUCK", "a Steam lobby starts out for invited friends and the code only")
+	game._net_lobby(open_row)
+	await tap(KEY_RIGHT)
+	var said: Dictionary = pretend.lobbies[hosted].data
+	check(game.net.open and menu.rows[open_row] == "OPEN TO|ANYONE" and "Find a Game" in menu.subtitle
+		and said.get("whh_open") == "1" and said.get("whh_title") != "" and said.get("whh_pond") == Pond.title(game._pond),
+		"opened to anyone, it is listed under its host's name and pond (%s)" % [said])
+	await tap(KEY_LEFT)
+	check(not game.net.open and menu.rows[open_row] == "OPEN TO|INVITES & CODE" and said.get("whh_open") == "0", "and closed again, it is taken out")
+	game._net_leave()
+	game.steam.stand_in(null)
+	game._online_note = ""
+	game._online_menu(0)
+	check(not game.steam.active() and menu.heading == "LAN PLAY" and not pretend.lobbies.has(hosted),
+		"with the pretend Steam put away, Online Play is LAN Play again")
 
 	# --------------------------- 8. Pause Settings omits Pond cleanly --
 	game._start(game.Mode.FREE_SKATE)

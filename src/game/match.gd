@@ -129,7 +129,13 @@ var _default_skill := 0.6
 ## Online play: Steamworks bridge, connection session, and Online Play pages.
 var steam := SteamBridge.new()
 var net := NetSession.new()
-var _online_view := "hub"   ## "hub", "join" or "wait"
+var _online_view := "hub"   ## "hub", "join", "browse" or "wait"
+## The open games Steam last listed, and how the search for them stands:
+## "searching", "found", or why it failed.
+var _open_games: Array = []
+var _browse_note := ""
+## Where "wait" was reached from, to go back there if the join fails.
+var _wait_from := "join"
 var _online_lan := false    ## true when browsing LAN Play instead of Steam Online Play
 var _online_note := ""
 var _join_text := ""
@@ -222,6 +228,7 @@ func _ready() -> void:
 	puck.gained.connect(_on_puck_gained)
 	add_child(steam)
 	steam.invite_accepted.connect(_on_steam_invite)
+	steam.lobbies_found.connect(_on_lobbies_found)
 	net.game = self
 	net.bind_steam(steam)
 	add_child(net)
@@ -232,6 +239,7 @@ func _ready() -> void:
 	net.ended.connect(_net_ended)
 	net.back_to_lobby.connect(_net_show_lobby)
 	net.player_left.connect(_on_net_player_left)
+	net.player_joined.connect(_on_net_player_joined)
 	sound.relay = func(key: String, gain: float, pitch: float, at: Vector3) -> void:
 		net.event(NetSession.Fx.SOUND, [key, gain, pitch, at])
 
@@ -2763,7 +2771,16 @@ func _back() -> void:
 				_play_menu(4)
 			elif _online_view == "join":
 				_online_note = ""
+				_online_menu(2 if not _online_lan else 1)
+			elif _online_view == "browse":
+				_online_note = ""
 				_online_menu(1)
+			elif _wait_from == "browse":
+				net.leave()
+				_browse_menu(0)
+			elif _wait_from == "hub":
+				net.leave()
+				_online_menu(0)
 			else:
 				net.leave()
 				_join_menu(0)
@@ -3036,6 +3053,8 @@ func _refresh_tip() -> void:
 			"HOST A GAME": menu.scout = "HOST A GAME|Your computer runs the game. Invite friends on Steam or share the room code"
 			"HOST LAN GAME": menu.scout = "HOST LAN GAME|Your computer runs the game for friends on this Wi-Fi or wired network"
 			"JOIN WITH A CODE": menu.scout = "JOIN WITH A CODE|Type the host's 6-character Steam room code"
+			"FIND A GAME": menu.scout = "FIND A GAME|Games their hosts have opened to anyone, in the lobby or already playing"
+			"REFRESH": menu.scout = "REFRESH|Ask Steam for the open games again"
 			"JOIN BY ADDRESS": menu.scout = "JOIN BY ADDRESS|Type the host's LAN code or IP address (e.g. 192.168.1.20)"
 			"CODE":
 				if _online_lan:
@@ -3043,7 +3062,13 @@ func _refresh_tip() -> void:
 				else:
 					menu.scout = "STEAM ROOM CODE|6 characters like K7M-4NP   •   Paste works too"
 			"CONNECT": menu.scout = "CONNECT|Join the game at that code"
-			_: menu.scout = "ON THIS NETWORK|A game somebody in the same house is hosting" if "|" in str(menu.rows[menu.index]) else ""
+			_:
+				if "|" not in str(menu.rows[menu.index]):
+					menu.scout = ""
+				elif _online_view == "browse":
+					menu.scout = "OPEN GAME|Join it. If the puck has dropped, you take over one of the computer's skaters"
+				else:
+					menu.scout = "ON THIS NETWORK|A game somebody in the same house is hosting. One that is playing has a skater for you"
 		menu.queue_redraw()
 		return
 	if menu.page == Clubhouse.Page.PRACTICE:
@@ -3176,7 +3201,15 @@ func _record(on: bool) -> void:
 
 ## What this machine's player brings to an online game.
 func _net_me() -> Dictionary:
-	return {"role": int(roster.solo_role), "look": locker.look(0).to_dict(), "pro": roster.pro, "name": steam.persona_name()}
+	# The ticket is how a host knows this player again if they drop out of a
+	# game and come back: their Steam number where there is one, and otherwise
+	# a number made up once and kept in the save.
+	var made := locker.ticket <= 0 and not steam.active()
+	var who := steam.steam_id() if steam.active() else locker.online_ticket()
+	if made:
+		locker.save()
+	return {"role": int(roster.solo_role), "look": locker.look(0).to_dict(), "pro": roster.pro,
+		"name": steam.persona_name(), "who": who}
 
 
 func _online_menu(row := 0) -> void:
@@ -3202,10 +3235,44 @@ func _online_menu(row := 0) -> void:
 		menu.show_page(Clubhouse.Page.ONLINE, "LAN PLAY", options, clampi(row, 0, options.size() - 1),
 			_online_note if _online_note != "" else "Up to four players on the same Wi-Fi or wired network", "PLAY    /    LAN PLAY")
 	else:
-		var options := ["HOST A GAME", "JOIN WITH A CODE", "BACK"]
+		var options := ["HOST A GAME", "FIND A GAME", "JOIN WITH A CODE", "BACK"]
 		menu.show_page(Clubhouse.Page.ONLINE, "ONLINE PLAY", options, clampi(row, 0, options.size() - 1),
-			_online_note if _online_note != "" else "Up to four players over Steam — invite friends or use a room code", "PLAY    /    ONLINE PLAY")
+			_online_note if _online_note != "" else "Up to four players over Steam — invite friends, find an open game or use a room code", "PLAY    /    ONLINE PLAY")
 	_refresh_tip()
+
+
+## The games their hosts have opened to anybody. `search` asks Steam again.
+func _browse_menu(row := 0, search := true) -> void:
+	_online_view = "browse"
+	if search:
+		_open_games = []
+		var err := steam.find_open_lobbies()
+		_browse_note = "searching" if err == OK or err == ERR_BUSY else "Finding games takes the Steam version"
+	var options := []
+	for found: Dictionary in _open_games:
+		options.append("JOIN %s|%d / %d  •  %s%s" % [found.title, found.players, found.capacity,
+			"PLAYING" if found.playing else "IN THE LOBBY", ("  •  " + found.pond) if found.pond != "" else ""])
+	options.append("REFRESH")
+	options.append("BACK")
+	var sub := _online_note
+	if sub == "":
+		if _browse_note == "searching":
+			sub = "Looking for open games…"
+		elif _browse_note != "found":
+			sub = _browse_note
+		elif _open_games.is_empty():
+			sub = "No open games right now. Host one and open it to anyone, or refresh in a moment"
+		else:
+			sub = "%d open game%s. One that is playing has a skater waiting for you" % [_open_games.size(), "" if _open_games.size() == 1 else "s"]
+	menu.show_page(Clubhouse.Page.ONLINE, "FIND A GAME", options, clampi(row, 0, options.size() - 1), sub, "ONLINE PLAY    /    FIND A GAME")
+	_refresh_tip()
+
+
+func _on_lobbies_found(list: Array, note: String) -> void:
+	_open_games = list
+	_browse_note = note if note != "" else "found"
+	if menu.visible and menu.page == Clubhouse.Page.ONLINE and _online_view == "browse":
+		_browse_menu(menu.index, false)
 
 
 func _join_menu(row := 0) -> void:
@@ -3223,6 +3290,9 @@ func _online_choose(row: int, label: String) -> void:
 			_net_host(false)
 		elif label == "HOST LAN GAME":
 			_net_host(true)
+		elif label == "FIND A GAME":
+			_online_note = ""
+			_browse_menu(0)
 		elif label in ["JOIN WITH A CODE", "JOIN BY ADDRESS"]:
 			_online_note = ""
 			_join_menu(0)
@@ -3234,6 +3304,11 @@ func _online_choose(row: int, label: String) -> void:
 			_net_connect()
 	elif _online_view == "join" and label != "BACK":
 		_net_connect()
+	elif _online_view == "browse" and label == "REFRESH":
+		_online_note = ""
+		_browse_menu(row)
+	elif _online_view == "browse" and row < _open_games.size():
+		_net_join_steam_lobby(int(_open_games[row].id), "browse")
 	else:
 		_back()
 
@@ -3265,6 +3340,7 @@ func _net_connect() -> void:
 		_join_menu(0)
 		return
 	_online_view = "wait"
+	_wait_from = "join"
 	menu.show_page(Clubhouse.Page.ONLINE, "CONNECTING", ["CANCEL"], 0,
 		"Connecting to " + display + "…", "LAN PLAY    /    JOIN" if _online_lan else "ONLINE PLAY    /    JOIN")
 
@@ -3289,7 +3365,7 @@ func _on_steam_invite(target_lobby_id: int) -> void:
 	_net_join_steam_lobby(target_lobby_id)
 
 
-func _net_join_steam_lobby(target_lobby_id: int) -> void:
+func _net_join_steam_lobby(target_lobby_id: int, from := "hub") -> void:
 	get_tree().paused = false
 	net.listen(false)
 	if net.active():
@@ -3308,8 +3384,10 @@ func _net_join_steam_lobby(target_lobby_id: int) -> void:
 	_online_lan = false
 	_online_note = ""
 	_online_view = "wait"
+	_wait_from = from
 	menu.show_page(Clubhouse.Page.ONLINE, "CONNECTING", ["CANCEL"], 0,
-		"Joining friend's Steam game…", "ONLINE PLAY    /    STEAM")
+		"Joining the game…" if from == "browse" else "Joining friend's Steam game…",
+		"ONLINE PLAY    /    FIND A GAME" if from == "browse" else "ONLINE PLAY    /    STEAM")
 
 
 func _update_presence() -> void:
@@ -3318,7 +3396,8 @@ func _update_presence() -> void:
 	if net.active():
 		var pond_name := Pond.title(int(net.settings.get("pond", _pond)))
 		if net.in_game:
-			steam.set_presence("Online 4-on-4 — %s" % pond_name, steam.lobby_id, net.seats.size(), NetSession.SEATS, false)
+			# A friend can still join from here: there is a skater for them.
+			steam.set_presence("Online 4-on-4 — %s" % pond_name, steam.lobby_id, net.seats.size(), NetSession.SEATS, true)
 		else:
 			steam.set_presence("Online Lobby (%d/%d) — %s" % [net.seats.size(), NetSession.SEATS, pond_name],
 				steam.lobby_id, net.seats.size(), NetSession.SEATS, true)
@@ -3346,7 +3425,7 @@ func _update_presence() -> void:
 ## Host: tell everybody what has been picked.
 func _net_share_settings() -> void:
 	net.settings = {"home": _club, "away": _rival, "home_name": Team.title(_club), "away_name": Team.title(_rival),
-		"pond": _pond, "rules": _rules, "level": _difficulty}
+		"pond": _pond, "pond_name": Pond.title(_pond), "rules": _rules, "level": _difficulty}
 	net.share_lobby()
 
 
@@ -3358,7 +3437,10 @@ func _net_lobby(row := 0) -> void:
 	var options := ["SIDE|" + names[int(mine.away)], "ROLE|" + SkateSkills.ROLES[mine.role]]
 	if net.hosting():
 		options.append_array(["HOME|" + Team.title(_club), "AWAY|" + Team.title(_rival), "POND|" + scenery.pond.name,
-			"DIFFICULTY|" + LEVELS[_difficulty], "RULES|" + RULES[_rules], "DROP THE PUCK"])
+			"DIFFICULTY|" + LEVELS[_difficulty], "RULES|" + RULES[_rules]])
+		if net.reach == "steam":
+			options.append("OPEN TO|" + ("ANYONE" if net.open else "INVITES & CODE"))
+		options.append("DROP THE PUCK")
 		if net.reach == "steam":
 			options.append("INVITE FRIENDS")
 		if net.code != "":
@@ -3415,12 +3497,18 @@ func _net_adjust(label: String, step: int) -> void:
 					_rules = posmod(_rules + step, RULES.size())
 					locker.rules = _rules
 					locker.save()
+				"OPEN TO":
+					net.open = not net.open
+					_online_note = "Anyone can find this game under Find a Game and join it, before or after the puck drops" if net.open \
+						else "Only friends you invite, and anyone you give the code to, can join"
 				_:
 					return
 			_net_share_settings()
 
 
 func _on_net_lobby_changed() -> void:
+	if net.watching():
+		_net_fill_roster()
 	if not net.active():
 		# A game on this network came or went.
 		if menu.page == Clubhouse.Page.ONLINE and _online_view == "hub":
@@ -3438,7 +3526,9 @@ func _on_net_lobby_changed() -> void:
 func _on_net_failed(reason: String) -> void:
 	get_tree().paused = false
 	_online_note = reason
-	if menu.page == Clubhouse.Page.ONLINE and _online_view == "wait":
+	if menu.page == Clubhouse.Page.ONLINE and _online_view == "wait" and _wait_from == "browse":
+		_browse_menu(0)
+	elif menu.page == Clubhouse.Page.ONLINE and _online_view == "wait" and _wait_from == "join":
 		_join_menu(0)
 	else:
 		_online_menu(0)
@@ -3460,7 +3550,83 @@ func _on_net_player_left(slot: int) -> void:
 	roster.mine = maxi(0, roster.players.find(mine))
 	_sync_focus()
 	if net.hosting() and mode == Mode.GAME and phase != Phase.FINAL:
+		# Their skater is kept for them in case they come back.
+		net.keep_place(slot, player.seat)
 		_toast("%s LEFT    •    The computer takes over" % player.badge())
+
+
+## Host: somebody joined a game that is under way, or came back to it. They
+## take over one of the computer's skaters on their side, and their machine
+## is sent the game as it stands. Somebody coming back gets the skater they
+## had, which still wears their look; somebody new dresses theirs as they came.
+func _on_net_player_joined(slot: int, place: int) -> void:
+	var entry := net.seat(slot)
+	if not net.hosting() or mode != Mode.GAME or not roster.online or entry.is_empty() or roster.in_slot(slot) != null:
+		return
+	var me := roster.me()
+	var team := away if entry.away else home
+	var player := LocalPlayer.new(slot, LocalPlayer.REMOTE, entry.away)
+	player.role = entry.role as SkateSkills.Role
+	player.look = SkaterLook.from_dict(entry.look)
+	player.online = true
+	player.pro = entry.pro
+	player.pad = net.pad_for(slot)
+	player.rumble_far = _net_rumble
+	var back := place >= 0 and place < team.skaters.size() and not roster.place_taken(entry.away, place)
+	player.seat = place if back else roster.free_place(entry.away, team.skaters.size(), net.places_kept(entry.away))
+	# Kept in seat order, the order everybody was in when the puck dropped.
+	var at := 0
+	while at < roster.players.size() and roster.players[at].slot < slot:
+		at += 1
+	roster.players.insert(at, player)
+	roster.mine = maxi(0, roster.players.find(me))
+	var theirs: Skater = team.skaters[player.seat] if player.seat >= 0 else null
+	if theirs != null and not back:
+		_net_dress(theirs, player.look)
+		net.event(NetSession.Fx.DRESS, [net.index_of(theirs), player.look.to_dict()])
+	if phase != Phase.FINAL:
+		# Somebody may have switched onto it: then another of the computer's
+		# will do until the next face-off puts everybody back on their own.
+		var taking := theirs
+		if taking == null or taking.is_human:
+			taking = null
+			for mate in team.skaters:
+				if not mate.is_human:
+					taking = mate
+					break
+		if taking != null:
+			player.control(taking)
+	_sync_focus()
+	var missed := []
+	if _replay.recording:
+		missed.append([NetSession.Fx.REC, [true]])
+	if get_tree().paused:
+		missed.append([NetSession.Fx.PAUSE, [true]])
+	net.admit(slot, _net_def(true), missed)
+	_toast("%s %s    •    Takes over from the computer" % [player.badge(), "IS BACK" if back else "JOINED"])
+	_update_presence()
+
+
+## Not the host: the lobby changed while the game was being played. Anybody
+## new gets a seat here too, so that their skater is marked as a person's.
+func _net_fill_roster() -> void:
+	if not roster.online or mode != Mode.GAME:
+		return
+	var me := roster.me()
+	for entry: Dictionary in net.seats:
+		if roster.in_slot(entry.slot) == null and roster.players.size() < NetSession.SEATS:
+			var player := LocalPlayer.new(entry.slot, LocalPlayer.REMOTE, entry.away)
+			player.online = true
+			roster.players.append(player)
+	roster.mine = maxi(0, roster.players.find(me))
+
+
+## A skater changes into the look somebody brought from their locker room.
+func _net_dress(skater: Skater, look: SkaterLook) -> void:
+	skater.look = look.copy()
+	skater.number = skater.look.number
+	skater.stick_side = skater.look.stick_side()
+	skater.restyle()
 
 
 func _net_rumble(slot: int, weak: float, strong: float, duration: float) -> void:
@@ -3499,7 +3665,7 @@ func _net_drop(first: bool) -> void:
 
 
 ## Host: everything another machine needs to put the same game on its ice.
-func _net_def() -> Dictionary:
+func _net_def(late := false) -> Dictionary:
 	var teams := []
 	for team: Team in [home, away]:
 		var list := []
@@ -3511,8 +3677,10 @@ func _net_def() -> Dictionary:
 	var seats := []
 	for player in roster.players:
 		seats.append({"slot": player.slot, "away": player.away})
+	# Somebody let in late gets no opening shot and no word from the booth:
+	# the game is already going.
 	return {"pond": int(scenery.pond.id), "rules": _game_rules(), "teams": teams, "seats": seats,
-		"open": opening_seconds if camera.establishing() else 0.0, "seconds": match_seconds}
+		"open": opening_seconds if camera.establishing() and not late else 0.0, "seconds": match_seconds, "late": late}
 
 
 ## Not the host: the host dropped the puck. Put its game on this ice.
@@ -3587,7 +3755,8 @@ func _net_started(def: Dictionary) -> void:
 		camera.establish(open)
 	if not _in_script:
 		hud.transition_dissolve(0.30, 0.82)
-	_announce_pregame()
+	if def.get("late") != true:
+		_announce_pregame()
 	_update_presence()
 
 
@@ -3775,6 +3944,10 @@ func net_event(kind: int, a: Array) -> void:
 				hud.show_banner("PAUSED", "The host has stopped the game", -1.0, Hud.ICE)
 			else:
 				hud.hide_banner()
+		NetSession.Fx.DRESS:
+			var changing := net.skater_at(a[0]) if a.size() == 2 and a[0] is int and a[1] is Dictionary else null
+			if changing != null:
+				_net_dress(changing, SkaterLook.from_dict(a[1]))
 		NetSession.Fx.REC:
 			if a.size() == 1 and a[0] == true:
 				_replay.recording = true
