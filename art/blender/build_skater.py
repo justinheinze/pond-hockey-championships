@@ -24,7 +24,7 @@ Each body part is its own object whose origin sits at the joint it pivots on:
     upper_arm_L/R  origin: shoulder                elbow at 0.34 m, sleeve to cuff
     forearm_L/R  origin: elbow                     extends down 0.25 m to the wrist
     glove_L/R    origin: centre of the grip        +up runs down the shaft along the thumb
-    glove_top    origin: on the tape below knob    +up runs down the shaft, cuff angled into knob
+    glove_top    origin: on the tape below knob    +up runs down the shaft, wrist a ball over the knob
     stick        origin: centre of blade heel      shaft up 1.393 m, blade at a 53 degree lie
 
 Keep those names, origins and lengths if you remodel a part and the game will
@@ -74,6 +74,11 @@ NECK_UP = 0.60
 UPPER_ARM = 0.34
 FOREARM = 0.25
 WRIST_TO_GRIP = 0.09
+# Where the top hand's wrist sits in the glove_top frame (Godot's hand frame:
+# x across, y down the shaft, z out through the back of the glove), and the
+# size of the ball it turns in. Must match TOP_WRIST in skater_visual.gd.
+TOP_WRIST = (0.012, -0.090, 0.020)
+TOP_WRIST_BALL = 0.048
 
 RED = (0.60, 0.05, 0.07)
 CREAM = (0.90, 0.87, 0.76)
@@ -284,6 +289,7 @@ class Part:
             v.co.y *= depth
             v.co.z *= height
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces[:])
+        _turn_shells_outward(self.bm, self.name)
         # Painted stripes follow the cloth. Break the normals only at real creases.
         for edge in self.bm.edges:
             if len(edge.link_faces) == 2 and edge.calc_face_angle(0.0) > SHARP_ANGLE:
@@ -299,6 +305,43 @@ class Part:
         _drop_unused_materials(obj)
         _bake_shading(mesh)
         return obj
+
+
+def _turn_shells_outward(bm, name):
+    """Turn back any closed shell that Blender has left inside out.
+
+    recalc_face_normals guesses which side of each shell is the outside, and
+    it can guess wrong: it turned the whole left sleeve inside out, so the game
+    drew the inside of its far wall and lit it backwards. A closed shell faces
+    outward when the volume its faces enclose comes out positive.
+    """
+    bm.faces.ensure_lookup_table()
+    bm.faces.index_update()
+    seen = set()
+    for start in bm.faces:
+        if start.index in seen:
+            continue
+        shell, stack, closed = [], [start], True
+        seen.add(start.index)
+        while stack:
+            face = stack.pop()
+            shell.append(face)
+            for edge in face.edges:
+                closed = closed and len(edge.link_faces) == 2
+                for other in edge.link_faces:
+                    if other.index not in seen:
+                        seen.add(other.index)
+                        stack.append(other)
+        if not closed:
+            continue
+        volume = 0.0
+        for face in shell:
+            corners = [v.co for v in face.verts]
+            for b, c in zip(corners[1:], corners[2:]):
+                volume += corners[0].dot(b.cross(c)) / 6.0
+        if volume < 0.0:
+            bmesh.ops.reverse_faces(bm, faces=shell)
+            print("TURNED OUTWARD: %s, a shell of %d faces" % (name, len(shell)))
 
 
 def _bake_shading(mesh):
@@ -1194,8 +1237,14 @@ def build_upper_arm(side, suffix):
 
 def build_forearm(side, suffix):
     p = Part("forearm_" + suffix)
-    # The split cuff follows the sleeve while the hand rolls inside it.
+    # The split cuff follows the sleeve while the hand rolls inside it. It is
+    # open at the top: the first two rings are a floor set down inside it and
+    # the wall up to the rim, so the sleeve runs into a cuff and not onto a lid.
+    # The inside is the glove's own leather, left in shadow by the baked
+    # shading: another material here would be one more thing to draw per arm.
     p.loft([
+        (-0.180, 0.064, 0.069),
+        (-0.147, 0.074, 0.080),
         (-0.144, 0.080, 0.086),
         (-0.149, 0.093, 0.099),
         (-0.159, 0.094, 0.100),
@@ -1207,7 +1256,7 @@ def build_forearm(side, suffix):
         (-0.239, 0.068, 0.071),
         (-FOREARM, 0.058, 0.060),
         (-0.266, 0.044, 0.046),
-    ], ["glove_trim"] * 2 + ["glove"] * 3 + ["glove_trim"] * 3 + ["glove"] * 2)
+    ], ["glove", "glove_trim"] + ["glove_trim"] * 2 + ["glove"] * 3 + ["glove_trim"] * 3 + ["glove"] * 2)
     return p.build((side * SHOULDER_HALF_WIDTH, 0.0, HIP_HEIGHT + SHOULDER_UP - UPPER_ARM))
 
 
@@ -1289,13 +1338,14 @@ def build_glove(side, suffix):
 
 
 def build_glove_top():
-    """True left-hand top glove with ~52 deg ulnar wrist tilt toward the knob.
+    """True left-hand top glove, closed over the knob with the wrist on top.
 
     In Godot's hand frame: +Y runs down the shaft toward the blade (pinky at
     the knob -Y, index and thumb at +Y), +Z faces out through the padded back
     of the glove (palm faces -Z against the knob), -X is the finger wrap side,
-    and the wrist cuff enters at (+0.042, -0.082, +0.020). Godot mirrors this
-    mesh in X for a left-handed shot to produce an exact right-hand top glove.
+    and the wrist is a ball centred at TOP_WRIST, above the butt end. Godot
+    mirrors this mesh in X for a left-handed shot to produce an exact
+    right-hand top glove.
     """
     p = Part("glove_top")
 
@@ -1324,17 +1374,21 @@ def build_glove_top():
         p._finish_faces([p.bm.faces.new(list(reversed(loops[0])))], bands[0], False)
         p._finish_faces([p.bm.faces.new(loops[-1])], bands[-1], False)
 
-    # Palm bed stays flat under all four fingers before curving into the
-    # ~52 deg ulnar-tilted heel and wrist cuff.
+    # Palm bed stays flat under all four fingers, then rises over the knob
+    # into the heel of the hand.
     curved_loft([
-        (-0.056, -0.106, 0.017, 0.032, 0.042, 54.0, 0.44),
-        (-0.042, -0.082, 0.022, 0.040, 0.050, 50.0, 0.44),
-        (-0.031, -0.054, 0.028, 0.038, 0.056, 36.0, 0.42),
+        (-0.026, -0.074, 0.024, 0.036, 0.046, 58.0, 0.46),
+        (-0.030, -0.054, 0.028, 0.038, 0.056, 36.0, 0.42),
         (-0.024, -0.026, 0.034, 0.027, 0.059, 16.0, 0.44),
         (-0.016, -0.003, 0.037, 0.020, 0.058,  0.0, 0.44),
         ( 0.009, -0.002, 0.037, 0.019, 0.055,  0.0, 0.44),
         ( 0.031, -0.002, 0.033, 0.014, 0.050,  0.0, 0.44),
-    ], ["glove_trim", "palm", "palm", "palm", "palm", "glove_trim"])
+    ], ["palm", "palm", "palm", "palm", "glove_trim"])
+    # The wrist is a ball on top of the fist, over the butt end of the stick.
+    # The forearm carries the glove's cuff and turns about the middle of this
+    # ball, so the cuff meets the hand cleanly from wherever the elbow is. It
+    # is just big enough to fill the cuff's open end at any angle.
+    p.ball((TOP_WRIST[2], -TOP_WRIST[0], TOP_WRIST[1]), TOP_WRIST_BALL, "glove")
 
     # Three articulated backhand rolls following the ulnar tilt from wrist to knuckles.
     for i, (fc, uc, lc, tilt_deg, width) in enumerate([

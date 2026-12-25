@@ -45,6 +45,21 @@ func check_glove_shape(node: MeshInstance3D) -> void:
 	check(knuckles, "%s has all four knuckle pads on the underside" % node.name)
 
 
+## The volume a part's faces enclose, counted the way the game draws them:
+## above zero when they face outward, below when the part is inside out and
+## the game would cull its near wall and show the inside of its far one.
+func enclosed(node: MeshInstance3D) -> float:
+	var total := 0.0
+	for surface in node.mesh.get_surface_count():
+		var arrays := node.mesh.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		for f in range(0, index.size(), 3):
+			var a := vertices[index[f]]
+			total -= a.dot((vertices[index[f + 1]] - a).cross(vertices[index[f + 2]] - a)) / 6.0
+	return total
+
+
 func grip_fits(skater: Skater, resting := false) -> bool:
 	var v := visual(skater)
 	var side := skater.stick_side
@@ -92,10 +107,13 @@ func run() -> void:
 	var model: Node = load("res://art/models/skater.glb").instantiate()
 	var names := {}
 	var materials := {}
+	var inside_out := []
 	for node: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		names[String(node.name)] = true
 		if node.name in ["glove_top", "glove_L", "glove_R"]:
 			check_glove_shape(node)
+		if String(node.name) in BASE_PARTS and enclosed(node) <= 0.0:
+			inside_out.append(String(node.name))
 		for surface in node.mesh.get_surface_count():
 			materials[String(node.mesh.surface_get_material(surface).resource_name)] = true
 	model.free()
@@ -104,6 +122,7 @@ func run() -> void:
 		if not names.has(part):
 			missing.append(part)
 	check(missing.is_empty(), "model has every body part and piece of gear " + str(missing))
+	check(inside_out.is_empty(), "no body part is inside out " + str(inside_out))
 	missing.clear()
 	for material: String in SkaterVisual.PAINTED:
 		if not materials.has(material):

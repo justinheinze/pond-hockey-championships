@@ -2,8 +2,8 @@ class_name SkaterRig
 extends Skeleton3D
 ## The solver supplies joint frames in skater space. Convert these to
 ## parent-relative poses so the same rig handles live play and replay.
-enum { PELVIS, SPINE, CHEST, NECK, HEAD, THIGH, SHIN, BOOT, CLAVICLE, ARM, ELBOW, HAND }
-const SIDE := 7
+enum { PELVIS, SPINE, CHEST, NECK, HEAD, THIGH, SHIN, BOOT, CLAVICLE, ARM, ELBOW, HAND, BEND }
+const SIDE := 8
 static var _meshes: Dictionary[String, ArrayMesh] = {}
 var _fits: Array[Dictionary] = []
 var _frames: Array[Transform3D] = []
@@ -35,6 +35,7 @@ func _init() -> void:
 		_joint("UpperArm" + suffix, CLAVICLE + offset, Vector3.RIGHT * side * (SkaterVisual.SHOULDER_HALF_WIDTH - 0.08))
 		_joint("Forearm" + suffix, ARM + offset, Vector3.DOWN * SkaterVisual.UPPER_ARM)
 		_joint("Hand" + suffix, ELBOW + offset, Vector3.DOWN * SkaterVisual.FOREARM)
+		_joint("ElbowBend" + suffix, ARM + offset, Vector3.DOWN * SkaterVisual.UPPER_ARM)
 	reset_bone_poses()
 
 
@@ -71,6 +72,10 @@ func solve(v: SkaterVisual) -> void:
 		fore.basis = Basis(bend) * arm.basis.orthonormalized()
 		fore.basis.y *= v._forearms[i].basis.y.length()
 		_pose(ELBOW + offset, fore)
+		# A joint at the elbow that takes half the bend. The sleeve round the
+		# elbow hangs on it, so a deep fold turns the cloth in two steps and
+		# the sleeve keeps its width instead of pinching flat.
+		_pose(BEND + offset, Transform3D(Basis(Quaternion.IDENTITY.slerp(bend, 0.5)) * arm.basis.orthonormalized(), fore.origin))
 		_pose(HAND + offset, v._gloves[i].transform)
 
 
@@ -96,16 +101,20 @@ func bind(part: MeshInstance3D, origin: int, joints: Array, kind: String) -> voi
 			weights.resize(vertices.size() * 4)
 			for i in vertices.size():
 				var p := vertices[i]
-				var w := Vector3(1, 0, 0)
+				var w := Vector4(1, 0, 0, 0)
 				match kind:
 					"torso":
 						w.x = 1.0 - smoothstep(-0.035, 0.155, p.y)
 						w.z = smoothstep(0.10, 0.27, p.y)
 						w.y = 1.0 - w.x - w.z
 					"arm":
+						# Round the elbow the upper arm hands over to the joint
+						# that takes half the bend, and that to the forearm.
+						var past := smoothstep(-0.09, 0.09, -p.y - SkaterVisual.UPPER_ARM)
 						w.x = 0.58 * smoothstep(-0.055, 0.065, p.y)
-						w.z = smoothstep(-0.09, 0.09, -p.y - SkaterVisual.UPPER_ARM)
-						w.y = 1.0 - w.x - w.z
+						w.z = maxf(0.0, 2.0 * past - 1.0)
+						w.w = 1.0 - absf(2.0 * past - 1.0)
+						w.y = 1.0 - w.x - w.z - w.w
 					"thigh":
 						w.x = 0.67 * smoothstep(-0.12, 0.05, p.y)
 						w.y = 1.0 - w.x

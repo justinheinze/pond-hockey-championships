@@ -95,7 +95,7 @@ func run() -> void:
 	p.place(me.get_blade_position())
 	p.attach(me)
 	await frames(12)
-	check(v.rig.get_bone_count() == 19 and v.rig.get_bone_global_pose(SkaterRig.CHEST).basis.is_equal_approx(v._lean.basis * v._upper.basis),
+	check(v.rig.get_bone_count() == 5 + 2 * SkaterRig.SIDE and v.rig.get_bone_global_pose(SkaterRig.CHEST).basis.is_equal_approx(v._lean.basis * v._upper.basis),
 		"full skeleton follows the pelvis and upper body")
 	var rest_hip_y := v._lean.position.y
 	var rest_skate_span := absf(v._skates[0].position.x - v._skates[1].position.x)

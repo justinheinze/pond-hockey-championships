@@ -63,7 +63,13 @@ const NECK_UP := 0.60
 const UPPER_ARM := 0.34
 const FOREARM := 0.25
 const WRIST_TO_GRIP := 0.09
-const TOP_WRIST := Vector3(0.042, -0.082, 0.022)
+## Where the top hand's wrist sits in its glove's own frame (x across, y down
+## the shaft, z out through the back of the glove): a ball over the butt end
+## of the stick. Must match TOP_WRIST in art/blender/build_skater.py.
+const TOP_WRIST := Vector3(0.012, -0.090, 0.020)
+## The way the forearm leaves that wrist when the hand is at rest, in the same
+## frame: up past the knob, leaning out over the fingers.
+const TOP_CUFF := Vector3(-0.589, -0.768, -0.250)
 const ARM_REACH := UPPER_ARM + FOREARM + WRIST_TO_GRIP - 0.012
 const TOP_GRIP := 1.315
 const HEEL_HEIGHT := 0.04
@@ -1163,7 +1169,7 @@ func _pose_top_hand(dt: float, i: int, side: float, shoulder: Vector3) -> void:
 	var grip := _overhand_basis(angle)
 	var wrist_local := Vector3(side * TOP_WRIST.x, TOP_WRIST.y, TOP_WRIST.z)
 	var wrist := Transform3D(grip, hand) * wrist_local
-	var pole := _top_elbow(side, shoulder, wrist, (grip * wrist_local).normalized()).normalized()
+	var pole := _top_elbow(side, shoulder, wrist, grip * Vector3(side * TOP_CUFF.x, TOP_CUFF.y, TOP_CUFF.z)).normalized()
 	# A folded arm can ask for the elbow on the other side from one frame to the
 	# next. Swing it there instead of letting it jump.
 	var line := (wrist - shoulder).normalized()
@@ -1584,7 +1590,7 @@ func _build() -> void:
 		_gloves.append(_control(self))
 		_skin(parts, "thigh_" + suffix, thigh, [SkaterRig.PELVIS, thigh], "thigh")
 		_skin(parts, "shin_" + suffix, shin, [thigh, shin, boot], "shin")
-		_skin(parts, "upper_arm_" + suffix, arm, [SkaterRig.CLAVICLE + offset, arm, elbow], "arm")
+		_skin(parts, "upper_arm_" + suffix, arm, [SkaterRig.CLAVICLE + offset, arm, elbow, SkaterRig.BEND + offset], "arm")
 		_adopt(parts, "skate_" + suffix, rig.socket(boot))
 		_adopt(parts, "forearm_" + suffix, rig.socket(elbow))
 		_sliding_gloves.append(_adopt(parts, "glove_" + suffix, rig.socket(SkaterRig.HAND + offset)))
