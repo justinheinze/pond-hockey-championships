@@ -140,6 +140,84 @@ func check_hand_comes_off() -> void:
 		"and when it comes off after a shot (worst %.0f degrees over %d frames)" % [worst_shot, after_shot])
 
 
+## The top hand while rushing the puck: striding hard with it straight ahead
+## and through turns each way, on a right and a left shot and four builds, then
+## with the puck held across on the backhand and swept from side to side.
+func check_puck_rush() -> void:
+	var worst_straight := 0.0
+	var sum_straight := 0.0
+	var straight := 0
+	var worst_turn := 0.0
+	var turning := 0
+	var sum_back := 0.0
+	var high_back := -INF   # how high the top hand rides over the hips on the backhand
+	var across := 0
+	var jump := 0.0         # the furthest the top hand moves against the hips in one frame
+	# Which way they shoot, their build, how hard they turn, and where the puck
+	# is held: 0 in front, -1 across on the backhand, 2 swept from side to side.
+	var runs := [[1.0, 0, 0.0, 0], [-1.0, 3, 0.0, 0], [1.0, 4, 0.02, 0], [1.0, 0, -0.02, 0],
+		[-1.0, 1, 0.02, 0], [1.0, 0, 0.037, 0], [1.0, 0, 0.0, -1], [-1.0, 0, 0.0, 2]]
+	for chosen: Array in runs:
+		game._start(game.Mode.FREE_SKATE)
+		await frames(8)
+		var me: Skater = game.human
+		var v := visual(me)
+		me.get_node("Controller").set_physics_process(false)
+		var usual_side := me.stick_side
+		var usual_build := me.look.build
+		me.stick_side = chosen[0]
+		me.look.build = chosen[1]
+		v.apply_look()
+		var turn: float = chosen[2]
+		var held: int = chosen[3]
+		me.teleport(Vector3(-13 if turn == 0.0 else -11, 0, -4.5 * signf(turn) if absf(turn) < 0.03 else 0.0), PI * 0.5)
+		game.puck.place(Vector3(0, 0, -9.5 if turn > 0.0 else 9.5))
+		var top := 0 if me.stick_side > 0.0 else 1
+		var last := Vector3.ZERO
+		for f in 175:
+			me.intent_move = Vector2.RIGHT.rotated(maxf(0.0, f - 4) * turn)
+			me.intent_hustle = true
+			if held == -1:
+				me.stick_input = -me.stick_side
+			elif held == 2:
+				me.stick_input = me.stick_side * sin(f * 0.105)
+			if f == 20:
+				game.puck.place(me.get_blade_position())
+				game.puck.attach(me)
+			await process_frame
+			var hand := v._gloves[top].position - v._lean.position
+			if f >= 80 and me.puck != null and v._one_hand <= 0.0:
+				var bend := top_wrist_bend(v, top)
+				if f > 80:
+					jump = maxf(jump, hand.distance_to(last))
+				if held == -1:
+					sum_back += bend
+					high_back = maxf(high_back, hand.y)
+					across += 1
+				elif held == 0 and turn == 0.0:
+					worst_straight = maxf(worst_straight, bend)
+					sum_straight += bend
+					straight += 1
+				elif held == 0:
+					worst_turn = maxf(worst_turn, bend)
+					turning += 1
+			last = hand
+		me.stick_side = usual_side
+		me.look.build = usual_build
+		v.apply_look()
+		me.stick_input = 0.0
+		me.intent_move = Vector2.ZERO
+		me.intent_hustle = false
+	check(straight > 150 and worst_straight < 48.0 and sum_straight / maxf(1.0, straight) < 26.0,
+		"rushing the puck leaves the top wrist straight (worst %.0f degrees, %.0f on average over %d frames)" % [worst_straight, sum_straight / maxf(1.0, straight), straight])
+	check(turning > 300 and worst_turn < 58.0,
+		"and through a turn toward the puck or away from it (worst %.0f degrees over %d frames)" % [worst_turn, turning])
+	check(across > 70 and high_back < 0.30 and sum_back / maxf(1.0, across) < 60.0,
+		"with the puck across on the backhand the top hand stays down at the belt (%.2f m over the hips, wrist %.0f degrees on average)" % [high_back, sum_back / maxf(1.0, across)])
+	check(jump < 0.14,
+		"the top hand never jumps as the puck sweeps from side to side (%.1f cm in a frame at most)" % (100.0 * jump))
+
+
 func check_stride() -> void:
 	game._start(game.Mode.FREE_SKATE)
 	await frames(8)
@@ -219,6 +297,7 @@ func run() -> void:
 	await check_stride()
 	await check_one_hand_turns()
 	await check_hand_comes_off()
+	await check_puck_rush()
 
 	game._start(game.Mode.FREE_SKATE)
 	await frames(8)

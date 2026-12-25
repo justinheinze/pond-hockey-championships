@@ -128,6 +128,47 @@ const STRIDE_BLADE_AHEAD := 0.28
 const STRIDE_BLADE_NEAR := Vector2(1.2, 2.6)
 ## How much of the shoulders' shift to one side in a lean the hands go with.
 const STRIDE_LEAN := 1.0
+## Rushing the puck, striding hard with it and both hands on the stick, the
+## top hand hangs this far below its shoulder, and no further behind it than
+## this. Its place is beside the hip: this much nearer the middle than it
+## stands at rest, and this far behind the shoulder.
+const RUSH_HANG := 0.28
+const RUSH_BEHIND := 0.10
+const RUSH_INSIDE := 0.03
+const RUSH_HOME := 0.02
+## The stick's length seldom lets the hand sit in its place, so it takes the
+## nearest spot that length allows. Moving it across the body counts this many
+## times as much as moving it fore and aft, which keeps it beside the hip
+## until the puck is held out wide or across on the backhand.
+const RUSH_ACROSS := 12.0
+## The jersey at the height of that hand, as seen from above: half its width,
+## half its depth, and how far ahead of the hips its middle is. The hand stays
+## out of it.
+const RUSH_BODY_WIDE := 0.265
+const RUSH_BODY_DEEP := 0.24
+const RUSH_BODY_AHEAD := 0.10
+## With the puck in closer than the hand has room to draw back for, it sits
+## this much nearer the heel of the blade.
+const RUSH_SEAT := 0.08
+## The shaft lies as flat as this, in degrees, which lets the hand hang low.
+const RUSH_SHAFT_LOW := 33.0
+## The elbow leans this much harder toward the way the glove's cuff opens.
+const RUSH_CUFF_PULL := 1.5
+## With the hand drawn back beside the hip the elbow points back behind the
+## ribs, not out to the side, and may ride this much higher. That comes in
+## over the 10 cm after the wrist is this far ahead of the shoulder.
+const RUSH_ELBOW_OVER := 0.10
+const RUSH_ELBOW_FROM := 0.05
+## The shoulders turn this much less with each push, and stay opened this far
+## to the top hand's side, which is what gives that hand room to hang.
+const RUSH_TWIST_CUT := 0.18
+const RUSH_OPEN := 0.20
+## Turning toward the puck brings it in under the body. For each unit of lean
+## the chest opens this much more, the back straightens this much, and the
+## hips ride this much less far into the turn.
+const RUSH_TURN_OPEN := 0.3
+const RUSH_TURN_UPRIGHT := 0.5
+const RUSH_TURN_HIPS := 0.25
 ## The blade skims this far over the ice, pointed at a spot this far across to
 ## the stick side and this far ahead.
 const ONE_HAND_BLADE_UP := 0.03
@@ -260,6 +301,9 @@ var _coast := 0.0
 var _one_ramp := 0.0
 var _stick_out := 0.0    ## 0 .. 1 striding hard with a free stick, carried out in front
 var _stick_idle := 0.0   ## seconds since the stick last had a job to do
+var _rush := 0.0         ## 0 .. 1 rushing the puck: striding hard with it, both hands on the stick
+var _rush_fore := 0.0    ## the same, with the puck on the forehand
+var _rush_tight := 0.0   ## 0 .. 1 the puck is in closer than the top hand has room to draw back for
 var _grip := Vector3.ZERO   ## top hand, relative to the hips
 var _fore := 1.0
 var _blade_pos := Vector3(-0.4, 0.0, 0.9)
@@ -345,6 +389,9 @@ func _process(dt: float) -> void:
 		_one_ramp = 0
 		_stick_out = 0
 		_stick_idle = 0
+		_rush = 0
+		_rush_fore = 0
+		_rush_tight = 0
 		_cheer = 0
 		_cheer_time = 0
 		_grip = Vector3(-stick_x * 0.30, 0.085, 0.28)
@@ -536,6 +583,9 @@ func _process(dt: float) -> void:
 		* (1.0 - _drive) * (1.0 - maxf(_cheer, maxf(_fall_sprawl, _fall_pushup)))
 	var hips := Vector3(0.138 * weight + _edge * 0.43 + 0.055 * _coast + 0.014 * shift, hip_y, -0.067 - 0.091 * _drive)
 	hips -= travel_dir * 0.17 * _stop
+	# Rushing the puck through a turn toward it, the body gives the stick room.
+	var rush_turn := maxf(0.0, stick_x * _edge) * _rush_fore
+	hips.x -= stick_x * RUSH_TURN_HIPS * rush_turn
 	# Weight shift on shots, passes, dekes, pokes, and physical hits.
 	hips.x += coil_sign * 0.055 * _load - stick_x * float(shot_prof["side"]) * 0.085 * _finish
 	hips.z += float(shot_prof["lunge"]) * _finish - 0.035 * _load + 0.055 * _pass_follow + 0.14 * _poke - 0.035 * _catch
@@ -558,6 +608,7 @@ func _process(dt: float) -> void:
 	pitch -= EASE_STRAIGHTEN * _ease
 	pitch += 0.034 * compression - 0.015 * absf(_coast)
 	pitch += 0.05 * minf(speed / 9.0, 1.0) + 0.06 * _stop - 0.14 * _back
+	pitch -= RUSH_TURN_UPRIGHT * rush_turn
 	pitch += 0.05 * _pass_load + 0.06 * _catch + 0.12 * _protect + 0.24 * _poke + 0.25 * _bump
 	pitch += -0.10 * _lift - 0.08 * _stick_lock + 0.07 * _pass_follow * (1.0 if skill.pass_kind != Skater.Pass.SAUCER else -0.4)
 	pitch += 0.18 * toe_drag + 0.30 * thru_legs + 0.12 * spin_arc + 0.18 * tuck_arc + 0.12 * loose_arc + 0.10 * fake_shot_abort
@@ -566,8 +617,9 @@ func _process(dt: float) -> void:
 
 	# Chest twist counters the hips and rotates cleanly with shots, passes, dekes and contact.
 	var twist: float = stick_x * (-0.17 * (1.0 - _finish) + 0.62 * _load * (1.0 if not charging_bh else -0.65) - float(shot_prof["twist"]) * _finish) * (1.0 - 0.6 * _one_hand)
-	twist += -0.42 * _handling * (1.0 - _finish) + pump * (0.276 + 0.14 * _one_hand - STRIDE_TWIST_CUT * _stick_out * (1.0 - _one_hand))
+	twist += -0.42 * _handling * (1.0 - _finish) + pump * (0.276 + 0.14 * _one_hand - (STRIDE_TWIST_CUT * _stick_out + RUSH_TWIST_CUT * _rush) * (1.0 - _one_hand))
 	twist += stick_x * (0.24 * _pass_load - 0.30 * _pass_follow - 0.32 * _poke + 0.24 * _stick_lock)
+	twist -= stick_x * (RUSH_OPEN * _rush_fore + RUSH_TURN_OPEN * rush_turn)
 	twist += skill.side * (0.40 * fake - 0.38 * toe_drag + 0.48 * thru_legs + 0.42 * spin_arc - 0.44 * tuck_arc - 0.22 * kick_arc)
 	twist += -stick_x * 0.42 * _protect
 	var hit_side := -signf(local_hit.x) if absf(local_hit.x) > 0.2 else stick_x
@@ -1014,13 +1066,16 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	var skill := skater.skills
 	var carrying := skater.puck != null
 	# Striding hard with nothing else for the stick to do, it is carried out in front.
-	var free := not carrying and not skater.is_charging() and not skater.frozen \
+	var quiet := not skater.is_charging() and not skater.frozen \
 		and skater._poke_time <= 0.0 and not skill.blocking and not skill.vision \
 		and skill.defend.length() < 0.3 and skill.lift <= 0.0 and skill.stick_lock <= 0.0 \
 		and _cheer < 0.01 and skater.down <= 0.0
+	var free := quiet and not carrying
 	var busy := maxf(maxf(_load, _finish), maxf(_pass_load, maxf(_pass_follow, _catch)))
-	var out := float(free) * (1.0 - smoothstep(0.05, 0.4, busy)) * smoothstep(0.25, 0.85, _drive) * (1.0 - _back)
-	_stick_out = lerpf(_stick_out, out, 1.0 - exp(-12.0 * dt))
+	var hard := (1.0 - smoothstep(0.05, 0.4, busy)) * smoothstep(0.25, 0.85, _drive) * (1.0 - _back)
+	_stick_out = lerpf(_stick_out, float(free) * hard, 1.0 - exp(-12.0 * dt))
+	var with_puck := quiet and carrying and skill.move == SkateSkills.Move.NONE
+	_rush = lerpf(_rush, float(with_puck) * hard * (1.0 - _protect), 1.0 - exp(-12.0 * dt))
 	_stick_idle = _stick_idle + dt if free and busy < 0.1 else 0.0
 	# How far off the puck is. Nothing when it is on its way to this skater.
 	var puck_away := 0.0
@@ -1066,7 +1121,7 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	var thru_legs := sin(PI * skill.progress) if skill.move == SkateSkills.Move.LEGS else 0.0
 	var shooting := smoothstep(0.0, 0.35, maxf(_load, _finish))
 	var grip := Vector3(
-		-stick_x * (0.30 - 0.07 * shooting + 0.12 * backhand * (1.0 - _finish) + 0.12 * _load + 0.08 * _poke) + 0.025 * weight,
+		-stick_x * (0.30 - 0.07 * shooting + 0.12 * backhand * (1.0 - _finish) + 0.12 * _load + 0.08 * _poke - RUSH_INSIDE * _rush) + 0.025 * weight,
 		0.085 + 0.07 * backhand + 0.14 * _load + 0.16 * _finish - 0.08 * _block_pose + 0.12 * close
 			- 0.10 * thru_legs + 0.14 * _lift + 0.10 * _stick_lock + 0.05 * _pass_follow,
 		0.28 - TOP_HIP * (1.0 - shooting) * (1.0 - backhand) * (1.0 - _poke)
@@ -1078,6 +1133,51 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	# the hands go with them.
 	var across := Vector3.RIGHT.rotated(Vector3.UP, chest_yaw)
 	top += across * ((top_shoulder + low_shoulder) * 0.5 - hips).dot(across) * STRIDE_LEAN * _stick_out
+	# Rushing the puck, the top hand hangs a set way below its shoulder, at the
+	# spot nearest its place beside the hip that the stick's length allows. It
+	# draws back as the puck comes in close and reaches across in front of the
+	# belt as the puck goes wide.
+	_rush_fore = _rush * (1.0 - backhand)
+	_rush_tight = 0.0
+	if _rush > 0.001:
+		var ahead := FORWARD.rotated(Vector3.UP, chest_yaw)
+		var aim := (_blade_pos - top).slide(Vector3.UP).normalized()
+		var seat := _blade_pos - aim * 0.13 - hips
+		var seat_x := seat.dot(across)
+		var seat_z := seat.dot(ahead)
+		var hang := top_shoulder.y - RUSH_HANG - HEEL_HEIGHT
+		var flat := sqrt(maxf(0.04, TOP_GRIP * TOP_GRIP - hang * hang))
+		var shoulder_z := (top_shoulder - hips).dot(ahead)
+		var back := shoulder_z - RUSH_BEHIND
+		var home_x := (top - hips).dot(across)
+		var home_z := shoulder_z - RUSH_HOME
+		_rush_tight = clampf((flat - Vector2(home_x - seat_x, home_z - seat_z).length() - 0.10) / 0.10, 0.0, 1.0) * _rush
+		# The spots the stick's length allows lie on a ring round the blade.
+		# Try them a step at a time either side of the one straight toward
+		# the hand's place, then close in on the best by halves.
+		var best := atan2(home_z - seat_z, home_x - seat_x)
+		var middle := best
+		var low := INF
+		for step in 21:
+			var at := middle + (step - 10) * 0.1
+			var cost := _rush_spot_cost(seat_x + cos(at) * flat, seat_z + sin(at) * flat, home_x, home_z)
+			if cost < low:
+				low = cost
+				best = at
+		var swing := 0.1
+		for narrowing in 6:
+			swing *= 0.5
+			middle = best
+			for way in 2:
+				var at := middle + swing * (2.0 * way - 1.0)
+				var cost := _rush_spot_cost(seat_x + cos(at) * flat, seat_z + sin(at) * flat, home_x, home_z)
+				if cost < low:
+					low = cost
+					best = at
+		# Stopped short of going behind the shoulder, the hand is nearer the
+		# blade than the stick is long, and the knob rises to make up for it.
+		var spot := hips + across * (seat_x + cos(best) * flat) + ahead * maxf(seat_z + sin(best) * flat, back)
+		top = top.lerp(Vector3(spot.x, top.y, spot.z), _rush)
 	# Keep the knob out in front as the shoulders turn through a backhand.
 	# Otherwise the wrist can fold all the way into the shoulder.
 	if skill.shot == "BACKHAND":
@@ -1089,7 +1189,7 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	var toe := (natural + Vector3(stick_x * _fore * 0.14, 0, 0)).normalized()
 	toe = toe.lerp(FORWARD, 0.6 * _finish).normalized()
 	var face := Vector3.UP.cross(toe) * (-stick_x * _fore)
-	var heel := _blade_pos - toe * 0.13 - face * (0.09 if carrying else 0.0)
+	var heel := _blade_pos - toe * (0.13 - RUSH_SEAT * _rush_tight) - face * (0.09 if carrying else 0.0)
 	heel.y += HEEL_HEIGHT
 	# Carried out in front, the stick rides where the hands hold it. The blade
 	# slides out and back as the hips sink and rise through the stride. Held to
@@ -1180,6 +1280,7 @@ func _update_stick_and_arms(dt: float, stick_x: float, weight: float, speed: flo
 	var spacing := 0.375 + 0.13 * _load - 0.11 * backhand - 0.04 * _finish + 0.04 * _pass_load - STRIDE_HANDS_IN * _stick_out
 	# A stick that rides with the hands lies as flat as they hold it.
 	var flattest := lerpf(SHAFT_LOW, minf(SHAFT_LOW, asin(clampf(ride_drop / TOP_GRIP, 0.0, 1.0))), riding)
+	flattest = lerpf(flattest, deg_to_rad(RUSH_SHAFT_LOW), _rush)
 	var horizontal := ((top - heel) / TOP_GRIP).slide(Vector3.UP).limit_length(cos(flattest))
 	# Let the knob travel out to the top-hand side when the puck moves in.
 	# A vertical shaft lifts the heel and drives the upper glove into the chin.
@@ -1256,6 +1357,14 @@ func _pose_top_hand(dt: float, i: int, side: float, shoulder: Vector3) -> void:
 	_pose_arm_at(i, shoulder, hand, grip, wrist_local, pole)
 
 
+## How badly a spot suits the top hand when rushing the puck: how far across
+## the body from its place beside the hip, how far ahead of or behind it, and
+## how deep in the jersey. Across and ahead are measured from the hips.
+func _rush_spot_cost(x: float, z: float, home_x: float, home_z: float) -> float:
+	var inside := maxf(0.0, 1.0 - Vector2(x / RUSH_BODY_WIDE, (z - RUSH_BODY_AHEAD) / RUSH_BODY_DEEP).length()) * 0.25
+	return RUSH_ACROSS * (x - home_x) * (x - home_x) + (z - home_z) * (z - home_z) + 400.0 * inside * inside
+
+
 ## Which way the top elbow bends. It hangs behind the ribs, out far enough to
 ## clear the jersey and low enough that the forearm drops into the knob. It
 ## leans toward the way the glove's cuff opens, so the wrist is not asked to
@@ -1285,12 +1394,17 @@ func _top_elbow(side: float, shoulder: Vector3, wrist: Vector3, cuff: Vector3) -
 	var centre := shoulder + dir * foot
 	var aim := (wrist + cuff * FOREARM - centre).slide(dir).normalized()
 	var across := (_lean.basis * _upper.basis).x * side
-	var lean_c := 1.0 + TOP_CUFF_PULL * aim.dot(rest)
-	var lean_s := TOP_CUFF_PULL * aim.dot(turned)
+	var pull := TOP_CUFF_PULL + RUSH_CUFF_PULL * _rush
+	var lean_c := 1.0 + pull * aim.dot(rest)
+	var lean_s := pull * aim.dot(turned)
 	var out_0 := (centre - shoulder).dot(across) - TOP_ELBOW_OUT * minf(radius / 0.22, 1.0)
 	var out_c := radius * rest.dot(across)
 	var out_s := radius * turned.dot(across)
 	var ceiling := minf(shoulder.y - TOP_ELBOW_DROP, wrist.y + TOP_ELBOW_OVER)
+	# Rushing the puck with the hand drawn back beside the hip, the elbow
+	# points back behind the ribs, where it may ride higher.
+	var heading := (_lean.basis * _upper.basis).z.slide(Vector3.UP).normalized()
+	ceiling += RUSH_ELBOW_OVER * clampf((RUSH_ELBOW_FROM - span.dot(heading)) / 0.10, 0.0, 1.0) * _rush
 	var floor_y := minf(wrist.y - TOP_ELBOW_UNDER, ceiling)
 	var up_c := radius * rest.y
 	var up_s := radius * turned.y
